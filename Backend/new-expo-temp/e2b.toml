@@ -1,0 +1,16 @@
+# This is a config for E2B sandbox template.
+# You can use template ID (1clm2uuv8hnqijpuae3s) or template name (This_one_sagawalk_bitch) to create a sandbox:
+
+# Python SDK
+# from e2b import Sandbox, AsyncSandbox
+# sandbox = Sandbox("This_one_sagawalk_bitch") # Sync sandbox
+# sandbox = await AsyncSandbox.create("This_one_sagawalk_bitch") # Async sandbox
+
+# JS SDK
+# import { Sandbox } from 'e2b'
+# const sandbox = await Sandbox.create('This_one_sagawalk_bitch')
+
+team_id = "239c9a05-bc84-45fe-b99a-99c75d2a21d2"
+dockerfile = "e2b.Dockerfile"
+template_name = "This_one_sagawalk_bitch"
+template_id = "1clm2uuv8hnqijpuae3s"
