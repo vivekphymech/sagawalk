@@ -1,6 +1,6 @@
 const {XMLParser} = require('fast-xml-parser')
 
-export class StreamingArtifactProcessor {
+class StreamingArtifactProcessor {
     constructor(onFileContent, onShellCommand) {
         this.onFileContent = onFileContent;
         this.onShellCommand = onShellCommand;
@@ -29,8 +29,8 @@ export class StreamingArtifactProcessor {
 
             if(type === 'file'){
                 const filePath = action['@_filePath']
-                const command = action['#text' || ''].trim();
-                this.onFileContent(filePath,command);
+                const content = action['#text' || ''].trim();
+                this.onFileContent(filePath,content);
                 
             } else if(type === 'shell') {
                 const command = action['#text' || ''].trim();
@@ -50,3 +50,5 @@ export class StreamingArtifactProcessor {
   
     
 }
+
+module.exports = StreamingArtifactProcessor;
