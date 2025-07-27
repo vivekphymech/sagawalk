@@ -23,7 +23,7 @@ class StreamingArtifactProcessor {
 
         try{
             const wrapped = `<root>${fulltag}</root}`
-            const parsed = this.XMLParser.parse(action)
+            const parsed = this.XMLParser.parse(wrapped)
             const action = parsed.root;
             const type = action['@_type']
 
