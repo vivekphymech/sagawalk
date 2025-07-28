@@ -5,6 +5,7 @@ const key = require('../config/firebase-service-key.json')
 const axios = require('axios')
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const system_prompt = require('./systemprompt')
+const E2BManager = require('../parser/e2binteg')
 const app = express();
 const genAI = new GoogleGenerativeAI("AIzaSyAbWJy4HVApIaa31QLdy4d2VgG4B_svDUY");
 
@@ -38,11 +39,14 @@ app.post('/api/prompt', async(req,res)=> {
     }
     
     const model = genAI.getGenerativeModel({ 
-      model: 'gemini-2.5-flash',
+      model: 'gemini-2.5-pro',
       systemInstruction: system_prompt 
     });
+
+    const e2bparse = new E2BManager();
+    await e2bparse.startSandbox();
     
-    const response = await model.generateContent({
+    const response = await model.generateContentStream({
       contents: [
         {
           role: "user",
@@ -55,13 +59,16 @@ app.post('/api/prompt', async(req,res)=> {
       },
     });
     
-    let fullResponse = '';
-    for await (const chunk of response) {
-      console.log(chunk.text()); 
-      fullResponse += chunk.text();
-    }
     
-    res.json({ message: fullResponse }); 
+    const stream = response.stream;
+    for await (const chunk of stream) {
+      const chunkText = chunk.text();
+      e2bparse.processChunk(chunkText);
+    }
+
+    
+    
+    res.json({ message : "yoooo"}); 
     
   } catch (error) {
     console.error('Error:', error);

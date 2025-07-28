@@ -22,7 +22,7 @@ class StreamingArtifactProcessor {
         this.buffer = this.buffer.slice(end + '</sagawalkArtifact>'.length)
 
         try{
-            const wrapped = `<root>${fulltag}</root}`
+            const wrapped = `<root>${fulltag}</root>`
             const parsed = this.XMLParser.parse(wrapped)
             const action = parsed.root;
             const type = action['@_type']

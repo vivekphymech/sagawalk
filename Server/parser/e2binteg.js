@@ -1,6 +1,7 @@
 
-const { StreamingArtifactProcessor } = require('./parser');
+const  StreamingArtifactProcessor  = require('./parser');
 const { Sandbox } = require('@e2b/code-interpreter');
+
 
 class E2BManager {
     constructor() {
@@ -19,7 +20,7 @@ class E2BManager {
         try {
             this.sandbox = await Sandbox.create({
                 template: 'This_one_sagawalk_bitch',
-                apiKey: 'sk_e2b_e6ce9c2bca770ea41b717985beb8711504503b89',
+                apiKey: 'e2b_6a5967b74886a621b8156ab8a260a1d2039d8417',
             });
             console.log('Sandbox started successfully.');
         } catch (error) {
