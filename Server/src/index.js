@@ -65,10 +65,11 @@ app.post('/api/prompt', async(req,res)=> {
       const chunkText = chunk.text();
       e2bparse.processChunk(chunkText);
     }
+    
+    const thexpourl = e2bparse.startExpoAndGetUrl();
+    res.json({thexpourl});
 
-    
-    
-    res.json({ message : "yoooo"}); 
+  
     
   } catch (error) {
     console.error('Error:', error);

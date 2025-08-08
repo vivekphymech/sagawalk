@@ -1,0 +1,1 @@
+console.log('🔍 Tools found:\n', checkTools);

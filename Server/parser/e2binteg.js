@@ -1,7 +1,5 @@
-
-const  StreamingArtifactProcessor  = require('./parser');
+const StreamingArtifactProcessor = require('./parser')
 const { Sandbox } = require('@e2b/code-interpreter');
-
 
 class E2BManager {
     constructor() {
@@ -10,6 +8,7 @@ class E2BManager {
             (filePath, content) => this.writeFile(filePath, content),
             (command) => this.runCommand(command)
         );
+        this.expoUrl = null;
     }
 
     async startSandbox() {
@@ -71,9 +70,62 @@ class E2BManager {
         }
     }
 
+    async startExpoAndGetUrl() {
+        if (!this.sandbox) {
+            throw new Error('Sandbox not running. Cannot start Expo.');
+        }
+    
+        return new Promise(async (resolve, reject) => {
+            try {
+                let stdoutBuffer = '';
+    
+                const expoProcess = await this.sandbox.commands.run(
+                    'npx expo start --tunnel',
+                    {
+                        background: true,
+                        onStdout: (data) => {
+                            console.log('Expo stdout:', data);
+                            stdoutBuffer += data.line + '\n';
+    
+                            // Try to detect expo tunnel URL from stdout
+                            const urlMatch = data.line.match(/exp:\/\/u\.expo\.dev\/[^\s"]+/);
+                            if (urlMatch) {
+                                const expoUrl = urlMatch[0];
+                                console.log(`Found Expo URL: ${expoUrl}`);
+                                this.expoUrl = expoUrl;
+                                resolve(expoUrl);
+    
+                                
+                            }
+                        },
+                        onStderr: (data) => {
+                            console.error('Expo stderr:', data);
+                        },
+                        onExit: () => {
+                            if (!this.expoUrl) {
+                                console.warn('Expo process exited before tunnel URL was detected.');
+                                reject(new Error('Expo process exited without providing a URL.'));
+                            }
+                        }
+                    }
+                );
+            } catch (error) {
+                console.error('Error starting Expo:', error);
+                reject(error);
+            }
+        });
+    }
+
+
+    
+
+    getExpoUrl() {
+        return this.expoUrl;
+    }
+
     processChunk(chunk) {
         this.parser.processchunk(chunk);
     }
-}
 
+}
 module.exports = E2BManager;
