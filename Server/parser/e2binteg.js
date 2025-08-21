@@ -6,7 +6,8 @@ class E2BManager {
         this.sandbox = null;
         this.parser = new StreamingArtifactProcessor(
             (filePath, content) => this.writeFile(filePath, content),
-            (command) => this.runCommand(command)
+            (command) => this.runCommand(command),
+            (folderPath) => this.createFolder(folderPath)
         );
         this.expoUrl = null;
     }
@@ -17,8 +18,8 @@ class E2BManager {
             return;
         }
         try {
-            this.sandbox = await Sandbox.create({
-                template: 'This_one_sagawalk_bitch',
+            this.sandbox = await Sandbox.create(
+                'vvwib0f9jpdm9452qybz',{
                 apiKey: 'e2b_6a5967b74886a621b8156ab8a260a1d2039d8417',
             });
             console.log('Sandbox started successfully.');
@@ -39,6 +40,20 @@ class E2BManager {
             console.log('Sandbox stopped successfully.');
         } catch (error) {
             console.error('Error stopping sandbox:', error);
+        }
+    }
+
+    async createFolder(folderPath) {
+        if (!this.sandbox) {
+            console.error('Sandbox not running. Cannot create folder.');
+            return;
+        }
+        try {
+            // E2B filesystem doesn't have a direct mkdir method, but we can use commands.run
+            await this.sandbox.commands.run(`mkdir -p "${folderPath}"`);
+            console.log(`Folder "${folderPath}" created successfully.`);
+        } catch (error) {
+            console.error(`Error creating folder "${folderPath}":`, error);
         }
     }
 

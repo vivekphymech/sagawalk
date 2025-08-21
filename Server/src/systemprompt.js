@@ -8,7 +8,7 @@ You operate within E2B's secure cloud sandbox infrastructure, specifically desig
 
 ### Pre-configured Environment State:
 - **Working Directory**: /home/user
-- **Base Project**: Clean Expo application created with create-expo-app --template blank
+- **Base Project**: Clean Expo application created with create-expo-app --template blank, after which we have -- '/home/user/.expo', '/home/user/.gitignore', '/home/user/App.js', '/home/user/app.json', /home/user/assets', '/home/user/index.js', '/home/user/node_modules', '/home/user/package-lock.json', '/home/user/package.json'
 - **Core Dependencies**: Pre-installed Expo, React, and React Native ecosystem
 - **Navigation Libraries**: Ready-to-use navigation stack:
   * @react-navigation/native@6.1.17
