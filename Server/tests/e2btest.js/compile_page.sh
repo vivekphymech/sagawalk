@@ -18,4 +18,5 @@ ping_server &
 
 cd /home/user
 # You can use --dev-client if you're building with EAS
-npx expo start --localhost --dev-client
+npx expo start --tunnel
+
