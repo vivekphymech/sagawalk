@@ -1,6 +1,6 @@
 const StreamingArtifactProcessor = require('./parser')
-// Use the correct E2B package
-const { Sandbox } = require('e2b');
+const QRCode =require('qrcode')
+const { Sandbox } = require('@e2b/code-interpreter');
 
 class E2BManager {
     constructor(options = {}) {
@@ -20,7 +20,7 @@ class E2BManager {
             retryDelay: options.retryDelay || 1000, // ms
             operationTimeout: options.operationTimeout || 30000, // 30 seconds
             sandboxTimeout: options.sandboxTimeout || 60000, // 60 seconds
-            expoTimeout: options.expoTimeout || 120000, // 2 minutes
+            expoTimeout: options.expoTimeout || 240000, // 2 minutes
             ...options
         };
     }
@@ -39,9 +39,10 @@ class E2BManager {
             console.log(`[E2B] Attempt ${attempt}: Creating sandbox with template vvwib0f9jpdm9452qybz`);
             
             const sandbox = await this.executeWithTimeout(
-                Sandbox.create({
-                    template: 'vvwib0f9jpdm9452qybz',
-                    apiKey: 'e2b_6a5967b74886a621b8156ab8a260a1d2039d8417',
+                Sandbox.create(
+                    'vvwib0f9jpdm9452qybz',
+                    {apiKey: 'e2b_6a5967b74886a621b8156ab8a260a1d2039d8417',
+                        timeoutMs: 60_0000,
                 }),
                 this.config.sandboxTimeout,
                 'Sandbox creation timed out'
@@ -140,145 +141,66 @@ class E2BManager {
         }, 'writeFile', { filePath, contentSize });
     }
 
-    async runCommand(command) {
-        if (!this.sandbox) {
-            console.error('[E2B] Sandbox not running. Cannot run command.');
-            return;
-        }
-        
-        const startTime = Date.now();
-        console.log(`[E2B] Executing command: ${command}`);
-        
-        return await this.executeWithRetry(async (attempt) => {
-            console.log(`[E2B] Attempt ${attempt}: Executing command ${command}`);
-            
-            const result = await this.executeWithTimeout(
-                this.sandbox.commands.run(command),
-                this.config.operationTimeout,
-                `Command execution timed out: ${command}`
-            );
-            
-            const duration = Date.now() - startTime;
-            const { stdout, stderr, exitCode } = result;
-            
-            console.log(`[E2B] Command "${command}" completed in ${duration}ms`);
-            console.log(`[E2B] Exit code: ${exitCode}`);
-            if (stdout) console.log(`[E2B] STDOUT: ${stdout}`);
-            if (stderr) console.error(`[E2B] STDERR: ${stderr}`);
-            
-            return result;
-        }, 'runCommand', { command });
-    }
-
     async startExpoAndGetUrl() {
-        if (!this.sandbox) {
-            throw new Error('Sandbox not running. Cannot start Expo.');
-        }
-    
-        return await this.executeWithRetry(async (attempt) => {
-            console.log(`[E2B] Attempt ${attempt}: Getting Expo server URL`);
-            
-            try {
-                // The template automatically starts Expo via compile_page.sh
-                // We just need to wait for it to be ready and get the public URL
-                
-                console.log('[E2B] Waiting for Expo server to be ready (started by template)...');
-                let serverReady = false;
-                let attempts = 0;
-                const maxAttempts = 60; // 60 seconds timeout
-                
-                // Check both common Expo ports
-                const portsToCheck = [19000, 8081];
-                let workingPort = null;
-                
-                for (const port of portsToCheck) {
-                    console.log(`[E2B] Checking if Expo is running on port ${port}...`);
-                    
-                    attempts = 0;
-                    while (!serverReady && attempts < maxAttempts) {
-                        try {
-                            // Check if Expo server is responding on this port
-                            const healthCheck = await this.sandbox.commands.run(
-                                `curl -s http://localhost:${port} --max-time 3 --connect-timeout 2 || echo "not ready"`
-                            );
-                            
-                            if (healthCheck.stdout && !healthCheck.stdout.includes('not ready') && healthCheck.stdout.trim().length > 0) {
-                                serverReady = true;
-                                workingPort = port;
-                                console.log(`[E2B] Expo server is ready on port ${port}!`);
-                                break;
-                            } else {
-                                attempts++;
-                                await this.sleep(1000);
-                                if (attempts % 10 === 0) {
-                                    console.log(`[E2B] Still waiting for Expo server on port ${port}... (${attempts}s)`);
-                                }
-                            }
-                        } catch (checkError) {
-                            attempts++;
-                            await this.sleep(1000);
-                        }
-                    }
-                    
-                    if (serverReady) break;
-                }
-                
-                if (!serverReady || !workingPort) {
-                    // Last resort: check what processes are running
-                    console.log('[E2B] Checking running processes...');
-                    const processCheck = await this.sandbox.commands.run('ps aux | grep -E "expo|react-native|node" | grep -v grep || echo "no processes"');
-                    console.log('[E2B] Running processes:', processCheck.stdout);
-                    
-                    // Try to start Expo manually
-                    console.log('[E2B] Attempting to start Expo manually...');
-                    await this.sandbox.commands.run(
-                        'cd /home/user && npx expo start --port 19000 --non-interactive &',
-                        { background: true }
-                    );
-                    
-                    // Wait a bit more
-                    await this.sleep(10000);
-                    
-                    // Check again
-                    const finalCheck = await this.sandbox.commands.run(
-                        'curl -s http://localhost:19000 --max-time 3 || echo "still not ready"'
-                    );
-                    
-                    if (finalCheck.stdout && !finalCheck.stdout.includes('still not ready')) {
-                        workingPort = 19000;
-                        serverReady = true;
-                    } else {
-                        throw new Error('Expo server failed to start on any port within timeout period');
-                    }
-                }
-                
-                // Get the public URL using E2B's getHost method
-                const host = this.sandbox.getHost(workingPort);
-                const expoUrl = `https://${host}`;
-                
-                console.log(`[E2B] Expo server found on port ${workingPort}!`);
-                console.log(`[E2B] Public URL: ${expoUrl}`);
-                
-                // Verify the URL works
-                try {
-                    const urlTest = await this.sandbox.commands.run(`curl -s ${expoUrl} --max-time 5 | head -c 100`);
-                    console.log(`[E2B] URL test result: ${urlTest.stdout ? 'accessible' : 'may not be ready yet'}`);
-                } catch (testError) {
-                    console.log(`[E2B] URL test failed, but proceeding: ${testError.message}`);
-                }
-                
-                this.expoUrl = expoUrl;
-                return expoUrl;
-                
-            } catch (error) {
-                console.error(`[E2B] Error getting Expo URL on attempt ${attempt}:`, error.message);
-                throw error;
-            }
-        }, 'startExpoAndGetUrl');
+    if (!this.sandbox) {
+        throw new Error('Sandbox not running. Cannot start Expo.');
     }
+    console.log('[E2B] Starting Expo and preparing QR URL...');
+
+    return new Promise(async (resolve, reject) => {
+        const timeout = setTimeout(() => {
+            const errorMessage = `Expo server failed to start within ${this.config.expoTimeout}ms`;
+            console.error(`[E2B] ${errorMessage}`);
+            reject(new Error(errorMessage));
+        }, this.config.expoTimeout);
+
+        try {
+            // 1️⃣ Install dependencies first
+            await this.sandbox.commands.run(
+                'npx expo install react-dom react-native-web @expo/metro-runtime',
+                {
+                    onStdout: data => console.log('stdout:', data),
+                    onStderr: data => console.error('stderr:', data),
+                }
+            );
+
+            // 2️⃣ Start Expo server (don't await - let it run in background)
+            this.sandbox.commands.run('npx expo start --web', {
+                onStdout: data => console.log('stdout:', data),
+                onStderr: data => console.error('stderr:', data),
+                timeoutMs:0,
+            });
+
+            console.log('[E2B] Expo server starting... waiting for 40s before getting host.');
+
+            // 3️⃣ Wait fixed time (adjust if needed)
+            await new Promise(res => setTimeout(res, 40000)); // 40 seconds
+
+            // 4️⃣ After waiting, get host for port 8081
+           
+                
+            await this.sandbox.files.write('/home/user/App.tsx', `import React from 'react';
+
+                  export default function App() {
+                    return <div style={{ padding: 20 }}>Hello World!</div>;
+                  }
+                  `)
+            const host = this.sandbox.getHost(8081);
+            console.log(`[E2B] Metro bundler assumed ready at: https://${host}`);
+
+            clearTimeout(timeout);
+            resolve(`https://${host}`);
+        } catch (err) {
+            clearTimeout(timeout);
+            console.error('[E2B] Failed to start Expo:', err);
+            reject(err);
+        }
+    });
+}
 
 
-    
+
+       
 
     getExpoUrl() {
         return this.expoUrl;

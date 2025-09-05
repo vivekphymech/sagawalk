@@ -55,7 +55,7 @@ app.post('/api/prompt', async(req,res)=> {
     console.log(`[API-${requestId}] Initializing generative model...`);
     
     const model = genAI.getGenerativeModel({ 
-      model: 'gemini-2.5-pro',
+      model: 'gemini-2.5-flash',
       systemInstruction: system_prompt 
     });
     

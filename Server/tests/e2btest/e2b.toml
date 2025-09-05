@@ -11,7 +11,6 @@
 # const sandbox = await Sandbox.create('This_one_sagawalk_bitch_testnextt')
 
 team_id = "239c9a05-bc84-45fe-b99a-99c75d2a21d2"
-start_cmd = "/compile_page.sh"
 dockerfile = "e2b.Dockerfile"
 template_name = "This_one_sagawalk_bitch_testnextt"
 template_id = "vvwib0f9jpdm9452qybz"
