@@ -118,27 +118,10 @@ class E2BManager {
         const contentSize = content ? content.length : 0;
         console.log(`[E2B] Writing file: ${filePath} (${contentSize} characters)`);
         
-        return await this.executeWithRetry(async (attempt) => {
-            console.log(`[E2B] Attempt ${attempt}: Writing file ${filePath}`);
-            console.log(`[E2B] Using sandbox.files.write API`);
-            
-            await this.executeWithTimeout(
-                this.sandbox.files.write(filePath, content),
-                this.config.operationTimeout,
-                `File write operation timed out for ${filePath}`
-            );
-            
-            const duration = Date.now() - startTime;
-            console.log(`[E2B] File "${filePath}" written successfully in ${duration}ms`);
+        await this.sandbox.files.write(filePath, content)
             
             // Verify file was written by reading it back
-            try {
-                const readContent = await this.sandbox.files.read(filePath);
-                console.log(`[E2B] File verification: ${filePath} contains ${readContent.length} characters`);
-            } catch (verifyError) {
-                console.warn(`[E2B] Could not verify file ${filePath}:`, verifyError.message);
-            }
-        }, 'writeFile', { filePath, contentSize });
+            
     }
 
     async startExpoAndGetUrl() {
@@ -179,12 +162,7 @@ class E2BManager {
             // 4️⃣ After waiting, get host for port 8081
            
                 
-            await this.sandbox.files.write('/home/user/App.tsx', `import React from 'react';
-
-                  export default function App() {
-                    return <div style={{ padding: 20 }}>Hello World!</div>;
-                  }
-                  `)
+            
             const host = this.sandbox.getHost(8081);
             console.log(`[E2B] Metro bundler assumed ready at: https://${host}`);
 

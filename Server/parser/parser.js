@@ -41,21 +41,23 @@ class StreamingArtifactProcessor {
     
             // We have a full tag, now process it
             try {
-                const wrapped = `<root>${fulltag}</root>`;
-                const parsed = this.XMLParser.parse(wrapped);
-                const action = parsed.root.sagawalkArtifact;
-                const type = action['@_type'];
-    
+                // Extract attributes manually to avoid XML parsing issues with content
+                const openingTag = fulltag.substring(0, fulltag.indexOf('>') + 1);
+                const type = this.extractAttribute(openingTag, 'type');
+                const filePath = this.extractAttribute(openingTag, 'filePath');
+                
                 if (type === 'file') {
-                    const filePath = action['@_filePath'];
-                    const content = (action['#text'] || '').trim();
-                    await this.onFileContent(filePath, content); // Await the async operation
+                    // Extract content manually to preserve JSX and other content
+                    const content = this.extractContent(fulltag);
+                    console.log(`[Parser] File: ${filePath}, Content length: ${content.length}`);
+                    await this.onFileContent(filePath, content);
                 } else if (type === 'shell') {
-                    const command = (action['#text'] || '').trim();
-                    await this.onShellCommand(command); // Await the async operation
+                    const command = this.extractContent(fulltag);
+                    console.log(`[Parser] Shell command: ${command.substring(0, 50)}...`);
+                    await this.onShellCommand(command);
                 } else if (type === 'folder') {
-                    const folderPath = action['@_filePath'];
-                    await this.onFolderCreate(folderPath); // Await the async operation
+                    console.log(`[Parser] Folder: ${filePath}`);
+                    await this.onFolderCreate(filePath);
                 }
             } catch (error) {
                 console.log('Error processing artifact:', error);
@@ -64,6 +66,33 @@ class StreamingArtifactProcessor {
             // Slice the processed artifact off the buffer and loop again
             this.buffer = this.buffer.slice(endOfFullTag);
         }
+    }
+    
+    // Helper method to extract attribute values without XML parsing
+    extractAttribute(tag, attributeName) {
+        const regex = new RegExp(`${attributeName}\s*=\s*["']([^"']*)["']`, 'i');
+        const match = tag.match(regex);
+        return match ? match[1] : null;
+    }
+    
+    // Helper method to extract content between tags without XML parsing
+    extractContent(fulltag) {
+        // Find the end of the opening tag
+        const openTagEnd = fulltag.indexOf('>');
+        if (openTagEnd === -1) return '';
+        
+        // Find the start of the closing tag
+        const closeTagStart = fulltag.lastIndexOf('</sagawalkArtifact>');
+        if (closeTagStart === -1) {
+            // Self-closing tag, no content
+            return '';
+        }
+        
+        // Extract content between the tags and preserve original formatting
+        const content = fulltag.substring(openTagEnd + 1, closeTagStart);
+        
+        // Only trim leading/trailing newlines, preserve other whitespace
+        return content.replace(/^\n+|\n+$/g, '');
     }
     
 }

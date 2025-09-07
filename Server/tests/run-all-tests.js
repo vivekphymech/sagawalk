@@ -78,6 +78,16 @@ async function runAllTests() {
         results.push({ name: 'Complete System Test', success: false, duration: 0, error: `Failed to load: ${error.message}` });
     }
 
+    // Test 4: File Writing Integrity Diagnostics
+    try {
+        const { runFileWritingIntegrityTest } = require('./file-writing-integrity.test.js');
+        const result = await runTest('File Writing Integrity', 'file-writing-integrity.test.js', runFileWritingIntegrityTest);
+        results.push(result);
+    } catch (error) {
+        console.error('❌ Failed to load File Writing Integrity test:', error.message);
+        results.push({ name: 'File Writing Integrity', success: false, duration: 0, error: `Failed to load: ${error.message}` });
+    }
+
     // Test 4: Run existing parser test for backward compatibility
     try {
         console.log('\n📋 Running Legacy Parser Test...');

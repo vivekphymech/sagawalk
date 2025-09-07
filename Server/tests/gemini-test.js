@@ -433,18 +433,16 @@ This creates a complete weather app with:
 You are focused, efficient, and deliver complete mobile applications from natural language descriptions. Your code is immediately executable in the E2B sandbox environment and represents production-quality React Native applications.`
 
 async function main() {
-  const response = await ai.models.generateContentStream({
+  const response = await ai.models.generateContent({
     model: "gemini-2.5-pro",
     contents: "build a todo app",
     config: {
-        maxOutputTokens: 8000,
-        temperature: 0.1,
-        systemInstruction: system_prompt
-      },
+      maxOutputTokens: 8000,
+      temperature: 0.1,
+      systemInstruction: system_prompt
+    },
   });
-  for await (const chunk of response) {
-    console.log(chunk.text);
-  }
+  console.log(response.text);
 }
 
 await main();
