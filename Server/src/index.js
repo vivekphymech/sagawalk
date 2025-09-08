@@ -31,7 +31,7 @@ const authhandler = async(req,res,next) =>{
 
 app.post('/api/auth', authhandler, (req,res)=>{
    console.log(`Responding to auth request for user: ${req.user.name}`);
-   res.send({message:`Welcome to sagawalk ${req.user.name}`})
+   res.status(200).json({message:`Welcome to sagawalk ${req.user.name}`})
 })
 
 app.post('/api/prompt', async(req,res)=> {

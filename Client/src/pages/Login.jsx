@@ -2,20 +2,45 @@ import React, { useEffect, useState } from 'react'
 import { FcGoogle } from 'react-icons/fc';
 import { signInWithPopup, onAuthStateChanged } from 'firebase/auth';
 import {auth, authProvider} from '../firebase/firebaseconfig'
+import {useNavigate} from 'react-router-dom'
 import axios from 'axios'
 
 function Login() {
+  
+  const Navigator = useNavigate();
+  const [user, setUser] = useState('');
 
-  const [user, setUser] = useState('')
+  const sendTokenToBackend = async(token) => {
+     try{
+      
+      const res = await axios.post('http://localhost:5000/api/auth', {},{
+        headers:{
+          Authorization: `Bearer ${token}`
+        }
+      });
+
+      
+      if(res.status === 200){
+        console.log('Authentication successful, navigating to AppBuilder');
+        Navigator('/AppBuilder');
+      }
+     } catch(err){
+      console.log('Backend authentication error:', err);
+     }
+  }
+
 
   const handleGoogleSignin = async()=>{
     try{
-      const response = await signInWithPopup(auth, authProvider )
-      const token = await response.currentUser.getIdToken() 
-      sendTokenToBackend(token); 
+      
+      const response = await signInWithPopup(auth, authProvider);
+      
+      const token = await response.user.getIdToken();
+      
+      await sendTokenToBackend(token); 
       
     }catch(err){
-      console.log("err")
+      console.log('Google sign-in error:', err);
     }
   }
 
@@ -26,13 +51,8 @@ function Login() {
     return () => unsubscribe()
   }, [])
 
-  const sendTokenToBackend = (token) => {
-     axios.post('https://localhost:5000/api/auth', {
-      headers:{
-        Authorization: `Bearer ${token}`
-      }
-     })
-  }
+  
+
   return(
     <div className="flex items-center justify-center min-h-screen bg-gray-100 px-4">
        <div className="w-full max-w-sm bg-white p-6 rounded-2xl shadow-xl text-center space-y-6">
