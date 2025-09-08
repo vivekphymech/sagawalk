@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Send, Code, MessageSquare } from "lucide-react";
+import axios from "axios";
+import CodeViewer from "../components/CodeViewer";
 
 export default function AiAppStudio() {
   const [messages, setMessages] = useState([
@@ -8,11 +10,53 @@ export default function AiAppStudio() {
   ]);
   const [input, setInput] = useState("");
   const [showCode, setShowCode] = useState(false);
+  const [currentRequestId, setCurrentRequestId] = useState(null);
+  const [isGenerating, setIsGenerating] = useState(false);
 
   const handleSend = () => {
-    if (!input.trim()) return;
-    setMessages([...messages, { id: Date.now(), role: "user", text: input }]);
+    handleprompt();
+  };
+
+  const handleprompt = async () => {
+    if (!input.trim() || isGenerating) return;
+    
+    const userMessage = { id: Date.now(), role: "user", text: input };
+    const loadingMessage = { id: Date.now() + 1, role: "assistant", text: "Generating your app..." };
+    
+    setMessages(prev => [...prev, userMessage, loadingMessage]);
+    setIsGenerating(true);
     setInput("");
+    
+    try {
+      const res = await axios.post('http://localhost:5000/api/prompt', {
+        'prompt': input
+      });
+      
+      console.log(res);
+      console.log(res.data.thexpourl);
+      
+      // Update the current request ID for the code viewer
+      setCurrentRequestId(res.data.requestId);
+      
+      // Update the loading message with success
+      setMessages(prev => prev.map(msg => 
+        msg.id === loadingMessage.id 
+          ? { ...msg, text: `App generated successfully! Preview: ${res.data.thexpourl}` }
+          : msg
+      ));
+      
+    } catch (error) {
+      console.error('Error generating app:', error);
+      
+      // Update the loading message with error
+      setMessages(prev => prev.map(msg => 
+        msg.id === loadingMessage.id 
+          ? { ...msg, text: "Sorry, there was an error generating your app. Please try again." }
+          : msg
+      ));
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   return (
@@ -64,16 +108,17 @@ export default function AiAppStudio() {
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                
-
+                onKeyPress={(e) => e.key === 'Enter' && handleSend()}
                 placeholder="Describe your app idea..."
                 className="flex-1 bg-[#1a1d26] text-white px-4 py-2 rounded-xl focus:ring-2 focus:ring-orange-500/40 placeholder-gray-500 text-sm border border-white/5"
+                disabled={isGenerating}
               />
               <button
                 onClick={handleSend}
-                className="px-3 py-2 rounded-xl bg-orange-500/70 hover:bg-orange-500/90 text-white transition-all shadow-md"
+                disabled={isGenerating}
+                className="px-3 py-2 rounded-xl bg-orange-500/70 hover:bg-orange-500/90 text-white transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <Send className="h-4 w-4" />
+                <Send className={`h-4 w-4 ${isGenerating ? 'animate-pulse' : ''}`} />
               </button>
             </div>
           </motion.div>
@@ -87,25 +132,25 @@ export default function AiAppStudio() {
         </div>
       </div>
 
-      {/* Bottom Drawer: Code Editor */}
+      {/* Code Viewer Overlay */}
       <AnimatePresence>
         {showCode && (
           <motion.div
-            initial={{ y: "100%" }}
-            animate={{ y: 0 }}
-            exit={{ y: "100%" }}
-            transition={{ type: "spring", stiffness: 80 }}
-            className="absolute bottom-0 left-0 right-0 bg-[#0e1014] border-t border-white/10 p-5 h-64 overflow-auto z-30 shadow-inner backdrop-blur-xl"
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.95 }}
+            transition={{ type: "spring", damping: 20 }}
+            className="absolute inset-0 bg-[#0b0c0f]/95 backdrop-blur-sm z-30"
           >
-            <pre className="text-xs text-gray-300 whitespace-pre-wrap font-mono">
-{`// Code output will be shown here
-function App() {
-  return <div>Hello World</div>
-}`}
-            </pre>
+            <div className="h-full w-full max-w-7xl mx-auto p-6">
+              <div className="h-full bg-[#0e1014] rounded-2xl border border-white/10 shadow-2xl overflow-hidden">
+                <CodeViewer requestId={currentRequestId} />
+              </div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
+
     </div>
   );
 }

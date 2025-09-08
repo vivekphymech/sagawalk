@@ -9,6 +9,9 @@ const E2BManager = require('../parser/e2binteg')
 const app = express();
 const genAI = new GoogleGenerativeAI("AIzaSyAbWJy4HVApIaa31QLdy4d2VgG4B_svDUY");
 
+// Store active sandbox instances
+const activeSandboxes = new Map();
+
 app.use(cors());
 app.use(express.json())
 admin.initializeApp({
@@ -32,6 +35,86 @@ const authhandler = async(req,res,next) =>{
 app.post('/api/auth', authhandler, (req,res)=>{
    console.log(`Responding to auth request for user: ${req.user.name}`);
    res.status(200).json({message:`Welcome to sagawalk ${req.user.name}`})
+})
+
+// API endpoint to get files from sandbox
+app.get('/api/files/:requestId', async (req, res) => {
+  const requestId = req.params.requestId;
+  console.log(`[API] Getting files for request: ${requestId}`);
+  
+  try {
+    const e2bManager = activeSandboxes.get(requestId);
+    
+    if (!e2bManager || !e2bManager.sandbox) {
+      return res.status(404).json({ error: 'Sandbox not found or no longer active' });
+    }
+    
+    // First, let's see what's in /home/user/
+    console.log(`[API] Exploring /home/user/ directory for request ${requestId}`);
+    const lsResult = await e2bManager.sandbox.commands.run('ls -la /home/user/');
+    console.log(`[API] Directory contents:`, lsResult.stdout);
+    
+    // Get app files, excluding node_modules and other dependency folders
+    const findResult = await e2bManager.sandbox.commands.run('find /home/user -type f \\( -name "*.js" -o -name "*.jsx" -o -name "*.ts" -o -name "*.tsx" -o -name "*.json" -o -name "*.css" -o -name "*.html" -o -name "*.md" \\) | grep -v node_modules | grep -v "\.git" | grep -v "\.expo" | grep -v "\.npm" | head -50');
+    
+    console.log(`[API] Find command result:`, findResult.stdout);
+    console.log(`[API] Find command stderr:`, findResult.stderr);
+    
+    if (!findResult.stdout || findResult.stdout.trim() === '') {
+      console.log(`[API] No files found with find command, trying alternative approach`);
+      
+      // Try to get files from main app folders directly
+      const altResult = await e2bManager.sandbox.commands.run('find /home/user/ -maxdepth 3 -type f \\( -name "*.js" -o -name "*.jsx" -o -name "*.ts" -o -name "*.tsx" -o -name "*.json" \\) ! -path "*/node_modules/*" 2>/dev/null');
+      console.log(`[API] Alternative find result:`, altResult.stdout);
+      
+      if (!altResult.stdout || altResult.stdout.trim() === '') {
+        return res.json({ 
+          files: [], 
+          debug: { 
+            lsOutput: lsResult.stdout,
+            findOutput: findResult.stdout,
+            findStderr: findResult.stderr,
+            altOutput: altResult.stdout 
+          }
+        });
+      }
+      var filePaths = altResult.stdout.trim().split('\n').filter(path => path.length > 0);
+    } else {
+      var filePaths = findResult.stdout.trim().split('\n').filter(path => path.length > 0);
+    }
+    
+    console.log(`[API] Found ${filePaths.length} files:`, filePaths);
+    const files = [];
+    
+    // Read content of each file
+    for (const filePath of filePaths) {
+      try {
+        const content = await e2bManager.sandbox.files.read(filePath);
+        files.push({
+          path: filePath,
+          name: filePath.split('/').pop(),
+          content: content,
+          size: content.length
+        });
+      } catch (readError) {
+        console.warn(`Could not read file ${filePath}:`, readError.message);
+        files.push({
+          path: filePath,
+          name: filePath.split('/').pop(),
+          content: `// Error reading file: ${readError.message}`,
+          size: 0,
+          error: true
+        });
+      }
+    }
+    
+    console.log(`[API] Retrieved ${files.length} files for request ${requestId}`);
+    res.json({ files });
+    
+  } catch (error) {
+    console.error(`[API] Error getting files for request ${requestId}:`, error);
+    res.status(500).json({ error: 'Failed to retrieve files', details: error.message });
+  }
 })
 
 app.post('/api/prompt', async(req,res)=> {
@@ -118,6 +201,9 @@ app.post('/api/prompt', async(req,res)=> {
     console.log(`[API-${requestId}] Expo started in ${expoDuration}ms`);
     console.log(`[API-${requestId}] Expo URL received: ${thexpourl}`);
     console.log(`[API-${requestId}] Request completed successfully in ${totalDuration}ms`);
+    
+    // Store the sandbox instance for later file access
+    activeSandboxes.set(requestId, e2bparse);
     
     res.json({
       thexpourl,
