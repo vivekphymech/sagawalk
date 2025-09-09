@@ -157,11 +157,11 @@ app.post('/api/prompt', async(req,res)=> {
     const e2bInitDuration = Date.now() - e2bInitStart;
     console.log(`[API-${requestId}] E2B sandbox started successfully in ${e2bInitDuration}ms`);
     
-    // Generate full content (non-streaming)
-    const modelCallStart = Date.now();
-    console.log(`[API-${requestId}] Calling generative model (non-streaming)...`);
+    // Generate content stream
+    const streamStart = Date.now();
+    console.log(`[API-${requestId}] Calling generative model...`);
     
-    const result = await model.generateContent({
+    const response = await model.generateContentStream({
       contents: [
         {
           role: "user",
@@ -174,20 +174,28 @@ app.post('/api/prompt', async(req,res)=> {
       },
     });
     
-    const modelCallDuration = Date.now() - modelCallStart;
-    console.log(`[API-${requestId}] Model call completed in ${modelCallDuration}ms`);
+    const streamInitDuration = Date.now() - streamStart;
+    console.log(`[API-${requestId}] Stream initialized in ${streamInitDuration}ms`);
     
-    // Process full response
-    const fullText = result.response.text();
+    // Process stream
+    const stream = response.stream;
+    console.log(`[API-${requestId}] Processing stream from generative model...`);
+    
+    let chunkCount = 0;
+    let totalChunkSize = 0;
     const processingStart = Date.now();
-    const chunkCount = 1;
-    const totalChunkSize = fullText.length;
-
-    console.log(`[API-${requestId}] Processing full response: ${totalChunkSize} characters`);
-    await e2bparse.processChunk(fullText);
+    
+    for await (const chunk of stream) {
+      const chunkText = chunk.text();
+      chunkCount++;
+      totalChunkSize += chunkText.length;
+      
+      console.log(`[API-${requestId}] Processing chunk ${chunkCount}: ${chunkText.length} characters`);
+      await e2bparse.processChunk(chunkText);
+    }
     
     const processingDuration = Date.now() - processingStart;
-    console.log(`[API-${requestId}] Finished processing full response in ${processingDuration}ms`);
+    console.log(`[API-${requestId}] Finished processing ${chunkCount} chunks (${totalChunkSize} total characters) in ${processingDuration}ms`);
     
     // Start Expo
     const expoStart = Date.now();
@@ -212,7 +220,7 @@ app.post('/api/prompt', async(req,res)=> {
         totalDuration,
         modelInit: modelInitDuration,
         e2bInit: e2bInitDuration,
-        modelCall: modelCallDuration,
+        streamInit: streamInitDuration,
         processing: processingDuration,
         expoStart: expoDuration,
         chunksProcessed: chunkCount,

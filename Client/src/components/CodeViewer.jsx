@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronDown, ChevronRight, File, Folder, Search, Copy, Download, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, File, Folder, Search, Copy, Download, RefreshCw, X } from 'lucide-react';
 import Prism from 'prismjs';
 import 'prismjs/themes/prism-tomorrow.css';
 import 'prismjs/components/prism-javascript';
@@ -10,7 +10,7 @@ import 'prismjs/components/prism-tsx';
 import 'prismjs/components/prism-json';
 import 'prismjs/components/prism-css';
 
-const CodeViewer = ({ requestId }) => {
+const CodeViewer = ({ requestId, onClose }) => {
   const [files, setFiles] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
   const [expandedFolders, setExpandedFolders] = useState(new Set());
@@ -42,18 +42,22 @@ const CodeViewer = ({ requestId }) => {
     }
   };
 
-  // Build a tree structure from flat file list
+  // Build a tree structure from flat file list, excluding home/user path
   const buildFileTree = (fileList) => {
     const tree = {};
     
     fileList.forEach(file => {
-      const pathParts = file.path.replace(/^\.\//, '').split('/');
+      // Remove /home/user/ prefix and clean up the path
+      let cleanPath = file.path.replace(/^\/home\/user\/?/, '');
+      if (!cleanPath) cleanPath = file.name; // If path becomes empty, use filename
+      
+      const pathParts = cleanPath.split('/').filter(part => part.length > 0);
       let current = tree;
       
       pathParts.forEach((part, index) => {
         if (index === pathParts.length - 1) {
           // This is a file
-          current[part] = { type: 'file', data: file };
+          current[part] = { type: 'file', data: { ...file, cleanPath } };
         } else {
           // This is a directory
           if (!current[part] || current[part].type !== 'directory') {
@@ -213,13 +217,25 @@ const CodeViewer = ({ requestId }) => {
         <div className="p-4 border-b border-gray-700">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-semibold text-orange-300">Generated Files</h3>
-            <button
-              onClick={fetchFiles}
-              disabled={loading}
-              className="p-1 rounded hover:bg-gray-700 transition-colors disabled:opacity-50"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
+            <div className="flex items-center space-x-2">
+              <button
+                onClick={fetchFiles}
+                disabled={loading}
+                className="p-1 rounded hover:bg-gray-700 transition-colors disabled:opacity-50"
+                title="Refresh files"
+              >
+                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+              {onClose && (
+                <button
+                  onClick={onClose}
+                  className="p-1 rounded hover:bg-gray-700 transition-colors text-gray-400 hover:text-white"
+                  title="Close code view"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           </div>
           
           {/* Search */}
@@ -261,7 +277,7 @@ const CodeViewer = ({ requestId }) => {
                   onClick={() => setSelectedFile(file)}
                 >
                   <File className="h-4 w-4 mr-2 flex-shrink-0" />
-                  <span className="truncate">{file.path}</span>
+                  <span className="truncate">{file.path.replace(/^\/home\/user\/?/, '') || file.name}</span>
                 </motion.div>
               ))}
             </div>
@@ -297,7 +313,7 @@ const CodeViewer = ({ requestId }) => {
                 <File className="h-5 w-5 mr-2 text-blue-400" />
                 <span className="font-medium">{selectedFile.name}</span>
                 <span className="ml-2 text-xs text-gray-400">
-                  {selectedFile.path} • {selectedFile.size} chars
+                  {selectedFile.cleanPath || selectedFile.path.replace(/^\/home\/user\/?/, '') || selectedFile.name} • {selectedFile.size} chars
                 </span>
               </div>
               
@@ -340,6 +356,6 @@ const CodeViewer = ({ requestId }) => {
       </div>
     </div>
   );
-};
+}
 
 export default CodeViewer;

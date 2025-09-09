@@ -12,6 +12,7 @@ export default function AiAppStudio() {
   const [showCode, setShowCode] = useState(false);
   const [currentRequestId, setCurrentRequestId] = useState(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState(null);
 
   const handleSend = () => {
     handleprompt();
@@ -37,6 +38,9 @@ export default function AiAppStudio() {
       
       // Update the current request ID for the code viewer
       setCurrentRequestId(res.data.requestId);
+      
+      // Store the preview URL
+      setPreviewUrl(res.data.thexpourl);
       
       // Update the loading message with success
       setMessages(prev => prev.map(msg => 
@@ -127,8 +131,40 @@ export default function AiAppStudio() {
 
       {/* Center: App Preview */}
       <div className="flex-1 flex items-center justify-center">
-        <div className="w-80 h-[520px] rounded-[2.5rem] bg-gradient-to-b from-[#1a1d26] to-[#0f1116] shadow-2xl flex items-center justify-center border border-white/10">
-          <p className="text-gray-400 text-sm font-light tracking-wide">App preview will appear here</p>
+        <div className="phone-frame w-[280px] h-[600px] rounded-[2rem] bg-gradient-to-b from-[#1a1d26] to-[#0f1116] shadow-2xl border-2 border-gray-700/30 overflow-hidden relative">
+          {/* iPhone side buttons */}
+          <div className="absolute left-[-3px] top-[90px] w-[3px] h-[45px] bg-gray-600 rounded-l-sm"></div> {/* Volume buttons */}
+          <div className="absolute left-[-3px] top-[145px] w-[3px] h-[45px] bg-gray-600 rounded-l-sm"></div>
+          <div className="absolute left-[-3px] top-[60px] w-[3px] h-[25px] bg-gray-600 rounded-l-sm"></div> {/* Mute switch */}
+          <div className="absolute right-[-3px] top-[115px] w-[3px] h-[65px] bg-gray-600 rounded-r-sm"></div>
+          
+          {previewUrl ? (
+            <>
+              <div className="absolute top-2 left-1/2 transform -translate-x-1/2 w-16 h-5 bg-black rounded-full z-20"></div>
+              <div className="absolute top-0 left-0 right-0 h-8 bg-black rounded-t-[2rem] z-10"></div>
+              <div className="absolute bottom-2 left-1/2 transform -translate-x-1/2 w-24 h-1 bg-black rounded-full z-20"></div>
+              <iframe 
+                src={previewUrl}
+                className="w-full h-full border-none bg-white iframe-phone"
+                title="App Preview"
+                style={{ 
+                  borderRadius: '2rem',
+                  marginTop: '8px',
+                  marginBottom: '8px',
+                  height: 'calc(100% - 16px)'
+                }}
+                onError={(e) => {
+                  console.error('Iframe failed to load:', e);
+                }}
+              />
+            </>
+          ) : (
+            <div className="flex items-center justify-center h-full">
+              <p className="text-gray-400 text-sm font-light tracking-wide text-center px-4">
+                {isGenerating ? "Generating your app..." : "App preview will appear here"}
+              </p>
+            </div>
+          )}
         </div>
       </div>
 
@@ -144,7 +180,10 @@ export default function AiAppStudio() {
           >
             <div className="h-full w-full max-w-7xl mx-auto p-6">
               <div className="h-full bg-[#0e1014] rounded-2xl border border-white/10 shadow-2xl overflow-hidden">
-                <CodeViewer requestId={currentRequestId} />
+                <CodeViewer 
+                  requestId={currentRequestId} 
+                  onClose={() => setShowCode(false)}
+                />
               </div>
             </div>
           </motion.div>

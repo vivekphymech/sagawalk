@@ -235,3 +235,42 @@
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-10px); }
 }
+
+/* Phone frame styles */
+.phone-frame {
+  position: relative;
+  background: linear-gradient(145deg, #2a2d36, #1a1d26);
+  border-radius: 2rem;
+  padding: 6px;
+  box-shadow: 
+    inset 0 2px 4px rgba(255, 255, 255, 0.1),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.3),
+    0 15px 30px rgba(0, 0, 0, 0.4);
+}
+
+/* Custom iframe styling to hide scrollbars */
+.iframe-phone {
+  border: none;
+  background: white;
+  border-radius: 2rem;
+  overflow: hidden;
+}
+
+/* Hide scrollbars in iframe - this needs to be applied to the content inside iframe */
+.iframe-phone {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* Internet Explorer 10+ */
+}
+
+/* For webkit browsers */
+.iframe-phone::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+/* Alternative: Style scrollbars to be minimal if they can't be hidden */
+.iframe-phone {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(156, 163, 175, 0.2) transparent;
+}
