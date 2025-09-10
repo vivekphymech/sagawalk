@@ -6,6 +6,7 @@ const axios = require('axios')
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const system_prompt = require('./systemprompt')
 const E2BManager = require('../parser/e2binteg')
+const MessageProcessor = require('../parser/messageProcessor')
 const app = express();
 const genAI = new GoogleGenerativeAI("AIzaSyAbWJy4HVApIaa31QLdy4d2VgG4B_svDUY");
 
@@ -116,6 +117,136 @@ app.get('/api/files/:requestId', async (req, res) => {
     res.status(500).json({ error: 'Failed to retrieve files', details: error.message });
   }
 })
+
+// New streaming endpoint
+app.post('/api/stream-prompt', async(req, res) => {
+  const requestId = `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  const startTime = Date.now();
+  console.log(`[STREAM-${requestId}] Received new streaming prompt request`);
+  
+  // Set up Server-Sent Events
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    'Connection': 'keep-alive',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Cache-Control'
+  });
+  
+  let e2bparse = null;
+  
+  try {
+    const prompt = req.body.prompt;
+    
+    if (!prompt) {
+      res.write(`data: ${JSON.stringify({ type: 'error', message: 'Prompt is required', requestId })}\n\n`);
+      res.end();
+      return;
+    }
+    
+    console.log(`[STREAM-${requestId}] Processing prompt: "${prompt.substring(0, 50)}..."`);
+    
+    // Send initial status
+    res.write(`data: ${JSON.stringify({ type: 'status', message: 'Initializing AI model...', requestId })}\n\n`);
+    
+    // Initialize Generative AI Model
+    const model = genAI.getGenerativeModel({ 
+      model: 'gemini-2.5-flash',
+      systemInstruction: system_prompt 
+    });
+    
+    // Initialize E2B Manager
+    res.write(`data: ${JSON.stringify({ type: 'status', message: 'Setting up development environment...', requestId })}\n\n`);
+    
+    e2bparse = new E2BManager();
+    await e2bparse.startSandbox();
+    
+    // Set up message processor for text/XML separation
+    const messageProcessor = new MessageProcessor();
+    
+    // Listen for text chunks from message processor
+    messageProcessor.on('textChunk', (text) => {
+      res.write(`data: ${JSON.stringify({ type: 'text', content: text.trim(), requestId })}\n\n`);
+    });
+    
+    // Listen for XML processing events from message processor
+    messageProcessor.on('xmlProcessing', ({ type, filePath }) => {
+      const message = messageProcessor.getProcessingMessage(type, filePath);
+      res.write(`data: ${JSON.stringify({ type: 'processing', message, processingType: type, filePath, requestId })}\n\n`);
+    });
+    
+    // Listen for processing events from the artifact processor
+    e2bparse.parser.on('processing', ({ type, message, filePath, command }) => {
+      res.write(`data: ${JSON.stringify({ type: 'processing', message, processingType: type, filePath, command, requestId })}\n\n`);
+    });
+    
+    res.write(`data: ${JSON.stringify({ type: 'status', message: 'Generating your app with AI...', requestId })}\n\n`);
+    
+    // Generate content stream
+    const response = await model.generateContentStream({
+      contents: [
+        {
+          role: "user",
+          parts: [{ text: prompt }]
+        }
+      ],
+      generationConfig: {
+        maxOutputTokens: 8000,
+        temperature: 0.1,
+      },
+    });
+    
+    // Process stream
+    const stream = response.stream;
+    let chunkCount = 0;
+    
+    for await (const chunk of stream) {
+      const chunkText = chunk.text();
+      chunkCount++;
+      
+      // Process chunk through message processor for text/XML separation
+      messageProcessor.processChunk(chunkText);
+      
+      // Also process through E2B for actual file operations
+      await e2bparse.processChunk(chunkText);
+    }
+    
+    // Finalize message processing
+    messageProcessor.finalize();
+    
+    res.write(`data: ${JSON.stringify({ type: 'status', message: 'Starting your app...', requestId })}\n\n`);
+    
+    // Start Expo
+    const thexpourl = await e2bparse.startExpoAndGetUrl();
+    
+    console.log(`[STREAM-${requestId}] Expo URL received: ${thexpourl}`);
+    
+    // Send completion
+    res.write(`data: ${JSON.stringify({ type: 'complete', expoUrl: thexpourl, requestId, message: 'Your app is ready! 🎉' })}\n\n`);
+    
+    // Store the sandbox instance for later file access
+    activeSandboxes.set(requestId, e2bparse);
+    
+    const totalDuration = Date.now() - startTime;
+    console.log(`[STREAM-${requestId}] Request completed successfully in ${totalDuration}ms`);
+    
+  } catch (error) {
+    console.error(`[STREAM-${requestId}] Error in streaming endpoint:`, error);
+    
+    res.write(`data: ${JSON.stringify({ type: 'error', message: 'Sorry, there was an error generating your app. Please try again.', details: error.message, requestId })}\n\n`);
+    
+    // Cleanup E2B sandbox on error
+    if (e2bparse && e2bparse.sandbox) {
+      try {
+        await e2bparse.stopSandbox();
+      } catch (cleanupError) {
+        console.error(`[STREAM-${requestId}] Error during cleanup:`, cleanupError);
+      }
+    }
+  }
+  
+  res.end();
+});
 
 app.post('/api/prompt', async(req,res)=> {
   const requestId = `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;

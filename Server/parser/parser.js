@@ -1,7 +1,9 @@
 const {XMLParser} = require('fast-xml-parser')
+const EventEmitter = require('events');
 
-class StreamingArtifactProcessor {
+class StreamingArtifactProcessor extends EventEmitter {
     constructor(onFileContent, onShellCommand, onFolderCreate) {
+        super();
         this.onFileContent = onFileContent;
         this.onShellCommand = onShellCommand;
         this.onFolderCreate = onFolderCreate;
@@ -50,13 +52,16 @@ class StreamingArtifactProcessor {
                     // Extract content manually to preserve JSX and other content
                     const content = this.extractContent(fulltag);
                     console.log(`[Parser] File: ${filePath}, Content length: ${content.length}`);
+                    this.emit('processing', { type: 'file', filePath, message: `📄 Creating file: ${filePath.split('/').pop()}${filePath.includes('/') ? ` in ${filePath.substring(0, filePath.lastIndexOf('/'))}` : ''}` });
                     await this.onFileContent(filePath, content);
                 } else if (type === 'shell') {
                     const command = this.extractContent(fulltag);
                     console.log(`[Parser] Shell command: ${command.substring(0, 50)}...`);
+                    this.emit('processing', { type: 'shell', command, message: `⚡ Running setup commands...` });
                     await this.onShellCommand(command);
                 } else if (type === 'folder') {
                     console.log(`[Parser] Folder: ${filePath}`);
+                    this.emit('processing', { type: 'folder', filePath, message: `📁 Creating folder: ${filePath}` });
                     await this.onFolderCreate(filePath);
                 }
             } catch (error) {

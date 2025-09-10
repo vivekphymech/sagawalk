@@ -72,42 +72,137 @@ export default function AiAppStudio() {
     if (!input.trim() || isGenerating) return;
     
     const userMessage = { id: Date.now(), role: "user", text: input };
-    const loadingMessage = { id: Date.now() + 1, role: "assistant", text: "Generating your app..." };
+    const assistantMessageId = Date.now() + 1;
     
-    setMessages(prev => [...prev, userMessage, loadingMessage]);
+    setMessages(prev => [...prev, userMessage]);
     setIsGenerating(true);
+    const currentInput = input;
     setInput("");
     
     try {
-      const res = await axios.post('http://localhost:5000/api/prompt', {
-        'prompt': input
+      // Use EventSource for Server-Sent Events
+      const response = await fetch('http://localhost:5000/api/stream-prompt', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ prompt: currentInput })
       });
+
+      if (!response.ok) {
+        throw new Error('Network response was not ok');
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let currentAssistantMessage = { id: assistantMessageId, role: "assistant", text: "", isStreaming: true, processingSteps: [] };
       
-      console.log(res);
-      console.log(res.data.thexpourl);
-      
-      // Update the current request ID for the code viewer
-      setCurrentRequestId(res.data.requestId);
-      
-      // Store the preview URL
-      setPreviewUrl(res.data.thexpourl);
-      
-      // Update the loading message with success
-      setMessages(prev => prev.map(msg => 
-        msg.id === loadingMessage.id 
-          ? { ...msg, text: `App generated successfully! Preview: ${res.data.thexpourl}` }
-          : msg
-      ));
+      setMessages(prev => [...prev, currentAssistantMessage]);
+
+      while (true) {
+        const { done, value } = await reader.read();
+        
+        if (done) break;
+        
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop(); // Keep incomplete line in buffer
+        
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            try {
+              const data = JSON.parse(line.slice(6));
+              
+              switch (data.type) {
+                case 'status':
+                  // Update the assistant message with status
+                  setMessages(prev => prev.map(msg => 
+                    msg.id === assistantMessageId 
+                      ? { ...msg, text: data.message, isStatus: true }
+                      : msg
+                  ));
+                  break;
+                  
+                case 'text':
+                  // Append text content to the assistant message
+                  setMessages(prev => prev.map(msg => 
+                    msg.id === assistantMessageId 
+                      ? { ...msg, text: (msg.text || '') + data.content, isStatus: false }
+                      : msg
+                  ));
+                  break;
+                  
+                case 'processing':
+                  // Add processing step
+                  setMessages(prev => prev.map(msg => 
+                    msg.id === assistantMessageId 
+                      ? { 
+                          ...msg, 
+                          processingSteps: [...(msg.processingSteps || []), {
+                            id: Date.now() + Math.random(),
+                            message: data.message,
+                            type: data.processingType,
+                            timestamp: new Date().toISOString()
+                          }]
+                        }
+                      : msg
+                  ));
+                  break;
+                  
+                case 'complete':
+                  // Update with completion and preview URL
+                  setCurrentRequestId(data.requestId);
+                  setPreviewUrl(data.expoUrl);
+                  
+                  setMessages(prev => prev.map(msg => 
+                    msg.id === assistantMessageId 
+                      ? { 
+                          ...msg, 
+                          text: (msg.text || '') + '\n\n' + data.message,
+                          isStreaming: false,
+                          isComplete: true,
+                          expoUrl: data.expoUrl
+                        }
+                      : msg
+                  ));
+                  break;
+                  
+                case 'error':
+                  setMessages(prev => prev.map(msg => 
+                    msg.id === assistantMessageId 
+                      ? { ...msg, text: data.message, isStreaming: false, isError: true }
+                      : msg
+                  ));
+                  break;
+              }
+            } catch (parseError) {
+              console.error('Error parsing SSE data:', parseError);
+            }
+          }
+        }
+      }
       
     } catch (error) {
-      console.error('Error generating app:', error);
+      console.error('Error with streaming:', error);
       
-      // Update the loading message with error
       setMessages(prev => prev.map(msg => 
-        msg.id === loadingMessage.id 
-          ? { ...msg, text: "Sorry, there was an error generating your app. Please try again." }
+        msg.id === assistantMessageId 
+          ? { id: assistantMessageId, role: "assistant", text: "Sorry, there was an error generating your app. Please try again.", isError: true }
           : msg
-      ));
+      ).filter(msg => msg.id === assistantMessageId ? true : msg.id !== assistantMessageId));
+      
+      if (messages.find(msg => msg.id === assistantMessageId)) {
+        // Message already exists, just update it
+      } else {
+        // Add error message
+        setMessages(prev => [...prev, { 
+          id: assistantMessageId, 
+          role: "assistant", 
+          text: "Sorry, there was an error generating your app. Please try again.", 
+          isError: true 
+        }]);
+      }
     } finally {
       setIsGenerating(false);
     }
@@ -181,11 +276,272 @@ export default function AiAppStudio() {
                     <div className={`relative p-5 rounded-3xl shadow-lg backdrop-blur-sm border transition-all duration-300 ${
                       msg.role === "user"
                         ? "bg-gradient-to-br from-orange-500/90 to-red-500/90 border-orange-400/30 text-white ml-auto"
-                        : "bg-white/5 border-white/10 text-gray-100 backdrop-blur-xl"
+                        : msg.isError 
+                          ? "bg-red-500/10 border-red-400/30 text-red-200 backdrop-blur-xl"
+                          : msg.isStatus
+                            ? "bg-blue-500/10 border-blue-400/30 text-blue-200 backdrop-blur-xl"
+                            : "bg-white/5 border-white/10 text-gray-100 backdrop-blur-xl"
                     }`}>
-                      <p className="text-sm leading-relaxed font-normal">
-                        {msg.text}
-                      </p>
+                      {msg.isStatus && (
+                        <div className="flex items-center space-x-2 mb-3">
+                          <div className="w-1 h-1 bg-gray-400 rounded-full animate-pulse" />
+                          <span className="text-xs text-gray-400">{msg.text}</span>
+                        </div>
+                      )}
+                      
+                      {msg.text && (
+                        <p className="text-sm leading-relaxed font-normal whitespace-pre-wrap">
+                          {msg.text}
+                        </p>
+                      )}
+                      
+                      {/* Premium Processing Steps */}
+                      {msg.processingSteps && msg.processingSteps.length > 0 && (
+                        <div className="mt-4">
+                          {/* Professional Progress Header */}
+                          <div className="flex items-center justify-between mb-3">
+                            <div className="flex items-center space-x-2">
+                              <div className="w-1 h-4 bg-gradient-to-b from-orange-500 to-red-500 rounded-full" />
+                              <span className="text-xs font-medium text-orange-300">Building Your App</span>
+                            </div>
+                            <div className="text-xs text-gray-400 font-mono">
+                              {msg.processingSteps.length} operations
+                            </div>
+                          </div>
+                          
+                          {/* Premium Progress Bar */}
+                          <div className="mb-4">
+                            <div className="h-1 bg-gray-800 rounded-full overflow-hidden">
+                              <motion.div 
+                                className="h-full bg-gradient-to-r from-orange-500 via-red-500 to-orange-600 rounded-full"
+                                initial={{ width: '0%' }}
+                                animate={{ width: msg.isComplete ? '100%' : `${(msg.processingSteps.length / (msg.processingSteps.length + 2)) * 100}%` }}
+                                transition={{ duration: 0.5, ease: "easeInOut" }}
+                              />
+                            </div>
+                          </div>
+                          
+                          {/* Elegant Processing Timeline */}
+                          <div className="space-y-3">
+                            {msg.processingSteps.map((step, stepIndex) => (
+                              <motion.div
+                                key={step.id}
+                                initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                transition={{ 
+                                  delay: stepIndex * 0.15,
+                                  duration: 0.4,
+                                  ease: "easeOut"
+                                }}
+                                className="group relative"
+                              >
+                                {/* Timeline Connector */}
+                                {stepIndex < msg.processingSteps.length - 1 && (
+                                  <div className="absolute left-4 top-8 w-px h-6 bg-gradient-to-b from-orange-500/50 to-transparent" />
+                                )}
+                                
+                                <div className="flex items-start space-x-3 p-3 rounded-xl bg-gradient-to-br from-white/3 to-white/1 border border-white/5 hover:border-orange-500/20 transition-all duration-300 group-hover:shadow-lg group-hover:shadow-orange-500/5">
+                                  {/* Professional Icons */}
+                                  <div className={`flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center shadow-lg border transition-all duration-300 ${
+                                    step.type === 'folder' 
+                                      ? 'bg-gradient-to-br from-amber-500/20 to-yellow-600/20 border-amber-400/30 group-hover:border-amber-400/50' 
+                                      : step.type === 'file'
+                                        ? 'bg-gradient-to-br from-emerald-500/20 to-green-600/20 border-emerald-400/30 group-hover:border-emerald-400/50'
+                                        : step.type === 'shell'
+                                          ? 'bg-gradient-to-br from-violet-500/20 to-purple-600/20 border-violet-400/30 group-hover:border-violet-400/50'
+                                          : 'bg-gradient-to-br from-blue-500/20 to-indigo-600/20 border-blue-400/30 group-hover:border-blue-400/50'
+                                  }`}>
+                                    {step.type === 'folder' && (
+                                      <svg className="w-4 h-4 text-amber-400" fill="currentColor" viewBox="0 0 20 20">
+                                        <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
+                                      </svg>
+                                    )}
+                                    {step.type === 'file' && (
+                                      <svg className="w-4 h-4 text-emerald-400" fill="currentColor" viewBox="0 0 20 20">
+                                        <path fillRule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" clipRule="evenodd" />
+                                      </svg>
+                                    )}
+                                    {step.type === 'shell' && (
+                                      <svg className="w-4 h-4 text-violet-400" fill="currentColor" viewBox="0 0 20 20">
+                                        <path fillRule="evenodd" d="M2 5a2 2 0 012-2h12a2 2 0 012 2v10a2 2 0 01-2 2H4a2 2 0 01-2-2V5zm3.293 1.293a1 1 0 011.414 0l3 3a1 1 0 010 1.414l-3 3a1 1 0 01-1.414-1.414L7.586 10 5.293 7.707a1 1 0 010-1.414zM11 12a1 1 0 100 2h3a1 1 0 100-2h-3z" clipRule="evenodd" />
+                                      </svg>
+                                    )}
+                                    {step.type !== 'folder' && step.type !== 'file' && step.type !== 'shell' && (
+                                      <svg className="w-4 h-4 text-blue-400" fill="currentColor" viewBox="0 0 20 20">
+                                        <path fillRule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clipRule="evenodd" />
+                                      </svg>
+                                    )}
+                                  </div>
+                                  
+                                  {/* Enhanced Content */}
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-center justify-between">
+                                      <p className="text-sm font-medium text-gray-200 group-hover:text-white transition-colors duration-200">
+                                        {step.message.replace(/^[📁📄⚡🔧]\s*/, '')}
+                                      </p>
+                                      <div className="flex items-center space-x-2">
+                                        {/* Pulse Animation for Active Step */}
+                                        <div className={`w-2 h-2 rounded-full ${
+                                          stepIndex === msg.processingSteps.length - 1 && !msg.isComplete
+                                            ? 'bg-orange-400 animate-pulse'
+                                            : 'bg-green-400'
+                                        }`} />
+                                        <span className="text-xs text-gray-500 font-mono">
+                                          {new Date(step.timestamp).toLocaleTimeString('en-US', { 
+                                            hour12: false, 
+                                            timeStyle: 'medium' 
+                                          }).split(':').slice(0, 2).join(':')}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    
+                                    {/* Operation Type Badge */}
+                                    <div className="mt-1">
+                                      <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border ${
+                                        step.type === 'folder'
+                                          ? 'bg-amber-500/10 border-amber-400/20 text-amber-300'
+                                          : step.type === 'file'
+                                            ? 'bg-emerald-500/10 border-emerald-400/20 text-emerald-300'
+                                            : step.type === 'shell'
+                                              ? 'bg-violet-500/10 border-violet-400/20 text-violet-300'
+                                              : 'bg-blue-500/10 border-blue-400/20 text-blue-300'
+                                      }`}>
+                                        {step.type === 'folder' ? 'Directory' :
+                                         step.type === 'file' ? 'File Creation' :
+                                         step.type === 'shell' ? 'Command' : 'Process'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              </motion.div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      
+                      {/* Premium Streaming Indicator */}
+                      {msg.isStreaming && (
+                        <div className="mt-4 pt-4">
+                          <div className="relative">
+                            {/* Animated Background Gradient */}
+                            <div className="absolute inset-0 bg-gradient-to-r from-orange-500/5 via-red-500/10 to-orange-500/5 rounded-lg animate-pulse" />
+                            
+                            <div className="relative p-3 border border-orange-500/20 rounded-lg backdrop-blur-sm">
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center space-x-3">
+                                  {/* Sophisticated Loading Animation */}
+                                  <div className="relative w-6 h-6">
+                                    <div className="absolute inset-0">
+                                      <div className="w-full h-full border-2 border-orange-500/20 rounded-full" />
+                                      <div className="absolute inset-0 w-full h-full border-2 border-transparent border-t-orange-500 rounded-full animate-spin" />
+                                    </div>
+                                    <div className="absolute inset-1">
+                                      <div className="w-full h-full border border-orange-400/30 rounded-full" />
+                                      <div className="absolute inset-0 w-full h-full border border-transparent border-b-orange-400 rounded-full animate-spin" style={{ animationDirection: 'reverse', animationDuration: '1.5s' }} />
+                                    </div>
+                                  </div>
+                                  
+                                  <div>
+                                    <div className="flex items-center space-x-2 mb-1">
+                                      <span className="text-sm font-medium text-orange-300">AI Processing</span>
+                                      <div className="flex space-x-1">
+                                        <div className="w-1 h-1 bg-orange-400 rounded-full animate-pulse" style={{ animationDelay: '0s' }} />
+                                        <div className="w-1 h-1 bg-orange-400 rounded-full animate-pulse" style={{ animationDelay: '0.3s' }} />
+                                        <div className="w-1 h-1 bg-orange-400 rounded-full animate-pulse" style={{ animationDelay: '0.6s' }} />
+                                      </div>
+                                    </div>
+                                    <p className="text-xs text-gray-400 font-mono">Generating response...</p>
+                                  </div>
+                                </div>
+                                
+                                {/* Neural Network Visualization */}
+                                <div className="flex items-center space-x-1 opacity-60">
+                                  <svg className="w-4 h-4 text-orange-400" fill="currentColor" viewBox="0 0 20 20">
+                                    <path fillRule="evenodd" d="M12.395 2.553a1 1 0 00-1.45-.385c-.345.23-.614.558-.822.88-.214.33-.403.713-.57 1.116-.334.804-.614 1.768-.84 2.734a31.365 31.365 0 00-.613 3.58 2.64 2.64 0 01-.945-1.067c-.328-.68-.398-1.534-.398-2.654A1 1 0 005.05 6.05 6.981 6.981 0 003 11a7 7 0 1011.95-4.95c-.592-.591-.98-.985-1.348-1.467-.363-.476-.724-1.063-1.207-2.03zM12.12 15.12A3 3 0 017 13s.879.5 2.5.5c0-1 .5-4 1.25-4.5.5 1 .786 1.293 1.371 1.879A2.99 2.99 0 0113 13a2.99 2.99 0 01-.879 2.121z" clipRule="evenodd" />
+                                  </svg>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                      
+                      {/* Premium Completion Indicator */}
+                      {msg.isComplete && msg.expoUrl && (
+                        <motion.div 
+                          initial={{ opacity: 0, scale: 0.95 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          transition={{ duration: 0.5, ease: "easeOut" }}
+                          className="mt-4 pt-4"
+                        >
+                          <div className="relative">
+                            {/* Success Gradient Background */}
+                            <div className="absolute inset-0 bg-gradient-to-r from-green-500/10 via-emerald-500/15 to-green-500/10 rounded-xl" />
+                            
+                            <div className="relative p-4 border border-green-400/30 rounded-xl backdrop-blur-sm">
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center space-x-3">
+                                  {/* Success Icon with Animation */}
+                                  <div className="relative">
+                                    <div className="w-8 h-8 bg-gradient-to-br from-green-500/20 to-emerald-600/20 border border-green-400/40 rounded-lg flex items-center justify-center">
+                                      <svg className="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                      </svg>
+                                    </div>
+                                    <div className="absolute -inset-0.5 bg-green-400 rounded-lg blur opacity-20 animate-pulse" />
+                                  </div>
+                                  
+                                  <div className="flex-1">
+                                    <div className="flex items-center space-x-2 mb-1">
+                                      <span className="text-sm font-semibold text-green-300">App Ready! 🎉</span>
+                                      <div className="px-2 py-0.5 bg-green-500/20 border border-green-400/30 rounded-full text-xs text-green-300 font-medium">
+                                        LIVE
+                                      </div>
+                                    </div>
+                                    <p className="text-xs text-gray-400">Your app is now running and ready to preview</p>
+                                  </div>
+                                </div>
+                                
+                                {/* Launch Button */}
+                                <motion.a
+                                  href={msg.expoUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  whileHover={{ scale: 1.05 }}
+                                  whileTap={{ scale: 0.95 }}
+                                  className="inline-flex items-center px-3 py-1.5 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white text-xs font-medium rounded-lg shadow-md transition-all duration-200 border border-green-400/20"
+                                >
+                                  <svg className="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                                  </svg>
+                                  Launch App
+                                </motion.a>
+                              </div>
+                              
+                              {/* App URL Display */}
+                              <div className="mt-3 pt-3 border-t border-green-400/20">
+                                <div className="flex items-center justify-between">
+                                  <div className="flex items-center space-x-2">
+                                    <svg className="w-3 h-3 text-gray-500" fill="currentColor" viewBox="0 0 20 20">
+                                      <path fillRule="evenodd" d="M12.586 4.586a2 2 0 112.828 2.828l-3 3a2 2 0 01-2.828 0 1 1 0 00-1.414 1.414 4 4 0 005.656 0l3-3a4 4 0 00-5.656-5.656l-1.5 1.5a1 1 0 101.414 1.414l1.5-1.5zm-5 5a2 2 0 012.828 0 1 1 0 101.414-1.414 4 4 0 00-5.656 0l-3 3a4 4 0 105.656 5.656l1.5-1.5a1 1 0 10-1.414-1.414l-1.5 1.5a2 2 0 11-2.828-2.828l3-3z" clipRule="evenodd" />
+                                    </svg>
+                                    <span className="text-xs text-gray-400 font-mono break-all">{msg.expoUrl}</span>
+                                  </div>
+                                  <button 
+                                    onClick={() => navigator.clipboard.writeText(msg.expoUrl)}
+                                    className="ml-2 p-1 hover:bg-white/10 rounded text-gray-400 hover:text-gray-300 transition-colors"
+                                    title="Copy URL"
+                                  >
+                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                                    </svg>
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </motion.div>
+                      )}
                     </div>
                   </div>
                 </motion.div>
