@@ -1,18 +1,68 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Send, Code, MessageSquare } from "lucide-react";
+import { Send, Code, MessageSquare, GripVertical, Maximize2, Minimize2 } from "lucide-react";
 import axios from "axios";
 import CodeViewer from "../components/CodeViewer";
 
 export default function AiAppStudio() {
   const [messages, setMessages] = useState([
-    { id: 1, role: "assistant", text: "Welcome! Let's build something beautiful." }
+    { id: 1, role: "assistant", text: "Welcome! Let's build something beautiful. I'm here to help you create amazing mobile applications with just simple descriptions. What would you like to build today?" }
   ]);
   const [input, setInput] = useState("");
   const [showCode, setShowCode] = useState(false);
   const [currentRequestId, setCurrentRequestId] = useState(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [previewUrl, setPreviewUrl] = useState(null);
+  
+  // Resize functionality state
+  const [chatWidth, setChatWidth] = useState(380);
+  const [isResizing, setIsResizing] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(false);
+  const resizeRef = useRef(null);
+  const chatRef = useRef(null);
+  
+  // Resize handlers
+  const handleMouseDown = useCallback((e) => {
+    e.preventDefault();
+    setIsResizing(true);
+  }, []);
+  
+  const handleMouseMove = useCallback((e) => {
+    if (isResizing) {
+      const newWidth = Math.min(Math.max(e.clientX, 300), window.innerWidth * 0.7);
+      setChatWidth(newWidth);
+    }
+  }, [isResizing]);
+  
+  const handleMouseUp = useCallback(() => {
+    setIsResizing(false);
+  }, []);
+  
+  const toggleMaximize = () => {
+    setIsMaximized(!isMaximized);
+    setChatWidth(isMaximized ? 380 : window.innerWidth * 0.5);
+  };
+  
+  useEffect(() => {
+    if (isResizing) {
+      document.addEventListener('mousemove', handleMouseMove);
+      document.addEventListener('mouseup', handleMouseUp);
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+    } else {
+      document.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseup', handleMouseUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    }
+    
+    return () => {
+      document.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseup', handleMouseUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+  }, [isResizing, handleMouseMove, handleMouseUp]);
 
   const handleSend = () => {
     handleprompt();
@@ -85,45 +135,132 @@ export default function AiAppStudio() {
       <AnimatePresence>
         {!showCode && (
           <motion.div
+            ref={chatRef}
             initial={{ x: -320, opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: -320, opacity: 0 }}
             transition={{ type: "spring", damping: 20 }}
-            className="absolute left-0 top-0 bottom-0 w-80 flex flex-col bg-gradient-to-b from-[#10131b] to-[#151922] backdrop-blur-xl border-r border-white/10 shadow-xl z-20"
+            style={{ 
+              width: chatWidth,
+              transition: isResizing ? 'none' : 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
+            }}
+            className={`absolute left-0 top-0 bottom-0 flex flex-col bg-gradient-to-br from-gray-900/95 via-gray-800/95 to-black/95 backdrop-blur-2xl border-r border-white/10 shadow-2xl z-20 overflow-hidden ${
+              isResizing ? 'select-none' : ''
+            }`}
           >
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              {messages.map(msg => (
+            {/* Clean Chat Header */}
+            <div className="flex items-center justify-between p-6 border-b border-white/5">
+              <div className="flex items-center space-x-3">
+                <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
+                <span className="text-white/80 text-sm font-medium">Chat</span>
+              </div>
+              <button
+                onClick={toggleMaximize}
+                className="p-2 rounded-lg hover:bg-white/5 transition-all duration-200 text-gray-400 hover:text-white"
+              >
+                {isMaximized ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              </button>
+            </div>
+            {/* Messages Container */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
+              {messages.map((msg, index) => (
                 <motion.div
                   key={msg.id}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.3 }}
+                  initial={{ opacity: 0, y: 20, scale: 0.95 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ 
+                    duration: 0.4, 
+                    delay: index * 0.1,
+                    type: "spring",
+                    stiffness: 200 
+                  }}
+                  className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
                 >
-                  <div className={`p-4 rounded-2xl shadow-lg ${msg.role === "user" ? "bg-[#2a2d36] ml-10" : "bg-[#1c1f26] mr-10"}`}>
-                    <p className="text-sm leading-snug text-gray-200 font-medium">{msg.text}</p>
+                  <div className={`relative max-w-[90%] group`}>
+                    {/* Clean Message Bubble */}
+                    <div className={`relative p-5 rounded-3xl shadow-lg backdrop-blur-sm border transition-all duration-300 ${
+                      msg.role === "user"
+                        ? "bg-gradient-to-br from-orange-500/90 to-red-500/90 border-orange-400/30 text-white ml-auto"
+                        : "bg-white/5 border-white/10 text-gray-100 backdrop-blur-xl"
+                    }`}>
+                      <p className="text-sm leading-relaxed font-normal">
+                        {msg.text}
+                      </p>
+                    </div>
                   </div>
                 </motion.div>
               ))}
+              
+              {/* Clean Typing Indicator */}
+              {isGenerating && (
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="flex justify-start"
+                >
+                  <div className="bg-white/5 border border-white/10 backdrop-blur-xl p-4 rounded-3xl shadow-lg">
+                    <div className="flex space-x-1.5">
+                      <div className="w-2 h-2 bg-orange-400 rounded-full animate-bounce" style={{ animationDelay: '0s' }} />
+                      <div className="w-2 h-2 bg-orange-400 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
+                      <div className="w-2 h-2 bg-orange-400 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }} />
+                    </div>
+                  </div>
+                </motion.div>
+              )}
             </div>
 
-            {/* Chat Input */}
-            <div className="p-4 border-t border-white/10 flex items-center space-x-3 bg-[#10131b]/80 backdrop-blur-md">
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyPress={(e) => e.key === 'Enter' && handleSend()}
-                placeholder="Describe your app idea..."
-                className="flex-1 bg-[#1a1d26] text-white px-4 py-2 rounded-xl focus:ring-2 focus:ring-orange-500/40 placeholder-gray-500 text-sm border border-white/5"
-                disabled={isGenerating}
-              />
-              <button
-                onClick={handleSend}
-                disabled={isGenerating}
-                className="px-3 py-2 rounded-xl bg-orange-500/70 hover:bg-orange-500/90 text-white transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Send className={`h-4 w-4 ${isGenerating ? 'animate-pulse' : ''}`} />
-              </button>
+            {/* Professional Input Area */}
+            <div className="p-6">
+              <div className="relative">
+                <textarea
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyPress={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSend();
+                    }
+                  }}
+                  placeholder="Describe your app idea..."
+                  rows="4"
+                  className="w-full bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl p-4 pr-16 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500/50 resize-none text-sm leading-relaxed transition-all duration-200"
+                  disabled={isGenerating}
+                />
+                
+                {/* Send Button */}
+                <motion.button
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                  onClick={handleSend}
+                  disabled={isGenerating || !input.trim()}
+                  className="absolute bottom-3 right-3 w-10 h-10 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 flex items-center justify-center text-white transition-all duration-300 shadow-lg disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:scale-100"
+                >
+                  {isGenerating ? (
+                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                </motion.button>
+                
+                {/* Subtle Input Enhancement */}
+                <div className="absolute inset-0 rounded-2xl bg-gradient-to-r from-orange-500/5 to-red-500/5 pointer-events-none" />
+              </div>
+            </div>
+            
+            {/* Professional Resize Handle */}
+            <div 
+              ref={resizeRef}
+              onMouseDown={handleMouseDown}
+              className={`absolute top-0 right-0 bottom-0 w-1.5 bg-gradient-to-b from-transparent via-white/10 to-transparent cursor-col-resize hover:bg-gradient-to-b hover:from-transparent hover:via-orange-500/40 hover:to-transparent transition-all duration-300 group ${
+                isResizing ? 'w-2 bg-gradient-to-b from-transparent via-orange-500/60 to-transparent' : ''
+              }`}
+            >
+              {/* Resize indicator */}
+              <div className={`absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 transition-all duration-200 ${
+                isResizing ? 'opacity-100 scale-110' : 'opacity-0 group-hover:opacity-70'
+              }`}>
+                <div className="w-1 h-8 bg-white/40 rounded-full" />
+              </div>
             </div>
           </motion.div>
         )}
