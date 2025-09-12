@@ -15,7 +15,7 @@ export default function AiAppStudio() {
   const [previewUrl, setPreviewUrl] = useState(null);
   
   // Resize functionality state
-  const [chatWidth, setChatWidth] = useState(380);
+  const [chatWidth, setChatWidth] = useState(450);
   const [isResizing, setIsResizing] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const resizeRef = useRef(null);
@@ -210,20 +210,69 @@ export default function AiAppStudio() {
 
   return (
     <div className="flex flex-col h-screen bg-gradient-to-br from-[#0b0c0f] via-[#12141b] to-[#171b24] text-white relative overflow-hidden">
-      {/* Toggle Buttons */}
-      <div className="absolute top-5 right-6 flex space-x-3 z-30">
-        <button
+      {/* Premium Toggle Buttons */}
+      <div className="absolute top-6 right-6 flex space-x-2 z-30">
+        {/* Chat View Button */}
+        <motion.button
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
           onClick={() => setShowCode(false)}
-          className={`rounded-full p-2 transition-all shadow-md border border-orange-400/20 ${!showCode ? "bg-[#3a2d26]" : "bg-transparent"} hover:bg-[#4a3a30] text-orange-200`}
+          className={`group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm ${
+            !showCode 
+              ? "bg-gradient-to-r from-orange-500/90 to-red-500/90 border-orange-400/50 text-white shadow-orange-500/25"
+              : "bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white"
+          }`}
         >
-          <MessageSquare className="h-4 w-4" />
-        </button>
-        <button
+          {/* Premium glow effect for active state */}
+          {!showCode && (
+            <div className="absolute inset-0 bg-gradient-to-r from-orange-400/20 to-red-400/20 blur-sm" />
+          )}
+          
+          <div className="relative flex items-center space-x-2">
+            <MessageSquare className="h-4 w-4" />
+            <span className="text-sm font-medium tracking-wide">Chat</span>
+          </div>
+          
+          {/* Active indicator */}
+          {!showCode && (
+            <motion.div 
+              layoutId="activeTab"
+              className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-orange-300 to-red-300"
+              transition={{ type: "spring", damping: 15, stiffness: 200 }}
+            />
+          )}
+        </motion.button>
+        
+        {/* Code View Button */}
+        <motion.button
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
           onClick={() => setShowCode(true)}
-          className={`rounded-full p-2 transition-all shadow-md border border-orange-400/20 ${showCode ? "bg-[#3a2d26]" : "bg-transparent"} hover:bg-[#4a3a30] text-orange-200`}
+          className={`group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm ${
+            showCode 
+              ? "bg-gradient-to-r from-blue-500/90 to-indigo-500/90 border-blue-400/50 text-white shadow-blue-500/25"
+              : "bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white"
+          }`}
         >
-          <Code className="h-4 w-4" />
-        </button>
+          {/* Premium glow effect for active state */}
+          {showCode && (
+            <div className="absolute inset-0 bg-gradient-to-r from-blue-400/20 to-indigo-400/20 blur-sm" />
+          )}
+          
+          <div className="relative flex items-center space-x-2">
+            <Code className="h-4 w-4" />
+            <span className="text-sm font-medium tracking-wide">Code</span>
+          </div>
+          
+          {/* Active indicator */}
+          {showCode && (
+            <motion.div 
+              layoutId="activeTab"
+              className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-blue-300 to-indigo-300"
+              transition={{ type: "spring", damping: 15, stiffness: 200 }}
+            />
+          )}
+        </motion.button>
       </div>
 
       {/* Chat Sidebar */}
@@ -269,19 +318,44 @@ export default function AiAppStudio() {
                     type: "spring",
                     stiffness: 200 
                   }}
-                  className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+                  className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"} mb-4`}
                 >
-                  <div className={`relative max-w-[90%] group`}>
-                    {/* Clean Message Bubble */}
-                    <div className={`relative p-5 rounded-3xl shadow-lg backdrop-blur-sm border transition-all duration-300 ${
+                  <div className={`relative ${msg.role === "user" ? "max-w-[85%]" : "max-w-[90%]"} group`}>
+                    {/* Premium Message Container */}
+                    <div className={`relative transition-all duration-300 ${
                       msg.role === "user"
-                        ? "bg-gradient-to-br from-orange-500/90 to-red-500/90 border-orange-400/30 text-white ml-auto"
-                        : msg.isError 
-                          ? "bg-red-500/10 border-red-400/30 text-red-200 backdrop-blur-xl"
-                          : msg.isStatus
-                            ? "bg-blue-500/10 border-blue-400/30 text-blue-200 backdrop-blur-xl"
-                            : "bg-white/5 border-white/10 text-gray-100 backdrop-blur-xl"
+                        ? "ml-auto"
+                        : "mr-auto"
                     }`}>
+                      {/* Premium Message Container with Avatar */}
+                      <div className={`flex items-start space-x-3 ${msg.role === "user" ? "flex-row-reverse space-x-reverse" : ""}`}>
+                        {/* AI Avatar (only for AI messages) */}
+                        {msg.role !== "user" && (
+                          <div className="flex-shrink-0 mt-1">
+                            <div className="w-8 h-8 bg-gradient-to-br from-blue-500/15 to-purple-500/15 border border-blue-400/30 rounded-xl flex items-center justify-center shadow-md">
+                              <div className="w-3 h-3 bg-gradient-to-br from-blue-400/80 to-purple-400/80 rounded-md" />
+                            </div>
+                          </div>
+                        )}
+                        
+                        {/* Professional Message Styling */}
+                        <div className={`relative flex-1 p-5 shadow-xl transition-all duration-300 group-hover:shadow-2xl ${
+                          msg.role === "user"
+                            ? "bg-gradient-to-br from-orange-500/70 to-red-500/70 border border-orange-400/40 text-white rounded-2xl rounded-br-md backdrop-blur-sm"
+                            : msg.isError 
+                              ? "bg-gradient-to-br from-red-950/60 via-red-900/40 to-red-950/60 border border-red-500/30 text-red-100 backdrop-blur-xl rounded-2xl rounded-bl-md"
+                              : msg.isStatus
+                                ? "bg-gradient-to-br from-indigo-950/60 via-blue-900/40 to-indigo-950/60 border border-blue-400/30 text-blue-100 backdrop-blur-xl rounded-2xl rounded-bl-md"
+                                : "bg-gradient-to-br from-gray-900/85 via-slate-800/90 to-gray-900/85 border border-gray-600/25 text-gray-50 backdrop-blur-xl rounded-2xl rounded-bl-md relative overflow-hidden"
+                        }`}>
+                          {/* Subtle gradient overlay for AI messages */}
+                          {msg.role !== "user" && !msg.isError && !msg.isStatus && (
+                            <>
+                              <div className="absolute inset-0 bg-gradient-to-br from-blue-500/3 via-transparent to-purple-500/3 pointer-events-none" />
+                              <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-blue-400/20 to-transparent" />
+                              <div className="absolute bottom-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-purple-400/15 to-transparent" />
+                            </>
+                          )}
                       {msg.isStatus && (
                         <div className="flex items-center space-x-2 mb-3">
                           <div className="w-1 h-1 bg-gray-400 rounded-full animate-pulse" />
@@ -542,23 +616,42 @@ export default function AiAppStudio() {
                           </div>
                         </motion.div>
                       )}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </motion.div>
               ))}
               
-              {/* Clean Typing Indicator */}
+              {/* Premium Typing Indicator */}
               {isGenerating && (
                 <motion.div
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="flex justify-start"
+                  className="flex justify-start mb-4"
                 >
-                  <div className="bg-white/5 border border-white/10 backdrop-blur-xl p-4 rounded-3xl shadow-lg">
-                    <div className="flex space-x-1.5">
-                      <div className="w-2 h-2 bg-orange-400 rounded-full animate-bounce" style={{ animationDelay: '0s' }} />
-                      <div className="w-2 h-2 bg-orange-400 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
-                      <div className="w-2 h-2 bg-orange-400 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }} />
+                  <div className="relative max-w-[90%] mr-auto">
+                    <div className="bg-gradient-to-br from-gray-900/85 via-slate-800/90 to-gray-900/85 border border-gray-600/25 backdrop-blur-xl p-4 rounded-2xl rounded-bl-md shadow-xl relative overflow-hidden">
+                      {/* Subtle gradient overlay */}
+                      <div className="absolute inset-0 bg-gradient-to-br from-blue-500/3 via-transparent to-purple-500/3 pointer-events-none" />
+                      <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-blue-400/20 to-transparent" />
+                      <div className="absolute bottom-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-purple-400/15 to-transparent" />
+                      
+                      <div className="relative flex items-center space-x-3">
+                        {/* AI Avatar */}
+                        <div className="w-6 h-6 bg-gradient-to-br from-blue-500/15 to-purple-500/15 border border-blue-400/30 rounded-lg flex items-center justify-center">
+                          <div className="w-2 h-2 bg-blue-400/80 rounded-full animate-pulse" />
+                        </div>
+                        
+                        {/* Typing animation */}
+                        <div className="flex space-x-1.5">
+                          <div className="w-2 h-2 bg-gradient-to-r from-blue-400 to-purple-400 rounded-full animate-bounce" style={{ animationDelay: '0s' }} />
+                          <div className="w-2 h-2 bg-gradient-to-r from-blue-400 to-purple-400 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
+                          <div className="w-2 h-2 bg-gradient-to-r from-blue-400 to-purple-400 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }} />
+                        </div>
+                        
+                        <span className="text-xs text-gray-400 font-medium">AI is thinking...</span>
+                      </div>
                     </div>
                   </div>
                 </motion.div>
@@ -579,7 +672,7 @@ export default function AiAppStudio() {
                   }}
                   placeholder="Describe your app idea..."
                   rows="4"
-                  className="w-full bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl p-4 pr-16 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500/50 resize-none text-sm leading-relaxed transition-all duration-200"
+                  className="w-full bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl p-4 pr-16 text-white placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-blue-400/30 focus:border-blue-400/30 resize-none text-sm leading-relaxed transition-all duration-200"
                   disabled={isGenerating}
                 />
                 
