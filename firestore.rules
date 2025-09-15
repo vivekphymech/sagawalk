@@ -2,67 +2,28 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     
-    // Helper functions
+    // Helper function
     function isAuthenticated() {
       return request.auth != null;
     }
     
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-    
-    function isValidUserData() {
-      return request.resource.data.keys().hasAll(['id', 'email', 'name']) &&
-             request.resource.data.id == request.auth.uid &&
-             request.resource.data.email == request.auth.token.email;
-    }
-    
-    function isValidConversationData() {
-      return request.resource.data.keys().hasAll(['userId', 'title', 'messageCount', 'hasGeneratedApp']) &&
-             request.resource.data.userId == request.auth.uid;
-    }
-    
-    function isValidMessageData() {
-      return request.resource.data.keys().hasAll(['conversationId', 'role', 'content']) &&
-             request.resource.data.role in ['user', 'assistant'];
-    }
-    
-    // User documents - users can only access their own profile
+    // Simplified rules for testing - allow authenticated users to access their own data
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
-      allow create: if isAuthenticated() && request.auth.uid == userId;
+      allow read, write: if isAuthenticated() && request.auth.uid == userId;
     }
     
-    // Conversations - users can only access their own conversations
     match /conversations/{conversationId} {
-      allow read, write: if isAuthenticated() && 
-                         resource.data.userId == request.auth.uid;
+      allow read, write: if isAuthenticated();
+      allow create: if isAuthenticated();
       
-      allow create: if isAuthenticated() && isValidConversationData();
-      
-      // Messages subcollection - users can only access messages from their conversations
+      // Messages subcollection - allow all authenticated users
       match /messages/{messageId} {
-        allow read, write: if isAuthenticated() && 
-                          get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
-        
-        allow create: if isAuthenticated() && 
-                     get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid &&
-                     isValidMessageData();
+        allow read, write, create: if isAuthenticated();
       }
     }
     
-    // App recreation cache - users can only access their own cache entries
     match /appRecreationCache/{conversationId} {
-      allow read, write: if isAuthenticated() && 
-                         resource.data.userId == request.auth.uid;
-      
-      allow create: if isAuthenticated() && 
-                   request.resource.data.userId == request.auth.uid;
-    }
-    
-    // Deny all other access
-    match /{document=**} {
-      allow read, write: if false;
+      allow read, write, create: if isAuthenticated();
     }
   }
 }

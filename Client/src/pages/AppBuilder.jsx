@@ -187,11 +187,17 @@ export default function AiAppStudio() {
       }
       
       // Save user message to Firestore
+      console.log('💾 Saving user message to Firestore...', {
+        conversationId,
+        content: currentInput.substring(0, 50) + '...',
+        role: 'user'
+      });
+      
       await messageService.addMessage(conversationId, {
         role: 'user',
         content: currentInput
       });
-      console.log('User message saved to Firestore');
+      console.log('✅ User message saved to Firestore successfully');
     } catch (dbError) {
       console.error('Error saving user message:', dbError);
       setError(errorHandlers.handleFirestoreError(dbError));
@@ -288,27 +294,39 @@ export default function AiAppStudio() {
                   
                   // Save AI response to Firestore and mark conversation as having generated app
                   if (currentConversationId) {
-                    const finalMessage = messages.find(msg => msg.id === assistantMessageId);
-                    if (finalMessage) {
-                      messageService.addMessage(currentConversationId, {
-                        role: 'assistant',
-                        content: finalMessage.text + '\n\n' + data.message, // Complete AI response
-                        metadata: {
-                          model: 'gemini-2.5-flash',
-                          responseTime: Date.now() - parseInt(assistantMessageId)
-                        },
-                        appGenerated: {
-                          isComplete: true,
-                          generationTime: Date.now() - parseInt(assistantMessageId)
-                        }
-                      }).then(() => {
-                        console.log('AI response with app generation saved to Firestore');
-                        // Mark conversation as having generated app
-                        conversationService.updateConversation(currentConversationId, {
-                          hasGeneratedApp: true
+                    // Get the current accumulated AI response
+                    setMessages(prev => {
+                      const currentMessage = prev.find(msg => msg.id === assistantMessageId);
+                      if (currentMessage) {
+                        const fullResponse = currentMessage.text + '\n\n' + data.message;
+                        
+                        // Save AI response to Firestore
+                        messageService.addMessage(currentConversationId, {
+                          role: 'assistant',
+                          content: fullResponse,
+                          metadata: {
+                            model: 'gemini-2.5-flash',
+                            responseTime: Date.now() - parseInt(assistantMessageId)
+                          },
+                          appGenerated: {
+                            isComplete: true,
+                            generationTime: Date.now() - parseInt(assistantMessageId)
+                          }
+                        }).then(() => {
+                          console.log('✅ AI response with app generation saved to Firestore');
+                          // Mark conversation as having generated app
+                          conversationService.updateConversation(currentConversationId, {
+                            hasGeneratedApp: true
+                          }).then(() => {
+                            console.log('✅ Conversation marked as having generated app');
+                          }).catch(err => console.error('❌ Error updating conversation:', err));
+                        }).catch(err => {
+                          console.error('❌ Error saving AI response:', err);
+                          console.error('Error details:', err.message);
                         });
-                      }).catch(err => console.error('Error saving AI response:', err));
-                    }
+                      }
+                      return prev;
+                    });
                   }
                   break;
                   
@@ -329,19 +347,28 @@ export default function AiAppStudio() {
       
       // Save any remaining AI response to Firestore (if not already saved by completion)
       if (currentConversationId) {
-        const finalMessage = messages.find(msg => msg.id === assistantMessageId);
-        if (finalMessage && !finalMessage.isComplete) {
-          messageService.addMessage(currentConversationId, {
-            role: 'assistant',
-            content: finalMessage.text,
-            metadata: {
-              model: 'gemini-2.5-flash',
-              responseTime: Date.now() - parseInt(assistantMessageId)
+        // Use setTimeout to ensure messages state is updated
+        setTimeout(() => {
+          setMessages(prev => {
+            const finalMessage = prev.find(msg => msg.id === assistantMessageId);
+            if (finalMessage && !finalMessage.isComplete) {
+              messageService.addMessage(currentConversationId, {
+                role: 'assistant',
+                content: finalMessage.text || 'Empty response',
+                metadata: {
+                  model: 'gemini-2.5-flash',
+                  responseTime: Date.now() - parseInt(assistantMessageId)
+                }
+              }).then(() => {
+                console.log('✅ AI response saved to Firestore (fallback)');
+              }).catch(err => {
+                console.error('❌ Error saving AI response (fallback):', err);
+                console.error('Error details:', err.message);
+              });
             }
-          }).then(() => {
-            console.log('AI response saved to Firestore');
-          }).catch(err => console.error('Error saving AI response:', err));
-        }
+            return prev;
+          });
+        }, 1000);
       }
       
     } catch (error) {
