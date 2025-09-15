@@ -1,8 +1,12 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Send, Code, MessageSquare, GripVertical, Maximize2, Minimize2 } from "lucide-react";
+import { Send, Code, MessageSquare, GripVertical, Maximize2, Minimize2, History, X } from "lucide-react";
 import axios from "axios";
 import CodeViewer from "../components/CodeViewer";
+import ConversationHistory from "../components/ConversationHistory";
+import { auth } from '../firebase/firebaseconfig';
+import { conversationService, messageService } from '../services/firestoreService';
+import { errorHandlers, rateLimiter } from '../utils/validation';
 
 export default function AiAppStudio() {
   const [messages, setMessages] = useState([
@@ -13,6 +17,14 @@ export default function AiAppStudio() {
   const [currentRequestId, setCurrentRequestId] = useState(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [previewUrl, setPreviewUrl] = useState(null);
+  
+  // Conversation and user state
+  const [currentConversationId, setCurrentConversationId] = useState(null);
+  const [user, setUser] = useState(null);
+  const [isLoadingConversation, setIsLoadingConversation] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [error, setError] = useState(null);
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
   
   // Resize functionality state
   const [chatWidth, setChatWidth] = useState(450);
@@ -64,20 +76,127 @@ export default function AiAppStudio() {
     };
   }, [isResizing, handleMouseMove, handleMouseUp]);
 
+  // Check user authentication and network status
+  useEffect(() => {
+    const unsubscribe = auth.onAuthStateChanged((user) => {
+      if (user) {
+        setUser(user);
+        setError(null);
+      } else {
+        // Redirect to login if not authenticated
+        window.location.href = '/login';
+      }
+    });
+
+    // Monitor network status
+    const handleOnline = () => {
+      setIsOnline(true);
+      setError(null);
+    };
+    
+    const handleOffline = () => {
+      setIsOnline(false);
+      setError('You are currently offline. Some features may not work properly.');
+    };
+    
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  // Handle conversation selection from history
+  const handleSelectConversation = async (conversation) => {
+    setIsLoadingConversation(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await axios.get(`http://localhost:5000/api/conversations/${conversation.id}/messages`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      
+      // Convert Firestore messages to UI format
+      const loadedMessages = response.data.messages.map((msg, index) => ({
+        id: msg.id || index,
+        role: msg.role,
+        text: msg.content,
+        timestamp: msg.timestamp
+      }));
+      
+      setMessages(loadedMessages);
+      setCurrentConversationId(conversation.id);
+      setShowHistory(false);
+    } catch (error) {
+      console.error('Error loading conversation:', error);
+    } finally {
+      setIsLoadingConversation(false);
+    }
+  };
+
+  // Handle new conversation
+  const handleNewConversation = () => {
+    setMessages([
+      { id: 1, role: "assistant", text: "Welcome! Let's build something beautiful. I'm here to help you create amazing mobile applications with just simple descriptions. What would you like to build today?" }
+    ]);
+    setCurrentConversationId(null);
+    setPreviewUrl(null);
+    setCurrentRequestId(null);
+    setShowHistory(false);
+  };
+
   const handleSend = () => {
     handleprompt();
   };
 
   const handleprompt = async () => {
-    if (!input.trim() || isGenerating) return;
+    if (!input.trim() || isGenerating || !user) return;
+    
+    // Check if user is online
+    if (!isOnline) {
+      setError('You are offline. Please check your internet connection and try again.');
+      return;
+    }
+    
+    // Rate limiting check
+    try {
+      rateLimiter.checkLimit(user.uid, 30, 60000); // 30 requests per minute
+    } catch (rateLimitError) {
+      setError(rateLimitError.message);
+      return;
+    }
     
     const userMessage = { id: Date.now(), role: "user", text: input };
     const assistantMessageId = Date.now() + 1;
     
     setMessages(prev => [...prev, userMessage]);
     setIsGenerating(true);
+    setError(null); // Clear any previous errors
     const currentInput = input;
     setInput("");
+    
+    try {
+      // Create conversation if this is the first message
+      let conversationId = currentConversationId;
+      if (!conversationId) {
+        conversationId = await conversationService.createConversation(user.uid, currentInput);
+        setCurrentConversationId(conversationId);
+        console.log('New conversation created:', conversationId);
+      }
+      
+      // Save user message to Firestore
+      await messageService.addMessage(conversationId, {
+        role: 'user',
+        content: currentInput
+      });
+      console.log('User message saved to Firestore');
+    } catch (dbError) {
+      console.error('Error saving user message:', dbError);
+      setError(errorHandlers.handleFirestoreError(dbError));
+      // Continue with AI generation even if DB save fails
+    }
     
     try {
       // Use EventSource for Server-Sent Events
@@ -166,6 +285,31 @@ export default function AiAppStudio() {
                         }
                       : msg
                   ));
+                  
+                  // Save AI response to Firestore and mark conversation as having generated app
+                  if (currentConversationId) {
+                    const finalMessage = messages.find(msg => msg.id === assistantMessageId);
+                    if (finalMessage) {
+                      messageService.addMessage(currentConversationId, {
+                        role: 'assistant',
+                        content: finalMessage.text + '\n\n' + data.message, // Complete AI response
+                        metadata: {
+                          model: 'gemini-2.5-flash',
+                          responseTime: Date.now() - parseInt(assistantMessageId)
+                        },
+                        appGenerated: {
+                          isComplete: true,
+                          generationTime: Date.now() - parseInt(assistantMessageId)
+                        }
+                      }).then(() => {
+                        console.log('AI response with app generation saved to Firestore');
+                        // Mark conversation as having generated app
+                        conversationService.updateConversation(currentConversationId, {
+                          hasGeneratedApp: true
+                        });
+                      }).catch(err => console.error('Error saving AI response:', err));
+                    }
+                  }
                   break;
                   
                 case 'error':
@@ -180,6 +324,23 @@ export default function AiAppStudio() {
               console.error('Error parsing SSE data:', parseError);
             }
           }
+        }
+      }
+      
+      // Save any remaining AI response to Firestore (if not already saved by completion)
+      if (currentConversationId) {
+        const finalMessage = messages.find(msg => msg.id === assistantMessageId);
+        if (finalMessage && !finalMessage.isComplete) {
+          messageService.addMessage(currentConversationId, {
+            role: 'assistant',
+            content: finalMessage.text,
+            metadata: {
+              model: 'gemini-2.5-flash',
+              responseTime: Date.now() - parseInt(assistantMessageId)
+            }
+          }).then(() => {
+            console.log('AI response saved to Firestore');
+          }).catch(err => console.error('Error saving AI response:', err));
         }
       }
       
@@ -210,8 +371,64 @@ export default function AiAppStudio() {
 
   return (
     <div className="flex flex-col h-screen bg-gradient-to-br from-[#0b0c0f] via-[#12141b] to-[#171b24] text-white relative overflow-hidden">
+      
+      {/* Error Display */}
+      {error && (
+        <motion.div
+          initial={{ opacity: 0, y: -50 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -50 }}
+          className="absolute top-4 left-1/2 transform -translate-x-1/2 z-50 max-w-md w-full mx-4"
+        >
+          <div className="bg-red-500/90 backdrop-blur-sm border border-red-400/50 text-white px-4 py-3 rounded-lg shadow-xl">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium">{error}</p>
+              <button
+                onClick={() => setError(null)}
+                className="ml-3 text-red-200 hover:text-white transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {!isOnline && (
+              <div className="mt-2 flex items-center space-x-2">
+                <div className="w-2 h-2 bg-red-300 rounded-full animate-pulse" />
+                <span className="text-xs text-red-200">Offline Mode</span>
+              </div>
+            )}
+          </div>
+        </motion.div>
+      )}
       {/* Premium Toggle Buttons */}
       <div className="absolute top-6 right-6 flex space-x-2 z-30">
+        {/* Conversation History Button */}
+        <motion.button
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
+          onClick={() => setShowHistory(!showHistory)}
+          className={`group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm ${
+            showHistory 
+              ? "bg-gradient-to-r from-purple-500/90 to-indigo-500/90 border-purple-400/50 text-white shadow-purple-500/25"
+              : "bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white"
+          }`}
+        >
+          {showHistory && (
+            <div className="absolute inset-0 bg-gradient-to-r from-purple-400/20 to-indigo-400/20 blur-sm" />
+          )}
+          
+          <div className="relative flex items-center space-x-2">
+            {showHistory ? <X className="h-4 w-4" /> : <History className="h-4 w-4" />}
+            <span className="text-sm font-medium tracking-wide">History</span>
+          </div>
+          
+          {showHistory && (
+            <motion.div 
+              layoutId="activeHistoryTab"
+              className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-purple-300 to-indigo-300"
+              transition={{ type: "spring", damping: 15, stiffness: 200 }}
+            />
+          )}
+        </motion.button>
         {/* Chat View Button */}
         <motion.button
           whileHover={{ scale: 1.05 }}
@@ -773,6 +990,18 @@ export default function AiAppStudio() {
               </div>
             </div>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Conversation History Sidebar */}
+      <AnimatePresence>
+        {showHistory && (
+          <ConversationHistory
+            onSelectConversation={handleSelectConversation}
+            currentConversationId={currentConversationId}
+            onNewConversation={handleNewConversation}
+            isVisible={showHistory}
+          />
         )}
       </AnimatePresence>
 

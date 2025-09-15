@@ -4,6 +4,7 @@ import { signInWithPopup, onAuthStateChanged } from 'firebase/auth';
 import {auth, authProvider} from '../firebase/firebaseconfig'
 import {useNavigate} from 'react-router-dom'
 import axios from 'axios'
+import { userService } from '../services/firestoreService'
 
 function Login() {
   
@@ -12,6 +13,7 @@ function Login() {
 
   const sendTokenToBackend = async(token) => {
      try{
+      console.log('Sending token to backend...');
       
       const res = await axios.post('http://localhost:5000/api/auth', {},{
         headers:{
@@ -19,28 +21,36 @@ function Login() {
         }
       });
 
+      console.log('Backend response:', res.status);
       
       if(res.status === 200){
         console.log('Authentication successful, navigating to AppBuilder');
         Navigator('/AppBuilder');
       }
      } catch(err){
-      console.log('Backend authentication error:', err);
+      console.error('Backend authentication error:', err);
+      alert('Backend authentication failed. Please try again.');
      }
   }
 
 
   const handleGoogleSignin = async()=>{
     try{
+      console.log('Starting Google sign-in...');
       
       const response = await signInWithPopup(auth, authProvider);
+      const user = response.user;
       
-      const token = await response.user.getIdToken();
+      console.log('Google sign-in successful:', user.email);
+      
+      const token = await user.getIdToken();
+      console.log('Token obtained successfully');
       
       await sendTokenToBackend(token); 
       
     }catch(err){
-      console.log('Google sign-in error:', err);
+      console.error('Google sign-in error:', err);
+      alert('Sign-in failed: ' + err.message);
     }
   }
 

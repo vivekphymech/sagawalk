@@ -20,12 +20,32 @@ admin.initializeApp({
   credential: admin.credential.cert(key)
 })
 
+// Initialize Firestore
+const db = admin.firestore();
+
+// Import Firestore services
+const { userService, conversationService, messageService, appRecreationService, firestoreUtils } = require('../services/firestoreService');
+
 const authhandler = async(req,res,next) =>{
   console.log('Attempting to authenticate user...');
-  const token = req.headers.authorization.split(' ')[1]; // Fixed: space instead of empty string
+  const token = req.headers.authorization.split(' ')[1];
   try{
     const decoded = await admin.auth().verifyIdToken(token);
-    req.user = decoded
+    req.user = decoded;
+    
+    // Store/update user in Firestore from auth token
+    try {
+      await userService.createOrUpdateUserFromAuth({
+        uid: decoded.uid,
+        email: decoded.email,
+        displayName: decoded.name,
+        photoURL: decoded.picture
+      });
+    } catch (firestoreError) {
+      console.error('Error updating user in Firestore:', firestoreError);
+      // Don't fail auth if Firestore update fails
+    }
+    
     console.log(`Authentication successful for user: ${req.user.name}`);
     next();
   }catch(err){
@@ -392,5 +412,210 @@ app.post('/api/prompt', async(req,res)=> {
     });
   }
 })
+
+// Endpoint to recreate app from stored conversation
+app.post('/api/recreate-app/:conversationId', authhandler, async (req, res) => {
+  const { conversationId } = req.params;
+  const userId = req.user.uid;
+  const requestId = `recreate_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  const startTime = Date.now();
+  
+  console.log(`[RECREATE-${requestId}] Starting app recreation for conversation: ${conversationId}`);
+  
+  // Set up Server-Sent Events for real-time updates
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    'Connection': 'keep-alive',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Cache-Control'
+  });
+  
+  let e2bparse = null;
+  
+  try {
+    // Check if user owns the conversation
+    const ownsConversation = await firestoreUtils.verifyConversationOwnership(conversationId, userId);
+    if (!ownsConversation) {
+      res.write(`data: ${JSON.stringify({ type: 'error', message: 'Unauthorized: You do not own this conversation', requestId })}\n\n`);
+      res.end();
+      return;
+    }
+    
+    // Check for cached recreation first
+    const cachedRecreation = await appRecreationService.getCachedRecreation(conversationId);
+    if (cachedRecreation) {
+      console.log(`[RECREATE-${requestId}] Using cached recreation`);
+      res.write(`data: ${JSON.stringify({ 
+        type: 'complete', 
+        expoUrl: cachedRecreation.currentSandbox.expoUrl, 
+        requestId, 
+        message: 'App recreated from cache! 🚀',
+        fromCache: true
+      })}\n\n`);
+      res.end();
+      return;
+    }
+    
+    res.write(`data: ${JSON.stringify({ type: 'status', message: 'Loading conversation history...', requestId })}\n\n`);
+    
+    // Get conversation and AI responses for recreation
+    const recreationData = await appRecreationService.recreateAppFromConversation(conversationId, userId);
+    
+    console.log(`[RECREATE-${requestId}] Processing ${recreationData.totalResponses} AI responses`);
+    res.write(`data: ${JSON.stringify({ type: 'status', message: `Processing ${recreationData.totalResponses} messages...`, requestId })}\n\n`);
+    
+    // Initialize E2B Manager for recreation
+    res.write(`data: ${JSON.stringify({ type: 'status', message: 'Setting up development environment...', requestId })}\n\n`);
+    
+    e2bparse = new E2BManager();
+    await e2bparse.startSandbox();
+    
+    // Set up message processor for text/XML separation
+    const messageProcessor = new MessageProcessor();
+    
+    // Listen for processing events
+    e2bparse.parser.on('processing', ({ type, message, filePath, command }) => {
+      res.write(`data: ${JSON.stringify({ type: 'processing', message, processingType: type, filePath, command, requestId })}\n\n`);
+    });
+    
+    res.write(`data: ${JSON.stringify({ type: 'status', message: 'Recreating app from conversation...', requestId })}\n\n`);
+    
+    // Process all AI responses to recreate the app
+    for (const aiResponse of recreationData.aiResponses) {
+      await e2bparse.processChunk(aiResponse);
+    }
+    
+    res.write(`data: ${JSON.stringify({ type: 'status', message: 'Installing dependencies...', requestId })}\n\n`);
+    
+    // Start Expo
+    const thexpourl = await e2bparse.startExpoAndGetUrl();
+    
+    console.log(`[RECREATE-${requestId}] Expo URL received: ${thexpourl}`);
+    
+    // Store recreation result in cache
+    await appRecreationService.storeRecreationResult(conversationId, {
+      userId,
+      expoUrl: thexpourl,
+      requestId,
+      totalResponses: recreationData.totalResponses,
+      buildTime: Date.now() - startTime
+    });
+    
+    // Store the sandbox instance for later file access
+    activeSandboxes.set(requestId, e2bparse);
+    
+    const totalDuration = Date.now() - startTime;
+    console.log(`[RECREATE-${requestId}] App recreation completed successfully in ${totalDuration}ms`);
+    
+    // Send completion
+    res.write(`data: ${JSON.stringify({ 
+      type: 'complete', 
+      expoUrl: thexpourl, 
+      requestId, 
+      message: `App recreated successfully! 🎉 (${Math.round(totalDuration/1000)}s)` 
+    })}\n\n`);
+    
+  } catch (error) {
+    console.error(`[RECREATE-${requestId}] Error in app recreation:`, error);
+    
+    res.write(`data: ${JSON.stringify({ 
+      type: 'error', 
+      message: 'Sorry, there was an error recreating your app. Please try again.', 
+      details: error.message, 
+      requestId 
+    })}\n\n`);
+    
+    // Cleanup E2B sandbox on error
+    if (e2bparse && e2bparse.sandbox) {
+      try {
+        await e2bparse.stopSandbox();
+      } catch (cleanupError) {
+        console.error(`[RECREATE-${requestId}] Error during cleanup:`, cleanupError);
+      }
+    }
+  }
+  
+  res.end();
+});
+
+// Endpoint to get user's conversations
+app.get('/api/conversations', authhandler, async (req, res) => {
+  try {
+    const userId = req.user.uid;
+    const db = admin.firestore();
+    
+    const conversationsQuery = await db.collection('conversations')
+      .where('userId', '==', userId)
+      .orderBy('updatedAt', 'desc')
+      .limit(20)
+      .get();
+    
+    const conversations = [];
+    conversationsQuery.forEach((doc) => {
+      conversations.push({ id: doc.id, ...doc.data() });
+    });
+    
+    res.json({ conversations });
+  } catch (error) {
+    console.error('Error getting conversations:', error);
+    res.status(500).json({ error: 'Failed to get conversations' });
+  }
+});
+
+// Endpoint to get conversations with generated apps
+app.get('/api/conversations/with-apps', authhandler, async (req, res) => {
+  try {
+    const userId = req.user.uid;
+    const db = admin.firestore();
+    
+    const conversationsQuery = await db.collection('conversations')
+      .where('userId', '==', userId)
+      .where('hasGeneratedApp', '==', true)
+      .orderBy('updatedAt', 'desc')
+      .get();
+    
+    const conversations = [];
+    conversationsQuery.forEach((doc) => {
+      conversations.push({ id: doc.id, ...doc.data() });
+    });
+    
+    res.json({ conversations });
+  } catch (error) {
+    console.error('Error getting conversations with apps:', error);
+    res.status(500).json({ error: 'Failed to get conversations with apps' });
+  }
+});
+
+// Endpoint to get messages from a conversation
+app.get('/api/conversations/:conversationId/messages', authhandler, async (req, res) => {
+  try {
+    const { conversationId } = req.params;
+    const userId = req.user.uid;
+    const db = admin.firestore();
+    
+    // Verify ownership
+    const conversationDoc = await db.collection('conversations').doc(conversationId).get();
+    if (!conversationDoc.exists || conversationDoc.data().userId !== userId) {
+      return res.status(403).json({ error: 'Unauthorized' });
+    }
+    
+    const messagesQuery = await db.collection('conversations')
+      .doc(conversationId)
+      .collection('messages')
+      .orderBy('timestamp', 'asc')
+      .get();
+    
+    const messages = [];
+    messagesQuery.forEach((doc) => {
+      messages.push({ id: doc.id, ...doc.data() });
+    });
+    
+    res.json({ messages });
+  } catch (error) {
+    console.error('Error getting conversation messages:', error);
+    res.status(500).json({ error: 'Failed to get messages' });
+  }
+});
 
 app.listen(5000, ()=> console.log("server is running at localhost:5000"))

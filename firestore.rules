@@ -1,0 +1,86 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function isValidUserData() {
+      return request.resource.data.keys().hasAll(['id', 'email', 'name']) &&
+             request.resource.data.id == request.auth.uid &&
+             request.resource.data.email == request.auth.token.email;
+    }
+    
+    function isValidConversationData() {
+      return request.resource.data.keys().hasAll(['userId', 'title', 'messageCount', 'hasGeneratedApp']) &&
+             request.resource.data.userId == request.auth.uid;
+    }
+    
+    function isValidMessageData() {
+      return request.resource.data.keys().hasAll(['conversationId', 'role', 'content']) &&
+             request.resource.data.role in ['user', 'assistant'];
+    }
+    
+    // User documents - users can only access their own profile
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+      allow create: if isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Conversations - users can only access their own conversations
+    match /conversations/{conversationId} {
+      allow read, write: if isAuthenticated() && 
+                         resource.data.userId == request.auth.uid;
+      
+      allow create: if isAuthenticated() && isValidConversationData();
+      
+      // Messages subcollection - users can only access messages from their conversations
+      match /messages/{messageId} {
+        allow read, write: if isAuthenticated() && 
+                          get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+        
+        allow create: if isAuthenticated() && 
+                     get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid &&
+                     isValidMessageData();
+      }
+    }
+    
+    // App recreation cache - users can only access their own cache entries
+    match /appRecreationCache/{conversationId} {
+      allow read, write: if isAuthenticated() && 
+                         resource.data.userId == request.auth.uid;
+      
+      allow create: if isAuthenticated() && 
+                   request.resource.data.userId == request.auth.uid;
+    }
+    
+    // Deny all other access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+
+// Additional security considerations:
+// 1. Rate limiting should be implemented at the application level
+// 2. Sensitive operations (like deleting conversations) should have additional server-side validation
+// 3. File uploads and large data operations should be monitored
+// 4. Consider implementing read/write quotas per user
+// 5. Monitor for suspicious patterns in user behavior
+
+// Security rule testing scenarios:
+// ✓ Authenticated users can create/read/update their own user profile
+// ✓ Authenticated users can create/read/update their own conversations
+// ✓ Authenticated users can create/read/update messages in their conversations
+// ✓ Authenticated users can access app recreation cache for their conversations
+// ✗ Users cannot access other users' data
+// ✗ Unauthenticated requests are denied
+// ✗ Users cannot access conversations they don't own
+// ✗ Users cannot access messages from conversations they don't own
+// ✗ Invalid data structures are rejected
