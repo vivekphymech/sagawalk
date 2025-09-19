@@ -1,6 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { Send, Code, MessageSquare, GripVertical, Maximize2, Minimize2, History, X } from "lucide-react";
 import axios from "axios";
 import CodeViewer from "../components/CodeViewer";
@@ -10,6 +10,7 @@ import { errorHandlers, rateLimiter } from '../utils/validation';
 
 export default function AiAppStudio() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [messages, setMessages] = useState([
     { id: 1, role: "assistant", text: "Welcome! Let's build something beautiful. I'm here to help you create amazing mobile applications with just simple descriptions. What would you like to build today?" }
   ]);
@@ -82,6 +83,14 @@ export default function AiAppStudio() {
       if (user) {
         setUser(user);
         setError(null);
+        
+        // Check if we need to load a specific conversation from URL params
+        const urlParams = new URLSearchParams(location.search);
+        const conversationId = urlParams.get('conversation');
+        if (conversationId) {
+          console.log('💬 AppBuilder: Loading conversation from URL:', conversationId);
+          loadConversationFromHistory(conversationId, user);
+        }
       } else {
         // Redirect to login if not authenticated
         window.location.href = '/login';
@@ -107,32 +116,70 @@ export default function AiAppStudio() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, []);
+  }, [location.search]); // Re-run when URL params change
 
-  // Handle conversation selection from history
-  const handleSelectConversation = async (conversation) => {
+  // Load conversation from history (URL parameter)
+  const loadConversationFromHistory = async (conversationId, userParam) => {
+    console.log('💬 AppBuilder: loadConversationFromHistory called', { conversationId, hasUser: !!userParam });
     setIsLoadingConversation(true);
+    setError(null);
+    
     try {
-      const token = await user.getIdToken();
-      const response = await axios.get(`http://localhost:5000/api/conversations/${conversation.id}/messages`, {
+      const currentUser = userParam || user;
+      if (!currentUser) {
+        console.error('❌ AppBuilder: No user available for loading conversation');
+        return;
+      }
+      
+      console.log('🔑 AppBuilder: Getting user token for conversation load...');
+      const token = await currentUser.getIdToken();
+      
+      console.log('📄 AppBuilder: Fetching messages for conversation:', conversationId);
+      const response = await axios.get(`http://localhost:5000/api/conversations/${conversationId}/messages`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       
-      // Convert Firestore messages to UI format
-      const loadedMessages = response.data.messages.map((msg, index) => ({
-        id: msg.id || index,
-        role: msg.role,
-        text: msg.content,
-        timestamp: msg.timestamp
-      }));
+      console.log('📄 AppBuilder: Messages received:', {
+        count: response.data.messages?.length || 0,
+        messages: response.data.messages
+      });
       
-      setMessages(loadedMessages);
-      setCurrentConversationId(conversation.id);
+      if (response.data.messages && response.data.messages.length > 0) {
+        // Convert Firestore messages to UI format
+        const loadedMessages = response.data.messages.map((msg, index) => ({
+          id: msg.id || `msg-${index}`,
+          role: msg.role,
+          text: msg.content,
+          timestamp: msg.timestamp,
+          isComplete: true // Mark as complete since it's from history
+        }));
+        
+        console.log('🎨 AppBuilder: Setting messages and conversation ID', {
+          messageCount: loadedMessages.length,
+          conversationId
+        });
+        
+        setMessages(loadedMessages);
+        setCurrentConversationId(conversationId);
+        
+        // Clear URL parameter after loading to avoid reloading on refresh
+        const newUrl = window.location.pathname;
+        window.history.replaceState({}, '', newUrl);
+      } else {
+        console.log('⚠️ AppBuilder: No messages found for conversation');
+        setError('No messages found in this conversation');
+      }
     } catch (error) {
-      console.error('Error loading conversation:', error);
+      console.error('❌ AppBuilder: Error loading conversation from history:', error);
+      setError('Failed to load conversation. Please try again.');
     } finally {
       setIsLoadingConversation(false);
     }
+  };
+  
+  // Handle conversation selection from history (legacy function - kept for compatibility)
+  const handleSelectConversation = async (conversation) => {
+    await loadConversationFromHistory(conversation.id, user);
   };
 
   // Handle new conversation
@@ -533,6 +580,19 @@ export default function AiAppStudio() {
                 {isMaximized ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
               </button>
             </div>
+            
+            {/* Conversation Loading Overlay */}
+            {isLoadingConversation && (
+              <div className="absolute inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
+                <div className="bg-gray-800/90 border border-gray-700/50 rounded-xl p-6 shadow-2xl">
+                  <div className="flex items-center space-x-3">
+                    <div className="w-6 h-6 border-2 border-blue-400/20 border-t-blue-400 rounded-full animate-spin" />
+                    <span className="text-white text-sm font-medium">Loading conversation...</span>
+                  </div>
+                </div>
+              </div>
+            )}
+            
             {/* Messages Container */}
             <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
               {messages.map((msg, index) => (
