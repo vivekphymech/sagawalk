@@ -14,6 +14,8 @@ import {
 import { auth } from '../firebase/firebaseconfig';
 import { conversationService, firestoreUtils } from '../services/firestoreService';
 import { errorHandlers } from '../utils/validation';
+import { createPreviewText, hasCodeOrArtifacts } from '../utils/messageParser';
+import ConversationHistoryView from './ConversationHistoryView';
 import axios from 'axios';
 
 export default function ConversationHistory({ 
@@ -31,6 +33,8 @@ export default function ConversationHistory({
   const [error, setError] = useState(null);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [realtimeUnsubscribes, setRealtimeUnsubscribes] = useState([]);
+  const [selectedConversation, setSelectedConversation] = useState(null); // For detailed view
+  const [viewMode, setViewMode] = useState('list'); // 'list' or 'detail'
 
   // Listen for user authentication and set up real-time listeners
   useEffect(() => {
@@ -156,7 +160,14 @@ export default function ConversationHistory({
 
   // Handle conversation selection
   const handleSelectConversation = (conversation) => {
-    onSelectConversation(conversation);
+    setSelectedConversation(conversation);
+    setViewMode('detail');
+  };
+  
+  // Handle back to conversation list
+  const handleBackToList = () => {
+    setSelectedConversation(null);
+    setViewMode('list');
   };
 
   // Handle app recreation
@@ -242,6 +253,25 @@ export default function ConversationHistory({
 
   if (!isVisible) return null;
 
+  // Render detailed conversation view
+  if (viewMode === 'detail' && selectedConversation) {
+    return (
+      <motion.div
+        initial={{ x: -320, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        exit={{ x: -320, opacity: 0 }}
+        className="w-full h-screen bg-gradient-to-br from-gray-900/95 via-gray-800/95 to-black/95 backdrop-blur-2xl border-r border-white/10 shadow-2xl flex flex-col overflow-hidden"
+      >
+        <ConversationHistoryView 
+          conversation={selectedConversation}
+          onBack={handleBackToList}
+          onRecreateApp={handleRecreateApp}
+        />
+      </motion.div>
+    );
+  }
+
+  // Render conversation list view
   return (
     <motion.div
       initial={{ x: -320, opacity: 0 }}

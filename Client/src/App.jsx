@@ -3,6 +3,7 @@ import {BrowserRouter as Router, Routes, Route} from 'react-router-dom'
 import LandingPage from './pages/Landing'
 import Login from './pages/Login'
 import AiAppStudio from './pages/AppBuilder'
+import History from './pages/History'
 import './App.css'
 
 function App(){
@@ -13,6 +14,7 @@ function App(){
           <Route path='/' element={<LandingPage/>} />
           <Route path='/login' element={<Login/>} />
           <Route path='/AppBuilder' element={<AiAppStudio/>}/>
+          <Route path='/history' element={<History/>}/>
         </Routes>
       </Router>
     </div>

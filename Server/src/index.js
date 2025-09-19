@@ -547,19 +547,30 @@ app.post('/api/recreate-app/:conversationId', authhandler, async (req, res) => {
 
 // Endpoint to get user's conversations
 app.get('/api/conversations', authhandler, async (req, res) => {
+  console.log('📄 [API] Getting conversations for user:', req.user.uid);
   try {
     const userId = req.user.uid;
     const db = admin.firestore();
     
     // Use simpler query without orderBy to avoid composite index requirement
+    console.log('📄 [API] Querying conversations collection...');
     const conversationsQuery = await db.collection('conversations')
       .where('userId', '==', userId)
       .get();
+    
+    console.log('📄 [API] Query returned', conversationsQuery.size, 'conversations');
     
     const conversations = [];
     conversationsQuery.forEach((doc) => {
       const data = doc.data();
       conversations.push({ id: doc.id, ...data });
+      console.log('📄 [API] Found conversation:', {
+        id: doc.id,
+        title: data.title,
+        createdAt: data.createdAt?.toDate?.(),
+        messageCount: data.messageCount,
+        hasGeneratedApp: data.hasGeneratedApp
+      });
     });
     
     // Sort on the server side after fetching to avoid index requirements
@@ -572,9 +583,10 @@ app.get('/api/conversations', authhandler, async (req, res) => {
     // Limit to 20 most recent
     const limitedConversations = conversations.slice(0, 20);
     
+    console.log('📄 [API] Returning', limitedConversations.length, 'conversations to client');
     res.json({ conversations: limitedConversations });
   } catch (error) {
-    console.error('Error getting conversations:', error);
+    console.error('❌ [API] Error getting conversations:', error);
     res.status(500).json({ error: 'Failed to get conversations' });
   }
 });

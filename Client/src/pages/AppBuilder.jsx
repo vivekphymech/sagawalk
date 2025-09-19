@@ -1,14 +1,15 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useNavigate } from "react-router-dom";
 import { Send, Code, MessageSquare, GripVertical, Maximize2, Minimize2, History, X } from "lucide-react";
 import axios from "axios";
 import CodeViewer from "../components/CodeViewer";
-import ConversationHistory from "../components/ConversationHistory";
 import { auth } from '../firebase/firebaseconfig';
 import { conversationService, messageService } from '../services/firestoreService';
 import { errorHandlers, rateLimiter } from '../utils/validation';
 
 export default function AiAppStudio() {
+  const navigate = useNavigate();
   const [messages, setMessages] = useState([
     { id: 1, role: "assistant", text: "Welcome! Let's build something beautiful. I'm here to help you create amazing mobile applications with just simple descriptions. What would you like to build today?" }
   ]);
@@ -22,7 +23,6 @@ export default function AiAppStudio() {
   const [currentConversationId, setCurrentConversationId] = useState(null);
   const [user, setUser] = useState(null);
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
   const [error, setError] = useState(null);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   
@@ -128,7 +128,6 @@ export default function AiAppStudio() {
       
       setMessages(loadedMessages);
       setCurrentConversationId(conversation.id);
-      setShowHistory(false);
     } catch (error) {
       console.error('Error loading conversation:', error);
     } finally {
@@ -144,7 +143,6 @@ export default function AiAppStudio() {
     setCurrentConversationId(null);
     setPreviewUrl(null);
     setCurrentRequestId(null);
-    setShowHistory(false);
   };
 
   const handleSend = () => {
@@ -292,40 +290,42 @@ export default function AiAppStudio() {
                       : msg
                   ));
                   
-                  // Save AI response to Firestore and mark conversation as having generated app
+                  // Save COMPLETE AI response to Firestore and mark conversation as having generated app
                   if (currentConversationId) {
-                    // Get the current accumulated AI response
-                    setMessages(prev => {
-                      const currentMessage = prev.find(msg => msg.id === assistantMessageId);
-                      if (currentMessage) {
-                        const fullResponse = currentMessage.text + '\n\n' + data.message;
-                        
-                        // Save AI response to Firestore
-                        messageService.addMessage(currentConversationId, {
-                          role: 'assistant',
-                          content: fullResponse,
-                          metadata: {
-                            model: 'gemini-2.5-flash',
-                            responseTime: Date.now() - parseInt(assistantMessageId)
-                          },
-                          appGenerated: {
-                            isComplete: true,
-                            generationTime: Date.now() - parseInt(assistantMessageId)
-                          }
-                        }).then(() => {
-                          console.log('✅ AI response with app generation saved to Firestore');
-                          // Mark conversation as having generated app
-                          conversationService.updateConversation(currentConversationId, {
-                            hasGeneratedApp: true
-                          }).then(() => {
-                            console.log('✅ Conversation marked as having generated app');
-                          }).catch(err => console.error('❌ Error updating conversation:', err));
-                        }).catch(err => {
-                          console.error('❌ Error saving AI response:', err);
-                          console.error('Error details:', err.message);
-                        });
+                    // Use the full response from the server if available, otherwise fall back to accumulated text
+                    const completeAIResponse = data.fullResponse || (currentAssistantMessage.text + '\n\n' + data.message);
+                    
+                    console.log('💾 Saving complete AI response to Firestore:', {
+                      responseLength: completeAIResponse.length,
+                      preview: completeAIResponse.substring(0, 200) + '...'
+                    });
+                    
+                    // Save complete AI response to Firestore
+                    messageService.addMessage(currentConversationId, {
+                      role: 'assistant',
+                      content: completeAIResponse, // Store the COMPLETE response
+                      metadata: {
+                        model: 'gemini-2.5-flash',
+                        responseTime: Date.now() - parseInt(assistantMessageId),
+                        streamedLength: currentAssistantMessage.text?.length || 0,
+                        completeLength: completeAIResponse.length
+                      },
+                      appGenerated: {
+                        isComplete: true,
+                        generationTime: Date.now() - parseInt(assistantMessageId),
+                        expoUrl: data.expoUrl
                       }
-                      return prev;
+                    }).then(() => {
+                      console.log('✅ Complete AI response saved to Firestore successfully');
+                      // Mark conversation as having generated app
+                      conversationService.updateConversation(currentConversationId, {
+                        hasGeneratedApp: true
+                      }).then(() => {
+                        console.log('✅ Conversation marked as having generated app');
+                      }).catch(err => console.error('❌ Error updating conversation:', err));
+                    }).catch(err => {
+                      console.error('❌ Error saving complete AI response:', err);
+                      console.error('Error details:', err.message);
                     });
                   }
                   break;
@@ -432,29 +432,13 @@ export default function AiAppStudio() {
         <motion.button
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
-          onClick={() => setShowHistory(!showHistory)}
-          className={`group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm ${
-            showHistory 
-              ? "bg-gradient-to-r from-purple-500/90 to-indigo-500/90 border-purple-400/50 text-white shadow-purple-500/25"
-              : "bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white"
-          }`}
+          onClick={() => navigate('/history')}
+          className="group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white"
         >
-          {showHistory && (
-            <div className="absolute inset-0 bg-gradient-to-r from-purple-400/20 to-indigo-400/20 blur-sm" />
-          )}
-          
           <div className="relative flex items-center space-x-2">
-            {showHistory ? <X className="h-4 w-4" /> : <History className="h-4 w-4" />}
+            <History className="h-4 w-4" />
             <span className="text-sm font-medium tracking-wide">History</span>
           </div>
-          
-          {showHistory && (
-            <motion.div 
-              layoutId="activeHistoryTab"
-              className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-purple-300 to-indigo-300"
-              transition={{ type: "spring", damping: 15, stiffness: 200 }}
-            />
-          )}
         </motion.button>
         {/* Chat View Button */}
         <motion.button
@@ -1020,17 +1004,6 @@ export default function AiAppStudio() {
         )}
       </AnimatePresence>
 
-      {/* Conversation History Sidebar */}
-      <AnimatePresence>
-        {showHistory && (
-          <ConversationHistory
-            onSelectConversation={handleSelectConversation}
-            currentConversationId={currentConversationId}
-            onNewConversation={handleNewConversation}
-            isVisible={showHistory}
-          />
-        )}
-      </AnimatePresence>
 
     </div>
   );
