@@ -244,8 +244,14 @@ app.post('/api/stream-prompt', async(req, res) => {
     
     console.log(`[STREAM-${requestId}] Expo URL received: ${thexpourl}`);
     
-    // Send completion
-    res.write(`data: ${JSON.stringify({ type: 'complete', expoUrl: thexpourl, requestId, message: 'Your app is ready! 🎉' })}\n\n`);
+    // Send completion with full AI response
+    res.write(`data: ${JSON.stringify({ 
+      type: 'complete', 
+      expoUrl: thexpourl, 
+      requestId, 
+      message: 'Your app is ready! 🎉',
+      fullResponse: modelResponse // Send the complete AI response for storage
+    })}\n\n`);
     
     // Store the sandbox instance for later file access
     activeSandboxes.set(requestId, e2bparse);
@@ -545,18 +551,28 @@ app.get('/api/conversations', authhandler, async (req, res) => {
     const userId = req.user.uid;
     const db = admin.firestore();
     
+    // Use simpler query without orderBy to avoid composite index requirement
     const conversationsQuery = await db.collection('conversations')
       .where('userId', '==', userId)
-      .orderBy('updatedAt', 'desc')
-      .limit(20)
       .get();
     
     const conversations = [];
     conversationsQuery.forEach((doc) => {
-      conversations.push({ id: doc.id, ...doc.data() });
+      const data = doc.data();
+      conversations.push({ id: doc.id, ...data });
     });
     
-    res.json({ conversations });
+    // Sort on the server side after fetching to avoid index requirements
+    conversations.sort((a, b) => {
+      const aTime = a.updatedAt?.toDate?.() || a.updatedAt || 0;
+      const bTime = b.updatedAt?.toDate?.() || b.updatedAt || 0;
+      return bTime - aTime;
+    });
+    
+    // Limit to 20 most recent
+    const limitedConversations = conversations.slice(0, 20);
+    
+    res.json({ conversations: limitedConversations });
   } catch (error) {
     console.error('Error getting conversations:', error);
     res.status(500).json({ error: 'Failed to get conversations' });
@@ -569,18 +585,28 @@ app.get('/api/conversations/with-apps', authhandler, async (req, res) => {
     const userId = req.user.uid;
     const db = admin.firestore();
     
+    // Use simpler query and filter client-side to avoid composite index requirement
     const conversationsQuery = await db.collection('conversations')
       .where('userId', '==', userId)
-      .where('hasGeneratedApp', '==', true)
-      .orderBy('updatedAt', 'desc')
       .get();
     
-    const conversations = [];
+    const allConversations = [];
     conversationsQuery.forEach((doc) => {
-      conversations.push({ id: doc.id, ...doc.data() });
+      const data = doc.data();
+      allConversations.push({ id: doc.id, ...data });
     });
     
-    res.json({ conversations });
+    // Filter for conversations with apps client-side
+    const conversationsWithApps = allConversations.filter(conv => conv.hasGeneratedApp === true);
+    
+    // Sort by updatedAt descending
+    conversationsWithApps.sort((a, b) => {
+      const aTime = a.updatedAt?.toDate?.() || a.updatedAt || 0;
+      const bTime = b.updatedAt?.toDate?.() || b.updatedAt || 0;
+      return bTime - aTime;
+    });
+    
+    res.json({ conversations: conversationsWithApps });
   } catch (error) {
     console.error('Error getting conversations with apps:', error);
     res.status(500).json({ error: 'Failed to get conversations with apps' });

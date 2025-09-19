@@ -128,24 +128,31 @@ export const conversationService = {
     }
   },
 
-  // Get user's conversations
+  // Get user's conversations (simplified to avoid composite index)
   async getUserConversations(userId, limitCount = 20) {
     try {
       const q = query(
         collection(db, 'conversations'),
-        where('userId', '==', userId),
-        orderBy('updatedAt', 'desc'),
-        limit(limitCount)
+        where('userId', '==', userId)
       );
       
       const querySnapshot = await getDocs(q);
-      const conversations = [];
+      const allConversations = [];
       
       querySnapshot.forEach((doc) => {
-        conversations.push({ id: doc.id, ...doc.data() });
+        allConversations.push({ id: doc.id, ...doc.data() });
       });
       
-      return conversations;
+      // Sort and limit client-side to avoid composite index requirement
+      const sortedConversations = allConversations
+        .sort((a, b) => {
+          const aTime = a.updatedAt?.toDate?.() || a.updatedAt || new Date(0);
+          const bTime = b.updatedAt?.toDate?.() || b.updatedAt || new Date(0);
+          return bTime - aTime;
+        })
+        .slice(0, limitCount);
+      
+      return sortedConversations;
     } catch (error) {
       console.error('Error getting conversations:', error);
       throw error;
@@ -220,21 +227,29 @@ export const conversationService = {
     return words + (prompt.length > words.length ? '...' : '');
   },
 
-  // Listen to conversations in real-time
+  // Listen to conversations in real-time (simplified to avoid composite index)
   listenToUserConversations(userId, callback, limitCount = 20) {
     const q = query(
       collection(db, 'conversations'),
-      where('userId', '==', userId),
-      orderBy('updatedAt', 'desc'),
-      limit(limitCount)
+      where('userId', '==', userId)
     );
     
     return onSnapshot(q, (querySnapshot) => {
-      const conversations = [];
+      const allConversations = [];
       querySnapshot.forEach((doc) => {
-        conversations.push({ id: doc.id, ...doc.data() });
+        allConversations.push({ id: doc.id, ...doc.data() });
       });
-      callback(conversations);
+      
+      // Sort and limit client-side to avoid composite index requirement
+      const sortedConversations = allConversations
+        .sort((a, b) => {
+          const aTime = a.updatedAt?.toDate?.() || a.updatedAt || new Date(0);
+          const bTime = b.updatedAt?.toDate?.() || b.updatedAt || new Date(0);
+          return bTime - aTime;
+        })
+        .slice(0, limitCount);
+        
+      callback(sortedConversations);
     });
   }
 };
@@ -372,24 +387,32 @@ export const firestoreUtils = {
     }
   },
 
-  // Get conversations with generated apps
+  // Get conversations with generated apps (simplified to avoid composite index)
   async getConversationsWithApps(userId) {
     try {
+      // First get all user conversations
       const q = query(
         collection(db, 'conversations'),
-        where('userId', '==', userId),
-        where('hasGeneratedApp', '==', true),
-        orderBy('updatedAt', 'desc')
+        where('userId', '==', userId)
       );
       
       const querySnapshot = await getDocs(q);
-      const conversations = [];
+      const allConversations = [];
       
       querySnapshot.forEach((doc) => {
-        conversations.push({ id: doc.id, ...doc.data() });
+        allConversations.push({ id: doc.id, ...doc.data() });
       });
       
-      return conversations;
+      // Filter and sort client-side to avoid composite index requirement
+      const conversationsWithApps = allConversations
+        .filter(conv => conv.hasGeneratedApp === true)
+        .sort((a, b) => {
+          const aTime = a.updatedAt?.toDate?.() || a.updatedAt || new Date(0);
+          const bTime = b.updatedAt?.toDate?.() || b.updatedAt || new Date(0);
+          return bTime - aTime;
+        });
+      
+      return conversationsWithApps;
     } catch (error) {
       console.error('Error getting conversations with apps:', error);
       throw error;
