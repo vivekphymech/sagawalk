@@ -94,6 +94,20 @@ class MessageProcessor extends EventEmitter {
         this.buffer = this.buffer.slice(processedUpTo);
     }
 
+    handleTextContent(text) {
+        if (this.phase === 'intro') {
+            // Accumulate intro text until we see first XML
+            this.introText += text;
+        } else if (this.phase === 'operations') {
+            // During operations, any text is likely conclusion text
+            this.conclusionText += text;
+        } else if (this.phase === 'conclusion') {
+            // Accumulate conclusion text
+            this.conclusionText += text;
+            this.emit('conclusionText', text);
+        }
+    }
+    
     extractAttribute(tag, attributeName) {
         const regex = new RegExp(`${attributeName}\\s*=\\s*["']([^"']*)["']`, 'i');
         const match = tag.match(regex);
@@ -117,14 +131,23 @@ class MessageProcessor extends EventEmitter {
     }
 
     finalize() {
-        // Process any remaining buffer content as final text
+        // Process any remaining buffer content
         if (this.buffer.trim()) {
-            console.log('MessageProcessor: Emitting final buffer text:', this.buffer.substring(0, 100) + '...');
-            this.emit('textChunk', this.buffer);
+            console.log('MessageProcessor: Processing final buffer content:', this.buffer.substring(0, 100) + '...');
+            this.handleTextContent(this.buffer);
         }
         
-        // Don't emit finalText since we already emit textChunks in real-time
-        // The currentTextChunk is just an accumulator and would duplicate content
+        // Transition to conclusion phase and emit any accumulated conclusion text
+        if (this.phase === 'operations' && this.conclusionText.trim()) {
+            this.phase = 'conclusion';
+            this.emit('phaseTransition', { from: 'operations', to: 'conclusion' });
+            this.emit('conclusionText', this.conclusionText.trim());
+        }
+        
+        // If we never saw any XML (no operations), emit all accumulated text as intro
+        if (!this.hasSeenFirstXML && this.introText.trim()) {
+            this.emit('introText', this.introText.trim());
+        }
     }
 }
 

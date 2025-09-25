@@ -185,15 +185,22 @@ app.post('/api/stream-prompt', async(req, res) => {
     // Set up message processor for text/XML separation
     const messageProcessor = new MessageProcessor();
     
-    // Listen for text chunks from message processor
-    messageProcessor.on('textChunk', (text) => {
-      res.write(`data: ${JSON.stringify({ type: 'text', content: text.trim(), requestId })}\n\n`);
+    // Listen for intro text from message processor
+    messageProcessor.on('introText', (text) => {
+      console.log(`[STREAM-${requestId}] Sending intro text:`, text.substring(0, 100) + '...');
+      res.write(`data: ${JSON.stringify({ type: 'intro', content: text.trim(), requestId })}\n\n`);
     });
     
-    // Listen for final text (conclusion) from message processor
-    messageProcessor.on('finalText', (text) => {
-      console.log(`[STREAM-${requestId}] Sending final conclusion text:`, text.substring(0, 100) + '...');
-      res.write(`data: ${JSON.stringify({ type: 'text', content: text.trim(), requestId })}\n\n`);
+    // Listen for conclusion text from message processor
+    messageProcessor.on('conclusionText', (text) => {
+      console.log(`[STREAM-${requestId}] Sending conclusion text:`, text.substring(0, 100) + '...');
+      res.write(`data: ${JSON.stringify({ type: 'conclusion', content: text.trim(), requestId })}\n\n`);
+    });
+    
+    // Listen for phase transitions
+    messageProcessor.on('phaseTransition', ({ from, to }) => {
+      console.log(`[STREAM-${requestId}] Phase transition: ${from} → ${to}`);
+      res.write(`data: ${JSON.stringify({ type: 'phase', from, to, requestId })}\n\n`);
     });
     
     // Listen for XML processing events from message processor

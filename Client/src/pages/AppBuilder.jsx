@@ -285,9 +285,12 @@ export default function AiAppStudio() {
       let currentAssistantMessage = { 
         id: assistantMessageId, 
         role: "assistant", 
-        text: "", // Clean text without XML
+        introText: "", // Clean intro text
+        conclusionText: "", // Clean conclusion text
+        text: "", // Combined text for compatibility
         isStreaming: true, 
-        processingSteps: []
+        processingSteps: [],
+        currentPhase: 'intro' // 'intro', 'operations', 'conclusion'
       };
       
       setMessages(prev => [...prev, currentAssistantMessage]);
@@ -316,10 +319,49 @@ export default function AiAppStudio() {
                   ));
                   break;
                   
+                case 'intro':
+                  // Handle intro text
+                  setMessages(prev => prev.map(msg => 
+                    msg.id === assistantMessageId 
+                      ? { 
+                          ...msg, 
+                          introText: data.content,
+                          text: data.content, // For compatibility
+                          currentPhase: 'intro',
+                          isStatus: false 
+                        }
+                      : msg
+                  ));
+                  break;
+                  
+                case 'phase':
+                  // Handle phase transitions
+                  setMessages(prev => prev.map(msg => 
+                    msg.id === assistantMessageId 
+                      ? { ...msg, currentPhase: data.to }
+                      : msg
+                  ));
+                  break;
+                  
+                case 'conclusion':
+                  // Handle conclusion text
+                  setMessages(prev => prev.map(msg => 
+                    msg.id === assistantMessageId 
+                      ? { 
+                          ...msg, 
+                          conclusionText: (msg.conclusionText || '') + data.content,
+                          text: (msg.introText || '') + '\n\n' + (msg.conclusionText || '') + data.content, // Combined for compatibility
+                          currentPhase: 'conclusion',
+                          isStatus: false 
+                        }
+                      : msg
+                  ));
+                  break;
+                  
                 case 'text':
-                  // Filter out XML content and append clean text to the assistant message
+                  // Legacy fallback for old text format
                   const cleanContent = data.content.replace(/<sagawalkArtifact[\s\S]*?<\/sagawalkArtifact>/g, '').trim();
-                  if (cleanContent) { // Only add non-empty clean content
+                  if (cleanContent) {
                     setMessages(prev => prev.map(msg => 
                       msg.id === assistantMessageId 
                         ? { ...msg, text: (msg.text || '') + cleanContent, isStatus: false }
@@ -693,53 +735,73 @@ export default function AiAppStudio() {
                         </div>
                       )}
                       
-                      {msg.text && (
-                        <div className="text-sm leading-6 font-normal text-gray-100 text-left">
-                          {msg.text.split('\n').map((line, lineIndex) => {
-                            // Handle empty lines
-                            if (line.trim() === '') {
-                              return <div key={lineIndex} className="h-3" />;
-                            }
-                            
-                            // Handle bullet points and lists
-                            if (line.trim().startsWith('- ') || line.trim().startsWith('• ')) {
+                      {/* Structured Message Display */}
+                      <div className="structured-message space-y-4">
+                        {/* 1. Intro Text - Always shown first */}
+                        {msg.introText && (
+                          <div className="intro-section">
+                            <div className="text-sm leading-6 font-normal text-gray-100 text-left">
+                              {msg.introText.split('\n').map((line, lineIndex) => {
+                                if (line.trim() === '') return <div key={lineIndex} className="h-3" />;
+                                return (
+                                  <div key={lineIndex} className="mb-1 last:mb-0 text-left">
+                                    {line}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                        
+                        {/* Legacy text fallback for compatibility */}
+                        {!msg.introText && !msg.conclusionText && msg.text && (
+                          <div className="text-sm leading-6 font-normal text-gray-100 text-left">
+                            {msg.text.split('\n').map((line, lineIndex) => {
+                              // Handle empty lines
+                              if (line.trim() === '') {
+                                return <div key={lineIndex} className="h-3" />;
+                              }
+                              
+                              // Handle bullet points and lists
+                              if (line.trim().startsWith('- ') || line.trim().startsWith('• ')) {
+                                return (
+                                  <div key={lineIndex} className="flex items-start space-x-2 mb-1 text-left">
+                                    <span className="text-orange-400 mt-1 text-xs">•</span>
+                                    <span className="flex-1 text-left">{line.replace(/^[\s]*[-•]\s*/, '')}</span>
+                                  </div>
+                                );
+                              }
+                              
+                              // Handle numbered lists
+                              const numberedMatch = line.match(/^\s*(\d+\.)\s*(.*)$/);
+                              if (numberedMatch) {
+                                return (
+                                  <div key={lineIndex} className="flex items-start space-x-2 mb-1 text-left">
+                                    <span className="text-orange-400 font-medium text-sm min-w-[1.5rem]">{numberedMatch[1]}</span>
+                                    <span className="flex-1 text-left">{numberedMatch[2]}</span>
+                                  </div>
+                                );
+                              }
+                              
+                              // Handle headers (lines that end with :)
+                              if (line.trim().endsWith(':') && line.trim().length > 1) {
+                                return (
+                                  <div key={lineIndex} className="font-medium text-gray-50 mb-2 mt-3 first:mt-0 text-left">
+                                    {line}
+                                  </div>
+                                );
+                              }
+                              
+                              // Regular paragraphs
                               return (
-                                <div key={lineIndex} className="flex items-start space-x-2 mb-1 text-left">
-                                  <span className="text-orange-400 mt-1 text-xs">•</span>
-                                  <span className="flex-1 text-left">{line.replace(/^[\s]*[-•]\s*/, '')}</span>
-                                </div>
-                              );
-                            }
-                            
-                            // Handle numbered lists
-                            const numberedMatch = line.match(/^\s*(\d+\.)\s*(.*)$/);
-                            if (numberedMatch) {
-                              return (
-                                <div key={lineIndex} className="flex items-start space-x-2 mb-1 text-left">
-                                  <span className="text-orange-400 font-medium text-sm min-w-[1.5rem]">{numberedMatch[1]}</span>
-                                  <span className="flex-1 text-left">{numberedMatch[2]}</span>
-                                </div>
-                              );
-                            }
-                            
-                            // Handle headers (lines that end with :)
-                            if (line.trim().endsWith(':') && line.trim().length > 1) {
-                              return (
-                                <div key={lineIndex} className="font-medium text-gray-50 mb-2 mt-3 first:mt-0 text-left">
+                                <div key={lineIndex} className="mb-1 last:mb-0 text-left">
                                   {line}
                                 </div>
                               );
-                            }
-                            
-                            // Regular paragraphs
-                            return (
-                              <div key={lineIndex} className="mb-1 last:mb-0 text-left">
-                                {line}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
+                            })}
+                          </div>
+                        )}
+                      </div>
                       
                       {/* Premium Processing Steps */}
                       {msg.processingSteps && msg.processingSteps.length > 0 && (
@@ -873,6 +935,37 @@ export default function AiAppStudio() {
                           </div>
                             </>
                           )}
+                        </div>
+                      )}
+                      
+                      {/* 3. Conclusion Text - Shown after operations */}
+                      {msg.conclusionText && (
+                        <div className="conclusion-section mt-4">
+                          <div className="flex items-center space-x-2 mb-3">
+                            <div className="w-1 h-4 bg-gradient-to-b from-green-500 to-emerald-500 rounded-full" />
+                            <span className="text-xs font-medium text-green-300">Summary</span>
+                          </div>
+                          <div className="text-sm leading-6 font-normal text-gray-100 text-left bg-gradient-to-br from-green-500/5 to-emerald-500/5 border border-green-500/20 rounded-lg p-3">
+                            {msg.conclusionText.split('\n').map((line, lineIndex) => {
+                              if (line.trim() === '') return <div key={lineIndex} className="h-3" />;
+                              
+                              // Handle bullet points for conclusion
+                              if (line.trim().startsWith('- ') || line.trim().startsWith('• ')) {
+                                return (
+                                  <div key={lineIndex} className="flex items-start space-x-2 mb-1 text-left">
+                                    <span className="text-green-400 mt-1 text-xs">•</span>
+                                    <span className="flex-1 text-left">{line.replace(/^[\s]*[-•]\s*/, '')}</span>
+                                  </div>
+                                );
+                              }
+                              
+                              return (
+                                <div key={lineIndex} className="mb-1 last:mb-0 text-left">
+                                  {line}
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
                       
