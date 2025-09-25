@@ -269,16 +269,16 @@ export default function ConversationHistoryView({
                       ? 'bg-blue-500/10 border border-blue-400/20 text-blue-100'
                       : 'bg-gray-800/50 border border-gray-700/50 text-gray-100'
                   }`}>
-                    {/* Display appropriate content based on expansion state */}
-                    <div className="whitespace-pre-wrap">
-                      {expandedMessages.has(message.id) || !message.isLong
+                    {/* Display full message content by default */}
+                    <div className="whitespace-pre-wrap break-words">
+                      {expandedMessages.has(message.id) || message.content.length <= 1000
                         ? message.content
-                        : message.displayText
+                        : (message.content.substring(0, 1000) + '...')
                       }
                     </div>
 
-                    {/* Expand/Collapse for long messages */}
-                    {message.isLong && (
+                    {/* Expand/Collapse for very long messages only */}
+                    {message.content.length > 1000 && (
                       <button
                         onClick={() => toggleMessageExpansion(message.id)}
                         className="mt-2 text-xs text-blue-400 hover:text-blue-300 transition-colors"

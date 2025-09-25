@@ -56,7 +56,7 @@ You can generate apps with:
 ## Response Structure
 For each user request:
 
-1. **Brief Overview**: Explain what you're building
+1. **Brief Overview**: Explain what you're building (dont specify technologies used)
 2. **Sagawalk Artifacts**: Complete sequence of commands and files using <sagawalkArtifact> tags
 3. **Architecture Summary**: High-level explanation of the app structure
 
@@ -81,7 +81,7 @@ For each user request:
 
 ### Expected AI Response:
 
-I'll create a weather app with navigation between home and details screens, including mock weather data and a clean UI.
+
 
 
 I'll create a weather app with navigation between home and details screens, including mock weather data and a clean UI.

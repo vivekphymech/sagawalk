@@ -6,6 +6,10 @@ class MessageProcessor extends EventEmitter {
         this.buffer = '';
         this.currentTextChunk = '';
         this.isProcessingXML = false;
+        this.phase = 'intro'; // 'intro', 'operations', 'conclusion'
+        this.introText = '';
+        this.conclusionText = '';
+        this.hasSeenFirstXML = false;
     }
 
     processChunk(chunk) {
@@ -25,8 +29,7 @@ class MessageProcessor extends EventEmitter {
                 // No more XML tags, everything from processedUpTo is text
                 const remainingText = this.buffer.slice(processedUpTo);
                 if (remainingText.trim()) {
-                    this.currentTextChunk += remainingText;
-                    this.emit('textChunk', remainingText);
+                    this.handleTextContent(remainingText);
                 }
                 break;
             }
@@ -35,8 +38,7 @@ class MessageProcessor extends EventEmitter {
             if (xmlStart > processedUpTo) {
                 const textBeforeXML = this.buffer.slice(processedUpTo, xmlStart);
                 if (textBeforeXML.trim()) {
-                    this.currentTextChunk += textBeforeXML;
-                    this.emit('textChunk', textBeforeXML);
+                    this.handleTextContent(textBeforeXML);
                 }
             }
             
@@ -67,6 +69,20 @@ class MessageProcessor extends EventEmitter {
             // Extract metadata for user-friendly messages
             const type = this.extractAttribute(xmlTag, 'type');
             const filePath = this.extractAttribute(xmlTag, 'filePath');
+            
+            // Handle first XML encounter - transition to operations phase
+            if (!this.hasSeenFirstXML) {
+                this.hasSeenFirstXML = true;
+                this.phase = 'operations';
+                
+                // Emit intro text if we have accumulated any
+                if (this.introText.trim()) {
+                    this.emit('introText', this.introText.trim());
+                }
+                
+                // Emit phase transition
+                this.emit('phaseTransition', { from: 'intro', to: 'operations' });
+            }
             
             // Emit processing event
             this.emit('xmlProcessing', { type, filePath, xmlTag });
@@ -101,10 +117,14 @@ class MessageProcessor extends EventEmitter {
     }
 
     finalize() {
-        // Emit any remaining text
-        if (this.currentTextChunk.trim()) {
-            this.emit('finalText', this.currentTextChunk);
+        // Process any remaining buffer content as final text
+        if (this.buffer.trim()) {
+            console.log('MessageProcessor: Emitting final buffer text:', this.buffer.substring(0, 100) + '...');
+            this.emit('textChunk', this.buffer);
         }
+        
+        // Don't emit finalText since we already emit textChunks in real-time
+        // The currentTextChunk is just an accumulator and would duplicate content
     }
 }
 

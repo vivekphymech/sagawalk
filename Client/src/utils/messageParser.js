@@ -17,11 +17,14 @@ export const extractReadableText = (content) => {
   text = text.replace(/<code[^>]*>.*?<\/code>/gs, '');
   text = text.replace(/<thinking[^>]*>.*?<\/thinking>/gs, '');
   
-  // Remove large code blocks (triple backticks)
-  text = text.replace(/```[\s\S]*?```/g, '[Code Block]');
+  // Replace large code blocks with more descriptive placeholders
+  text = text.replace(/```(\w+)?\n[\s\S]*?\n```/g, (match, language) => {
+    const lang = language || 'code';
+    return `[${lang.toUpperCase()} Code Block]`;
+  });
   
-  // Remove single line code blocks
-  text = text.replace(/`[^`\n]+`/g, '[code]');
+  // Keep inline code readable
+  text = text.replace(/`([^`\n]+)`/g, '$1');
   
   // Clean up excessive whitespace and newlines
   text = text.replace(/\n{3,}/g, '\n\n');
@@ -145,6 +148,6 @@ export const parseStoredMessage = (message) => {
     previewText: createPreviewText(content),
     hasCode: hasCodeOrArtifacts(content),
     codeBlocks: extractCodeBlocks(content),
-    isLong: content.length > 500
+    isLong: content.length > 1000 // Increased threshold for better UX
   };
 };

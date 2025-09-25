@@ -190,6 +190,12 @@ app.post('/api/stream-prompt', async(req, res) => {
       res.write(`data: ${JSON.stringify({ type: 'text', content: text.trim(), requestId })}\n\n`);
     });
     
+    // Listen for final text (conclusion) from message processor
+    messageProcessor.on('finalText', (text) => {
+      console.log(`[STREAM-${requestId}] Sending final conclusion text:`, text.substring(0, 100) + '...');
+      res.write(`data: ${JSON.stringify({ type: 'text', content: text.trim(), requestId })}\n\n`);
+    });
+    
     // Listen for XML processing events from message processor
     messageProcessor.on('xmlProcessing', ({ type, filePath }) => {
       const message = messageProcessor.getProcessingMessage(type, filePath);

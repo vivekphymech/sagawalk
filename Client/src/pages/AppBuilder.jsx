@@ -34,6 +34,9 @@ export default function AiAppStudio() {
   const resizeRef = useRef(null);
   const chatRef = useRef(null);
   
+  // Collapsible state for operations (files/folders/commands)
+  const [collapsedOps, setCollapsedOps] = useState(new Set());
+  
   // Resize handlers
   const handleMouseDown = useCallback((e) => {
     e.preventDefault();
@@ -146,13 +149,24 @@ export default function AiAppStudio() {
       
       if (response.data.messages && response.data.messages.length > 0) {
         // Convert Firestore messages to UI format
-        const loadedMessages = response.data.messages.map((msg, index) => ({
-          id: msg.id || `msg-${index}`,
-          role: msg.role,
-          text: msg.content,
-          timestamp: msg.timestamp,
-          isComplete: true // Mark as complete since it's from history
-        }));
+        const loadedMessages = response.data.messages.map((msg, index) => {
+          console.log(`🔍 AppBuilder: Processing message ${index + 1}:`, {
+            id: msg.id,
+            role: msg.role,
+            contentLength: msg.content?.length || 0,
+            contentPreview: msg.content?.substring(0, 100) + '...',
+            timestamp: msg.timestamp
+          });
+          
+          return {
+            id: msg.id || `msg-${index}`,
+            role: msg.role,
+            text: msg.content, // For AppBuilder UI
+            content: msg.content, // For ConversationHistoryView
+            timestamp: msg.timestamp,
+            isComplete: true // Mark as complete since it's from history
+          };
+        });
         
         console.log('🎨 AppBuilder: Setting messages and conversation ID', {
           messageCount: loadedMessages.length,
@@ -221,24 +235,26 @@ export default function AiAppStudio() {
     setError(null); // Clear any previous errors
     const currentInput = input;
     setInput("");
+
+    // Hoist and stabilize the conversation ID for the entire prompt lifecycle
+    let conversationIdToUse = currentConversationId;
     
     try {
-      // Create conversation if this is the first message
-      let conversationId = currentConversationId;
-      if (!conversationId) {
-        conversationId = await conversationService.createConversation(user.uid, currentInput);
-        setCurrentConversationId(conversationId);
-        console.log('New conversation created:', conversationId);
+      // Ensure we have a conversation ID before any streaming begins
+      if (!conversationIdToUse) {
+        conversationIdToUse = await conversationService.createConversation(user.uid, currentInput);
+        setCurrentConversationId(conversationIdToUse);
+        console.log('New conversation created:', conversationIdToUse);
       }
       
       // Save user message to Firestore
       console.log('💾 Saving user message to Firestore...', {
-        conversationId,
+        conversationId: conversationIdToUse,
         content: currentInput.substring(0, 50) + '...',
         role: 'user'
       });
       
-      await messageService.addMessage(conversationId, {
+      await messageService.addMessage(conversationIdToUse, {
         role: 'user',
         content: currentInput
       });
@@ -266,7 +282,13 @@ export default function AiAppStudio() {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
-      let currentAssistantMessage = { id: assistantMessageId, role: "assistant", text: "", isStreaming: true, processingSteps: [] };
+      let currentAssistantMessage = { 
+        id: assistantMessageId, 
+        role: "assistant", 
+        text: "", // Clean text without XML
+        isStreaming: true, 
+        processingSteps: []
+      };
       
       setMessages(prev => [...prev, currentAssistantMessage]);
 
@@ -286,21 +308,24 @@ export default function AiAppStudio() {
               
               switch (data.type) {
                 case 'status':
-                  // Update the assistant message with status
+                  // Update status non-destructively (do not overwrite AI text)
                   setMessages(prev => prev.map(msg => 
                     msg.id === assistantMessageId 
-                      ? { ...msg, text: data.message, isStatus: true }
+                      ? { ...msg, statusMessage: data.message, isStatus: true }
                       : msg
                   ));
                   break;
                   
                 case 'text':
-                  // Append text content to the assistant message
-                  setMessages(prev => prev.map(msg => 
-                    msg.id === assistantMessageId 
-                      ? { ...msg, text: (msg.text || '') + data.content, isStatus: false }
-                      : msg
-                  ));
+                  // Filter out XML content and append clean text to the assistant message
+                  const cleanContent = data.content.replace(/<sagawalkArtifact[\s\S]*?<\/sagawalkArtifact>/g, '').trim();
+                  if (cleanContent) { // Only add non-empty clean content
+                    setMessages(prev => prev.map(msg => 
+                      msg.id === assistantMessageId 
+                        ? { ...msg, text: (msg.text || '') + cleanContent, isStatus: false }
+                        : msg
+                    ));
+                  }
                   break;
                   
                 case 'processing':
@@ -318,6 +343,12 @@ export default function AiAppStudio() {
                         }
                       : msg
                   ));
+                  // Default operations panel to collapsed for this message
+                  setCollapsedOps(prev => {
+                    const next = new Set(prev);
+                    next.add(assistantMessageId);
+                    return next;
+                  });
                   break;
                   
                 case 'complete':
@@ -328,52 +359,62 @@ export default function AiAppStudio() {
                   setMessages(prev => prev.map(msg => 
                     msg.id === assistantMessageId 
                       ? { 
-                          ...msg, 
-                          text: (msg.text || '') + '\n\n' + data.message,
+                          ...msg,
                           isStreaming: false,
                           isComplete: true,
+                          isStatus: false,
                           expoUrl: data.expoUrl
+                          // Don't override text here - keep our structured streaming approach
                         }
                       : msg
                   ));
                   
                   // Save COMPLETE AI response to Firestore and mark conversation as having generated app
-                  if (currentConversationId) {
-                    // Use the full response from the server if available, otherwise fall back to accumulated text
-                    const completeAIResponse = data.fullResponse || (currentAssistantMessage.text + '\n\n' + data.message);
-                    
-                    console.log('💾 Saving complete AI response to Firestore:', {
-                      responseLength: completeAIResponse.length,
-                      preview: completeAIResponse.substring(0, 200) + '...'
-                    });
-                    
-                    // Save complete AI response to Firestore
-                    messageService.addMessage(currentConversationId, {
-                      role: 'assistant',
-                      content: completeAIResponse, // Store the COMPLETE response
-                      metadata: {
-                        model: 'gemini-2.5-flash',
-                        responseTime: Date.now() - parseInt(assistantMessageId),
-                        streamedLength: currentAssistantMessage.text?.length || 0,
-                        completeLength: completeAIResponse.length
-                      },
-                      appGenerated: {
-                        isComplete: true,
-                        generationTime: Date.now() - parseInt(assistantMessageId),
-                        expoUrl: data.expoUrl
-                      }
-                    }).then(() => {
-                      console.log('✅ Complete AI response saved to Firestore successfully');
-                      // Mark conversation as having generated app
-                      conversationService.updateConversation(currentConversationId, {
-                        hasGeneratedApp: true
-                      }).then(() => {
-                        console.log('✅ Conversation marked as having generated app');
-                      }).catch(err => console.error('❌ Error updating conversation:', err));
-                    }).catch(err => {
-                      console.error('❌ Error saving complete AI response:', err);
-                      console.error('Error details:', err.message);
-                    });
+                  if (conversationIdToUse) {
+                    // Get the current accumulated text from state
+                    setTimeout(() => {
+                      setMessages(currentMessages => {
+                        const currentMsg = currentMessages.find(msg => msg.id === assistantMessageId);
+                        if (currentMsg) {
+                          // Use the clean structured text
+                          const cleanResponse = currentMsg.text || '';
+                          
+                          console.log('💾 Saving structured AI response to Firestore:', {
+                            responseLength: cleanResponse.length,
+                            preview: cleanResponse.substring(0, 200) + '...'
+                          });
+                          
+                          // Save complete AI response to Firestore
+                          messageService.addMessage(conversationIdToUse, {
+                            role: 'assistant',
+                            content: cleanResponse, // Store the structured clean response
+                            metadata: {
+                              model: 'gemini-2.5-flash',
+                              responseTime: Date.now() - parseInt(assistantMessageId),
+                              streamedLength: currentMsg.text?.length || 0,
+                              completeLength: cleanResponse.length
+                            },
+                            appGenerated: {
+                              isComplete: true,
+                              generationTime: Date.now() - parseInt(assistantMessageId),
+                              expoUrl: data.expoUrl
+                            }
+                          }).then(() => {
+                            console.log('✅ Complete AI response saved to Firestore successfully');
+                            // Mark conversation as having generated app
+                            conversationService.updateConversation(conversationIdToUse, {
+                              hasGeneratedApp: true
+                            }).then(() => {
+                              console.log('✅ Conversation marked as having generated app');
+                            }).catch(err => console.error('❌ Error updating conversation:', err));
+                          }).catch(err => {
+                            console.error('❌ Error saving complete AI response:', err);
+                            console.error('Error details:', err.message);
+                          });
+                        }
+                        return currentMessages;
+                      });
+                    }, 100); // Small delay to ensure state is updated
                   }
                   break;
                   
@@ -393,13 +434,13 @@ export default function AiAppStudio() {
       }
       
       // Save any remaining AI response to Firestore (if not already saved by completion)
-      if (currentConversationId) {
+      if (conversationIdToUse) {
         // Use setTimeout to ensure messages state is updated
         setTimeout(() => {
           setMessages(prev => {
             const finalMessage = prev.find(msg => msg.id === assistantMessageId);
             if (finalMessage && !finalMessage.isComplete) {
-              messageService.addMessage(currentConversationId, {
+              messageService.addMessage(conversationIdToUse, {
                 role: 'assistant',
                 content: finalMessage.text || 'Empty response',
                 metadata: {
@@ -627,34 +668,77 @@ export default function AiAppStudio() {
                         )}
                         
                         {/* Professional Message Styling */}
-                        <div className={`relative flex-1 p-5 shadow-xl transition-all duration-300 group-hover:shadow-2xl ${
+                        <div className={`relative flex-1 px-5 py-4 shadow-xl transition-all duration-300 group-hover:shadow-2xl ${
                           msg.role === "user"
                             ? "bg-gradient-to-br from-orange-500/70 to-red-500/70 border border-orange-400/40 text-white rounded-2xl rounded-br-md backdrop-blur-sm"
-                            : msg.isError 
+                        : msg.isError 
                               ? "bg-gradient-to-br from-red-950/60 via-red-900/40 to-red-950/60 border border-red-500/30 text-red-100 backdrop-blur-xl rounded-2xl rounded-bl-md"
-                              : msg.isStatus
-                                ? "bg-gradient-to-br from-indigo-950/60 via-blue-900/40 to-indigo-950/60 border border-blue-400/30 text-blue-100 backdrop-blur-xl rounded-2xl rounded-bl-md"
-                                : "bg-gradient-to-br from-gray-900/85 via-slate-800/90 to-gray-900/85 border border-gray-600/25 text-gray-50 backdrop-blur-xl rounded-2xl rounded-bl-md relative overflow-hidden"
+                              : "bg-gradient-to-br from-gray-900/90 via-slate-800/95 to-gray-900/90 border border-gray-600/30 text-gray-50 backdrop-blur-xl rounded-2xl rounded-bl-md relative overflow-hidden"
                         }`}>
                           {/* Subtle gradient overlay for AI messages */}
-                          {msg.role !== "user" && !msg.isError && !msg.isStatus && (
+                          {msg.role !== "user" && !msg.isError && (
                             <>
                               <div className="absolute inset-0 bg-gradient-to-br from-blue-500/3 via-transparent to-purple-500/3 pointer-events-none" />
                               <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-blue-400/20 to-transparent" />
                               <div className="absolute bottom-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-purple-400/15 to-transparent" />
                             </>
                           )}
-                      {msg.isStatus && (
-                        <div className="flex items-center space-x-2 mb-3">
-                          <div className="w-1 h-1 bg-gray-400 rounded-full animate-pulse" />
-                          <span className="text-xs text-gray-400">{msg.text}</span>
+                          
+                          {msg.statusMessage && (
+                        <div className="flex items-center justify-between mb-3">
+                          <div className="flex items-center space-x-2">
+                            <div className="w-1.5 h-1.5 bg-blue-400 rounded-full animate-pulse" />
+                            <span className="text-xs text-blue-300/90">{msg.statusMessage}</span>
+                          </div>
                         </div>
                       )}
                       
                       {msg.text && (
-                        <p className="text-sm leading-relaxed font-normal whitespace-pre-wrap">
-                          {msg.text}
-                        </p>
+                        <div className="text-sm leading-6 font-normal text-gray-100 text-left">
+                          {msg.text.split('\n').map((line, lineIndex) => {
+                            // Handle empty lines
+                            if (line.trim() === '') {
+                              return <div key={lineIndex} className="h-3" />;
+                            }
+                            
+                            // Handle bullet points and lists
+                            if (line.trim().startsWith('- ') || line.trim().startsWith('• ')) {
+                              return (
+                                <div key={lineIndex} className="flex items-start space-x-2 mb-1 text-left">
+                                  <span className="text-orange-400 mt-1 text-xs">•</span>
+                                  <span className="flex-1 text-left">{line.replace(/^[\s]*[-•]\s*/, '')}</span>
+                                </div>
+                              );
+                            }
+                            
+                            // Handle numbered lists
+                            const numberedMatch = line.match(/^\s*(\d+\.)\s*(.*)$/);
+                            if (numberedMatch) {
+                              return (
+                                <div key={lineIndex} className="flex items-start space-x-2 mb-1 text-left">
+                                  <span className="text-orange-400 font-medium text-sm min-w-[1.5rem]">{numberedMatch[1]}</span>
+                                  <span className="flex-1 text-left">{numberedMatch[2]}</span>
+                                </div>
+                              );
+                            }
+                            
+                            // Handle headers (lines that end with :)
+                            if (line.trim().endsWith(':') && line.trim().length > 1) {
+                              return (
+                                <div key={lineIndex} className="font-medium text-gray-50 mb-2 mt-3 first:mt-0 text-left">
+                                  {line}
+                                </div>
+                              );
+                            }
+                            
+                            // Regular paragraphs
+                            return (
+                              <div key={lineIndex} className="mb-1 last:mb-0 text-left">
+                                {line}
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
                       
                       {/* Premium Processing Steps */}
@@ -666,27 +750,36 @@ export default function AiAppStudio() {
                               <div className="w-1 h-4 bg-gradient-to-b from-orange-500 to-red-500 rounded-full" />
                               <span className="text-xs font-medium text-orange-300">Building Your App</span>
                             </div>
-                            <div className="text-xs text-gray-400 font-mono">
-                              {msg.processingSteps.length} operations
-                            </div>
+                            <button
+                              onClick={() => setCollapsedOps(prev => { const n = new Set(prev); if (n.has(msg.id)) { n.delete(msg.id); } else { n.add(msg.id); } return n; })}
+                              className="text-xs text-gray-400 hover:text-gray-300 transition-colors inline-flex items-center space-x-1"
+                              title="Toggle operations"
+                            >
+                              <span className="font-mono">{msg.processingSteps.length} operations</span>
+                              <svg className={`w-3 h-3 transform transition-transform ${collapsedOps.has(msg.id) ? '' : 'rotate-180'}`} fill="currentColor" viewBox="0 0 20 20">
+                                <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.19l3.71-3.96a.75.75 0 011.08 1.04l-4.25 4.53a.75.75 0 01-1.08 0L5.21 8.27a.75.75 0 01.02-1.06z" clipRule="evenodd" />
+                              </svg>
+                            </button>
                           </div>
                           
-                          {/* Premium Progress Bar */}
-                          <div className="mb-4">
-                            <div className="h-1 bg-gray-800 rounded-full overflow-hidden">
-                              <motion.div 
-                                className="h-full bg-gradient-to-r from-orange-500 via-red-500 to-orange-600 rounded-full"
-                                initial={{ width: '0%' }}
-                                animate={{ width: msg.isComplete ? '100%' : `${(msg.processingSteps.length / (msg.processingSteps.length + 2)) * 100}%` }}
-                                transition={{ duration: 0.5, ease: "easeInOut" }}
-                              />
-                            </div>
-                          </div>
-                          
-                          {/* Elegant Processing Timeline */}
-                          <div className="space-y-3">
-                            {msg.processingSteps.map((step, stepIndex) => (
-                              <motion.div
+                          {!collapsedOps.has(msg.id) && (
+                            <>
+                              {/* Premium Progress Bar */}
+                              <div className="mb-4">
+                                <div className="h-1 bg-gray-800 rounded-full overflow-hidden">
+                                  <motion.div 
+                                    className="h-full bg-gradient-to-r from-orange-500 via-red-500 to-orange-600 rounded-full"
+                                    initial={{ width: '0%' }}
+                                    animate={{ width: msg.isComplete ? '100%' : `${(msg.processingSteps.length / (msg.processingSteps.length + 2)) * 100}%` }}
+                                    transition={{ duration: 0.5, ease: "easeInOut" }}
+                                  />
+                                </div>
+                              </div>
+                              
+                              {/* Elegant Processing Timeline */}
+                              <div className="space-y-3">
+                                {msg.processingSteps.map((step, stepIndex) => (
+                                  <motion.div
                                 key={step.id}
                                 initial={{ opacity: 0, y: 10, scale: 0.95 }}
                                 animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -778,6 +871,8 @@ export default function AiAppStudio() {
                               </motion.div>
                             ))}
                           </div>
+                            </>
+                          )}
                         </div>
                       )}
                       
