@@ -293,7 +293,12 @@ export default function AiAppStudio() {
         currentPhase: 'intro' // 'intro', 'operations', 'conclusion'
       };
       
-      setMessages(prev => [...prev, currentAssistantMessage]);
+      console.log('🔶 Creating initial assistant message with ID:', assistantMessageId);
+      setMessages(prev => {
+        const updated = [...prev, currentAssistantMessage];
+        console.log('🔶 Messages array after adding assistant message:', updated.length, 'messages');
+        return updated;
+      });
 
       while (true) {
         const { done, value } = await reader.read();
@@ -321,17 +326,22 @@ export default function AiAppStudio() {
                   
                 case 'intro':
                   // Handle intro text
-                  setMessages(prev => prev.map(msg => 
-                    msg.id === assistantMessageId 
-                      ? { 
-                          ...msg, 
-                          introText: data.content,
-                          text: data.content, // For compatibility
-                          currentPhase: 'intro',
-                          isStatus: false 
-                        }
-                      : msg
-                  ));
+                  console.log('🔵 Handling intro text:', data.content.substring(0, 50) + '...');
+                  setMessages(prev => {
+                    const updated = prev.map(msg => 
+                      msg.id === assistantMessageId 
+                        ? { 
+                            ...msg, 
+                            introText: data.content,
+                            text: data.content, // For compatibility
+                            currentPhase: 'intro',
+                            isStatus: false 
+                          }
+                        : msg
+                    );
+                    console.log('🔵 Messages after intro update:', updated.length, 'messages');
+                    return updated;
+                  });
                   break;
                   
                 case 'phase':
@@ -344,18 +354,23 @@ export default function AiAppStudio() {
                   break;
                   
                 case 'conclusion':
-                  // Handle conclusion text
-                  setMessages(prev => prev.map(msg => 
-                    msg.id === assistantMessageId 
-                      ? { 
-                          ...msg, 
-                          conclusionText: (msg.conclusionText || '') + data.content,
-                          text: (msg.introText || '') + '\n\n' + (msg.conclusionText || '') + data.content, // Combined for compatibility
-                          currentPhase: 'conclusion',
-                          isStatus: false 
-                        }
-                      : msg
-                  ));
+                  // Handle conclusion text - server now sends only once at the end
+                  console.log('🟢 Received final conclusion text:', data.content.substring(0, 50) + '...');
+                  setMessages(prev => {
+                    const updated = prev.map(msg => 
+                      msg.id === assistantMessageId 
+                        ? { 
+                            ...msg, 
+                            conclusionText: data.content, // Server sends complete text only once
+                            text: (msg.introText || '') + (data.content ? '\n\n' + data.content : ''), // Combined for compatibility
+                            currentPhase: 'conclusion',
+                            isStatus: false 
+                          }
+                        : msg
+                    );
+                    console.log('🟢 Final conclusion set for message ID:', assistantMessageId);
+                    return updated;
+                  });
                   break;
                   
                 case 'text':
@@ -678,7 +693,12 @@ export default function AiAppStudio() {
             
             {/* Messages Container */}
             <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
-              {messages.map((msg, index) => (
+              {messages
+                .filter((msg, index, array) => {
+                  // Remove duplicate messages with same ID
+                  return array.findIndex(m => m.id === msg.id) === index;
+                })
+                .map((msg, index) => (
                 <motion.div
                   key={msg.id}
                   initial={{ opacity: 0, y: 20, scale: 0.95 }}
@@ -753,8 +773,8 @@ export default function AiAppStudio() {
                           </div>
                         )}
                         
-                        {/* Legacy text fallback for compatibility */}
-                        {!msg.introText && !msg.conclusionText && msg.text && (
+                        {/* Legacy text fallback for compatibility - only show if no structured content */}
+                        {!msg.introText && !msg.conclusionText && msg.text && !msg.processingSteps?.length && (
                           <div className="text-sm leading-6 font-normal text-gray-100 text-left">
                             {msg.text.split('\n').map((line, lineIndex) => {
                               // Handle empty lines

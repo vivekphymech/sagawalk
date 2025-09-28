@@ -203,11 +203,7 @@ app.post('/api/stream-prompt', async(req, res) => {
       res.write(`data: ${JSON.stringify({ type: 'phase', from, to, requestId })}\n\n`);
     });
     
-    // Listen for XML processing events from message processor
-    messageProcessor.on('xmlProcessing', ({ type, filePath }) => {
-      const message = messageProcessor.getProcessingMessage(type, filePath);
-      res.write(`data: ${JSON.stringify({ type: 'processing', message, processingType: type, filePath, requestId })}\n\n`);
-    });
+    // XML processing events are handled by e2bparse.parser to avoid duplication
     
     // Listen for processing events from the artifact processor
     e2bparse.parser.on('processing', ({ type, message, filePath, command }) => {

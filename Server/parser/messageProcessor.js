@@ -4,12 +4,12 @@ class MessageProcessor extends EventEmitter {
     constructor() {
         super();
         this.buffer = '';
-        this.currentTextChunk = '';
-        this.isProcessingXML = false;
-        this.phase = 'intro'; // 'intro', 'operations', 'conclusion'
+        this.phase = 'intro'; // 'intro', 'operations', 'accumulating_conclusion', 'conclusion_sent'
         this.introText = '';
         this.conclusionText = '';
         this.hasSeenFirstXML = false;
+        this.conclusionSent = false; // Ensure conclusion is only sent once
+        this.introSent = false; // Ensure intro is only sent once
     }
 
     processChunk(chunk) {
@@ -73,14 +73,16 @@ class MessageProcessor extends EventEmitter {
             // Handle first XML encounter - transition to operations phase
             if (!this.hasSeenFirstXML) {
                 this.hasSeenFirstXML = true;
-                this.phase = 'operations';
                 
-                // Emit intro text if we have accumulated any
-                if (this.introText.trim()) {
+                // Emit intro text ONCE if we have accumulated any
+                if (this.introText.trim() && !this.introSent) {
+                    console.log('MessageProcessor: Emitting intro text (ONCE):', this.introText.substring(0, 50) + '...');
                     this.emit('introText', this.introText.trim());
+                    this.introSent = true;
                 }
                 
-                // Emit phase transition
+                // Transition to operations phase
+                this.phase = 'operations';
                 this.emit('phaseTransition', { from: 'intro', to: 'operations' });
             }
             
@@ -98,14 +100,17 @@ class MessageProcessor extends EventEmitter {
         if (this.phase === 'intro') {
             // Accumulate intro text until we see first XML
             this.introText += text;
-        } else if (this.phase === 'operations') {
-            // During operations, any text is likely conclusion text
+        } else if (this.phase === 'operations' || this.phase === 'accumulating_conclusion') {
+            // After operations start, accumulate all text as conclusion
+            // We'll only emit it once when finalize() is called
             this.conclusionText += text;
-        } else if (this.phase === 'conclusion') {
-            // Accumulate conclusion text
-            this.conclusionText += text;
-            this.emit('conclusionText', text);
+            
+            // Transition to accumulating_conclusion phase if we start getting text after operations
+            if (this.phase === 'operations' && text.trim()) {
+                this.phase = 'accumulating_conclusion';
+            }
         }
+        // If phase is 'conclusion_sent', ignore any further text to prevent duplicates
     }
     
     extractAttribute(tag, attributeName) {
@@ -133,20 +138,39 @@ class MessageProcessor extends EventEmitter {
     finalize() {
         // Process any remaining buffer content
         if (this.buffer.trim()) {
-            console.log('MessageProcessor: Processing final buffer content:', this.buffer.substring(0, 100) + '...');
+            console.log('MessageProcessor: Processing remaining buffer:', this.buffer.substring(0, 50) + '...');
             this.handleTextContent(this.buffer);
+            this.buffer = ''; // Clear buffer after processing
         }
         
-        // Transition to conclusion phase and emit any accumulated conclusion text
-        if (this.phase === 'operations' && this.conclusionText.trim()) {
-            this.phase = 'conclusion';
-            this.emit('phaseTransition', { from: 'operations', to: 'conclusion' });
-            this.emit('conclusionText', this.conclusionText.trim());
+        // Send conclusion text ONLY if we haven't sent it yet and have content
+        if (this.conclusionText.trim() && !this.conclusionSent) {
+            const finalConclusionText = this.conclusionText.trim();
+            
+            // Clean up any incomplete XML artifacts from conclusion (safety check)
+            const cleanedConclusion = finalConclusionText.replace(/<sagawalk[^>]*$/g, '').trim();
+            
+            if (cleanedConclusion) {
+                console.log('MessageProcessor: FINAL - Emitting conclusion text ONCE');
+                console.log('MessageProcessor: Conclusion length:', cleanedConclusion.length, 'chars');
+                
+                // Emit phase transition if needed
+                if (this.phase !== 'conclusion_sent') {
+                    this.emit('phaseTransition', { from: this.phase, to: 'conclusion' });
+                }
+                
+                // Emit the conclusion ONCE
+                this.emit('conclusionText', cleanedConclusion);
+                this.conclusionSent = true;
+                this.phase = 'conclusion_sent';
+            }
         }
         
-        // If we never saw any XML (no operations), emit all accumulated text as intro
-        if (!this.hasSeenFirstXML && this.introText.trim()) {
+        // If we never saw any XML (no operations), emit intro text if not already sent
+        if (!this.hasSeenFirstXML && this.introText.trim() && !this.introSent) {
+            console.log('MessageProcessor: Emitting intro text as final output');
             this.emit('introText', this.introText.trim());
+            this.introSent = true;
         }
     }
 }
