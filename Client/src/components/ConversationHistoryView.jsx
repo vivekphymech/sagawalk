@@ -10,13 +10,79 @@ import {
   ExternalLink,
   Eye,
   Copy,
-  MessageSquare
+  MessageSquare,
+  ChevronDown,
+  Folder,
+  File
 } from 'lucide-react';
 import { auth } from '../firebase/firebaseconfig';
 import { messageService } from '../services/firestoreService';
-import { parseStoredMessage, formatMessageForDisplay } from '../utils/messageParser';
+import { parseComplexMessage } from '../utils/messageParser';
 
-export default function ConversationHistoryView({ 
+const FileArtifact = ({ file }) => {
+  const [isOpen, setIsOpen] = useState(false);
+
+  return (
+    <div className="bg-gray-800/50 rounded-lg mb-2">
+      <button
+        onClick={() => setIsOpen(!isOpen)}
+        className="w-full flex justify-between items-center p-2 text-left"
+      >
+        <div className="flex items-center">
+          {file.type === 'folder' ? <Folder className="w-4 h-4 mr-2" /> : <File className="w-4 h-4 mr-2" />}
+          <span>{file.path}</span>
+        </div>
+        <ChevronDown className={`w-4 h-4 transform transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="overflow-hidden"
+          >
+            <div className="p-2 border-t border-gray-700/50">
+              <pre className="whitespace-pre-wrap break-words text-sm">{file.content}</pre>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+const MessageContent = ({ content }) => {
+  const { introduction, files, commands, conclusion } = parseComplexMessage(content);
+
+  return (
+    <div>
+      {introduction && <p className="whitespace-pre-wrap break-words">{introduction}</p>}
+      
+      {files.length > 0 && (
+        <div className="my-4">
+          <h4 className="font-semibold mb-2">File Artifacts</h4>
+          {files.map((file, index) => (
+            <FileArtifact key={index} file={file} />
+          ))}
+        </div>
+      )}
+
+      {commands.length > 0 && (
+        <div className="my-4">
+          <h4 className="font-semibold mb-2">Commands</h4>
+          <div className="bg-gray-800/50 rounded-lg p-2">
+            <pre className="whitespace-pre-wrap break-words text-sm">{commands.join('\n')}</pre>
+          </div>
+        </div>
+      )}
+
+      {conclusion && <p className="whitespace-pre-wrap break-words">{conclusion}</p>}
+    </div>
+  );
+};
+
+export default function ConversationHistoryView({
   conversation, 
   onBack, 
   onRecreateApp 
@@ -25,7 +91,6 @@ export default function ConversationHistoryView({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [user, setUser] = useState(null);
-  const [expandedMessages, setExpandedMessages] = useState(new Set());
   const messagesEndRef = useRef(null);
 
   // Listen for user authentication
@@ -51,15 +116,7 @@ export default function ConversationHistoryView({
   }, [messages]);
 
   const loadConversationMessages = async () => {
-    console.log('💬 ConversationView: loadConversationMessages called', {
-      hasConversation: !!conversation,
-      conversationId: conversation?.id,
-      hasUser: !!user,
-      userEmail: user?.email
-    });
-    
     if (!conversation || !user) {
-      console.log('⚠️ ConversationView: Missing conversation or user');
       return;
     }
     
@@ -67,58 +124,14 @@ export default function ConversationHistoryView({
     setError(null);
     
     try {
-      console.log('📄 ConversationView: Fetching messages for conversation:', conversation.id);
       const conversationMessages = await messageService.getConversationMessages(conversation.id);
-      
-      console.log('📄 ConversationView: Raw messages received:', {
-        count: conversationMessages.length,
-        messages: conversationMessages.map(msg => ({
-          id: msg.id,
-          role: msg.role,
-          contentLength: msg.content?.length || 0,
-          timestamp: msg.timestamp
-        }))
-      });
-      
-      // Parse messages for display
-      const parsedMessages = conversationMessages.map(msg => parseStoredMessage(msg));
-      
-      console.log('🎨 ConversationView: Parsed messages:', {
-        count: parsedMessages.length,
-        messages: parsedMessages.map(msg => ({
-          id: msg.id,
-          role: msg.role,
-          displayTextLength: msg.displayText?.length || 0,
-          hasCode: msg.hasCode,
-          isLong: msg.isLong
-        }))
-      });
-      
-      setMessages(parsedMessages);
+      setMessages(conversationMessages);
     } catch (error) {
       console.error('❌ ConversationView: Error loading conversation messages:', error);
       setError('Failed to load conversation messages');
     } finally {
-      console.log('✅ ConversationView: Load complete');
       setIsLoading(false);
     }
-  };
-
-  const toggleMessageExpansion = (messageId) => {
-    setExpandedMessages(prev => {
-      const newSet = new Set(prev);
-      if (newSet.has(messageId)) {
-        newSet.delete(messageId);
-      } else {
-        newSet.add(messageId);
-      }
-      return newSet;
-    });
-  };
-
-  const copyToClipboard = (text) => {
-    navigator.clipboard.writeText(text);
-    // You could add a toast notification here
   };
 
   const formatTimestamp = (timestamp) => {
@@ -255,12 +268,6 @@ export default function ConversationHistoryView({
                     <span className="text-xs text-gray-500">
                       {formatTimestamp(message.timestamp)}
                     </span>
-                    {message.hasCode && (
-                      <div className="flex items-center space-x-1 text-xs text-yellow-400">
-                        <Code className="w-3 h-3" />
-                        <span>Code</span>
-                      </div>
-                    )}
                   </div>
 
                   {/* Message Bubble */}
@@ -269,51 +276,7 @@ export default function ConversationHistoryView({
                       ? 'bg-blue-500/10 border border-blue-400/20 text-blue-100'
                       : 'bg-gray-800/50 border border-gray-700/50 text-gray-100'
                   }`}>
-                    {/* Display full message content by default */}
-                    <div className="whitespace-pre-wrap break-words">
-                      {expandedMessages.has(message.id) || message.content.length <= 1000
-                        ? message.content
-                        : (message.content.substring(0, 1000) + '...')
-                      }
-                    </div>
-
-                    {/* Expand/Collapse for very long messages only */}
-                    {message.content.length > 1000 && (
-                      <button
-                        onClick={() => toggleMessageExpansion(message.id)}
-                        className="mt-2 text-xs text-blue-400 hover:text-blue-300 transition-colors"
-                      >
-                        {expandedMessages.has(message.id) ? 'Show less' : 'Show more'}
-                      </button>
-                    )}
-
-                    {/* Code blocks count for AI messages */}
-                    {message.role === 'assistant' && message.codeBlocks?.length > 0 && (
-                      <div className="mt-2 pt-2 border-t border-gray-700/30">
-                        <div className="flex items-center justify-between text-xs text-gray-400">
-                          <span>{message.codeBlocks.length} code block(s)</span>
-                          <button
-                            onClick={() => copyToClipboard(message.content)}
-                            className="flex items-center space-x-1 hover:text-white transition-colors"
-                          >
-                            <Copy className="w-3 h-3" />
-                            <span>Copy all</span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* App generation metadata */}
-                    {message.appGenerated?.isComplete && (
-                      <div className="mt-2 pt-2 border-t border-green-700/30">
-                        <div className="flex items-center space-x-2 text-xs text-green-400">
-                          <ExternalLink className="w-3 h-3" />
-                          <span>
-                            App generated in {Math.round(message.appGenerated.generationTime / 1000)}s
-                          </span>
-                        </div>
-                      </div>
-                    )}
+                    <MessageContent content={message.content} />
                   </div>
                 </div>
               </motion.div>

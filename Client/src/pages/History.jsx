@@ -18,7 +18,7 @@ import {
 import { auth } from '../firebase/firebaseconfig';
 import { conversationService, firestoreUtils } from '../services/firestoreService';
 import { errorHandlers } from '../utils/validation';
-import { createPreviewText, hasCodeOrArtifacts } from '../utils/messageParser';
+
 import axios from 'axios';
 
 export default function History() {
