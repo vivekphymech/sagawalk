@@ -772,7 +772,6 @@ export default function AiAppStudio() {
                             </div>
                           </div>
                         )}
-                        
                         {/* Legacy text fallback for compatibility - only show if no structured content */}
                         {!msg.introText && !msg.conclusionText && msg.text && !msg.processingSteps?.length && (
                           <div className="text-sm leading-6 font-normal text-gray-100 text-left">
@@ -821,6 +820,7 @@ export default function AiAppStudio() {
                             })}
                           </div>
                         )}
+                        
                       </div>
                       
                       {/* Premium Processing Steps */}

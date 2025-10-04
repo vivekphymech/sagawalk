@@ -236,7 +236,7 @@ app.post('/api/stream-prompt', async(req, res) => {
       messageProcessor.processChunk(chunkText);
       
       // Also process through E2B for actual file operations
-      await e2bparse.processChunk(chunkText);
+      // await e2bparse.processChunk(chunkText);
     }
     
     // Finalize message processing

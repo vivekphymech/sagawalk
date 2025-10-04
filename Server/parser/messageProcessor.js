@@ -31,6 +31,7 @@ class MessageProcessor extends EventEmitter {
                 if (remainingText.trim()) {
                     this.handleTextContent(remainingText);
                 }
+                processedUpTo = this.buffer.length;
                 break;
             }
             
@@ -97,7 +98,7 @@ class MessageProcessor extends EventEmitter {
     }
 
     handleTextContent(text) {
-        if (this.phase === 'intro') {
+        if (this.phase === 'intro' && !this.introSent) {
             // Accumulate intro text until we see first XML
             this.introText += text;
         } else if (this.phase === 'operations' || this.phase === 'accumulating_conclusion') {
@@ -145,7 +146,10 @@ class MessageProcessor extends EventEmitter {
         
         // Send conclusion text ONLY if we haven't sent it yet and have content
         if (this.conclusionText.trim() && !this.conclusionSent) {
-            const finalConclusionText = this.conclusionText.trim();
+            let finalConclusionText = this.conclusionText.trim();
+            
+            // Clean up any XML artifacts from conclusion
+            finalConclusionText = finalConclusionText.replace(/<sagawalkArtifact[\s\S]*?<\/sagawalkArtifact>/g, '').trim();
             
             // Clean up any incomplete XML artifacts from conclusion (safety check)
             const cleanedConclusion = finalConclusionText.replace(/<sagawalk[^>]*$/g, '').trim();
