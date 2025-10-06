@@ -17,6 +17,17 @@ export const extractReadableText = (content) => {
   text = text.replace(/<code[^>]*>.*?<\/code>/gs, '');
   text = text.replace(/<thinking[^>]*>.*?<\/thinking>/gs, '');
   
+  // Remove all sagawalk XML tags and fragments
+  text = text.replace(/<sagawalk[^>]*>.*?<\/sagawalk>/gs, '');
+  text = text.replace(/<sagawalk.*?>/gs, '');
+  text = text.replace(/<sag.*?>/gs, '');
+  text = text.replace(/<\/sag.*?>/gs, '');
+  text = text.replace(/<\s*$/g, ''); // Remove any dangling opening brackets at end of lines
+  
+  // Remove any single angle brackets that might be fragments
+  text = text.replace(/^\s*<\s*$/gm, '');
+  text = text.replace(/^\s*<\s+/gm, '');
+  
   // Replace large code blocks with more descriptive placeholders
   text = text.replace(/```(\w+)?\n[\s\S]*?\n```/g, (match, language) => {
     const lang = language || 'code';
