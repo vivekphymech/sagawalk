@@ -10,6 +10,10 @@ class MessageProcessor extends EventEmitter {
         this.introText = '';
         this.conclusionText = '';
         this.hasSeenFirstXML = false;
+        this.hasEmittedIntro = false;
+        this.hasEmittedConclusion = false;
+        this.processedIntroChunks = new Set(); // Track processed intro chunks
+        this.processedConclusionChunks = new Set(); // Track processed conclusion chunks
     }
 
     processChunk(chunk) {
@@ -76,8 +80,9 @@ class MessageProcessor extends EventEmitter {
                 this.phase = 'operations';
                 
                 // Emit intro text if we have accumulated any
-                if (this.introText.trim()) {
+                if (this.introText.trim() && !this.hasEmittedIntro) {
                     this.emit('introText', this.introText.trim());
+                    this.hasEmittedIntro = true;
                 }
                 
                 // Emit phase transition
@@ -95,17 +100,42 @@ class MessageProcessor extends EventEmitter {
     }
 
     handleTextContent(text) {
+        // Generate a hash for this text chunk to track if we've seen it before
+        const textHash = this.hashString(text.trim());
+        
         if (this.phase === 'intro') {
-            // Accumulate intro text until we see first XML
-            this.introText += text;
+            // Only process this chunk if we haven't seen it before
+            if (!this.processedIntroChunks.has(textHash)) {
+                this.processedIntroChunks.add(textHash);
+                this.introText += text;
+                
+                // Only emit intro if we haven't emitted it yet
+                if (!this.hasEmittedIntro) {
+                    this.emit('introText', text);
+                }
+            }
         } else if (this.phase === 'operations') {
-            // During operations, any text is likely conclusion text
-            this.conclusionText += text;
+            // During operations, just accumulate conclusion text but don't emit
+            // Only add this chunk if we haven't seen it before
+            if (!this.processedConclusionChunks.has(textHash)) {
+                this.processedConclusionChunks.add(textHash);
+                this.conclusionText += text;
+            }
         } else if (this.phase === 'conclusion') {
-            // Accumulate conclusion text
-            this.conclusionText += text;
-            this.emit('conclusionText', text);
+            // We're already in conclusion phase
+            // Do nothing here - conclusion text is only emitted once in finalize()
         }
+    }
+    
+    // Simple hash function for text deduplication
+    hashString(str) {
+        let hash = 0;
+        for (let i = 0; i < str.length; i++) {
+            const char = str.charCodeAt(i);
+            hash = ((hash << 5) - hash) + char;
+            hash = hash & hash; // Convert to 32bit integer
+        }
+        return hash;
     }
     
     extractAttribute(tag, attributeName) {
@@ -134,19 +164,81 @@ class MessageProcessor extends EventEmitter {
         // Process any remaining buffer content
         if (this.buffer.trim()) {
             console.log('MessageProcessor: Processing final buffer content:', this.buffer.substring(0, 100) + '...');
-            this.handleTextContent(this.buffer);
+            // Only process remaining buffer if we're not already in conclusion phase
+            if (this.phase !== 'conclusion') {
+                this.handleTextContent(this.buffer);
+            }
         }
         
         // Transition to conclusion phase and emit any accumulated conclusion text
-        if (this.phase === 'operations' && this.conclusionText.trim()) {
+        if (this.phase === 'operations' && this.conclusionText.trim() && !this.hasEmittedConclusion) {
             this.phase = 'conclusion';
             this.emit('phaseTransition', { from: 'operations', to: 'conclusion' });
-            this.emit('conclusionText', this.conclusionText.trim());
+            
+            // Clean up any XML tags before emitting
+            let cleanConclusion = this.conclusionText.trim();
+            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact[^>]*>.*?<\/sagawalkArtifact>/gs, '');
+            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact.*?>/gs, '');
+            cleanConclusion = cleanConclusion.replace(/<sagawalk.*?>/gs, '');
+            cleanConclusion = cleanConclusion.replace(/<sag.*?>/gs, '');
+            cleanConclusion = cleanConclusion.replace(/<\/sag.*?>/gs, '');
+            
+            // Process the conclusion text to remove duplicates
+            // First, identify if this is a bullet point list (common in summaries)
+            if (cleanConclusion.includes('•')) {
+                // Extract the header text (usually "This creates a..." or similar)
+                const headerMatch = cleanConclusion.match(/^(.*?)(?=\n\s*•)/s);
+                const headerText = headerMatch ? headerMatch[1].trim() : '';
+                
+                // Extract all bullet points and their content
+                const bulletPointPattern = /•\s*(.*?)(?=\n\s*•|\n\s*\n|$)/gs;
+                const bulletPoints = new Map(); // Use Map to maintain order but prevent duplicates
+                
+                let match;
+                while ((match = bulletPointPattern.exec(cleanConclusion)) !== null) {
+                    const pointContent = match[1].trim();
+                    // Use the first sentence or the whole content as key to detect duplicates
+                    const key = pointContent.split('.')[0].trim();
+                    if (!bulletPoints.has(key)) {
+                        bulletPoints.set(key, pointContent);
+                    }
+                }
+                
+                // Extract footer text (usually "App Ready!" or similar)
+                const footerMatch = cleanConclusion.match(/(\n\s*\n.*?)$/s);
+                const footerText = footerMatch ? footerMatch[1].trim() : 'App Ready! 🎉\n\nLIVE\n\nYour app is now running and ready to preview';
+                
+                // Reconstruct the conclusion with unique bullet points
+                cleanConclusion = headerText + '\n\n';
+                bulletPoints.forEach(point => {
+                    cleanConclusion += '• ' + point + '\n\n';
+                });
+                cleanConclusion += footerText;
+            }
+            
+            // Emit the cleaned conclusion text only once
+            this.emit('conclusionText', cleanConclusion);
+            this.hasEmittedConclusion = true;
+            // Clear the conclusion text to prevent re-emission
+            this.conclusionText = '';
+        } else if (this.phase === 'conclusion' && !this.hasEmittedConclusion && this.conclusionText.trim()) {
+            // If we're already in conclusion phase but haven't emitted yet, process and emit once
+            let cleanConclusion = this.conclusionText.trim();
+            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact[^>]*>.*?<\/sagawalkArtifact>/gs, '');
+            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact.*?>/gs, '');
+            cleanConclusion = cleanConclusion.replace(/<sagawalk.*?>/gs, '');
+            cleanConclusion = cleanConclusion.replace(/<sag.*?>/gs, '');
+            cleanConclusion = cleanConclusion.replace(/<\/sag.*?>/gs, '');
+            
+            this.emit('conclusionText', cleanConclusion);
+            this.hasEmittedConclusion = true;
+            this.conclusionText = '';
         }
         
         // If we never saw any XML (no operations), emit all accumulated text as intro
-        if (!this.hasSeenFirstXML && this.introText.trim()) {
+        if (!this.hasSeenFirstXML && this.introText.trim() && !this.hasEmittedIntro) {
             this.emit('introText', this.introText.trim());
+            this.hasEmittedIntro = true;
         }
     }
 }
