@@ -8,6 +8,8 @@ import { auth } from '../firebase/firebaseconfig';
 import { conversationService, messageService } from '../services/firestoreService';
 import { errorHandlers, rateLimiter } from '../utils/validation';
 
+
+
 export default function AiAppStudio() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -325,23 +327,31 @@ export default function AiAppStudio() {
                   break;
                   
                 case 'intro':
-                  // Handle intro text
-                  console.log('🔵 Handling intro text:', data.content.substring(0, 50) + '...');
-                  setMessages(prev => {
-                    const updated = prev.map(msg => 
-                      msg.id === assistantMessageId 
-                        ? { 
-                            ...msg, 
-                            introText: data.content,
-                            text: data.content, // For compatibility
-                            currentPhase: 'intro',
-                            isStatus: false 
-                          }
-                        : msg
-                    );
-                    console.log('🔵 Messages after intro update:', updated.length, 'messages');
-                    return updated;
-                  });
+                  // Handle intro text - deduplicate before setting
+                  setMessages(prev => prev.map(msg => {
+                    if (msg.id === assistantMessageId) {
+                      // Deduplicate intro text by removing any repeated paragraphs
+                      const existingParagraphs = new Set((msg.introText || '').split('\n').map(p => p.trim()).filter(p => p));
+                      const newParagraphs = data.content.split('\n').map(p => p.trim()).filter(p => p);
+                      const uniqueNewParagraphs = newParagraphs.filter(p => !existingParagraphs.has(p));
+                      
+                      // Only append unique paragraphs
+                      const updatedIntroText = msg.introText ? 
+                        (uniqueNewParagraphs.length > 0 ? 
+                          msg.introText + '\n' + uniqueNewParagraphs.join('\n') : 
+                          msg.introText) :
+                        data.content;
+                        
+                      return { 
+                        ...msg, 
+                        introText: updatedIntroText, 
+                        text: updatedIntroText, 
+                        currentPhase: 'intro',
+                        isStatus: false 
+                      };
+                    }
+                    return msg;
+                  }));
                   break;
                   
                 case 'phase':
@@ -353,26 +363,7 @@ export default function AiAppStudio() {
                   ));
                   break;
                   
-                case 'conclusion':
-                  // Handle conclusion text - server now sends only once at the end
-                  console.log('🟢 Received final conclusion text:', data.content.substring(0, 50) + '...');
-                  setMessages(prev => {
-                    const updated = prev.map(msg => 
-                      msg.id === assistantMessageId 
-                        ? { 
-                            ...msg, 
-                            conclusionText: data.content, // Server sends complete text only once
-                            text: (msg.introText || '') + (data.content ? '\n\n' + data.content : ''), // Combined for compatibility
-                            currentPhase: 'conclusion',
-                            isStatus: false 
-                          }
-                        : msg
-                    );
-                    console.log('🟢 Final conclusion set for message ID:', assistantMessageId);
-                    return updated;
-                  });
-                  break;
-                  
+                
                 case 'text':
                   // Legacy fallback for old text format
                   const cleanContent = data.content.replace(/<sagawalkArtifact[\s\S]*?<\/sagawalkArtifact>/g, '').trim();
