@@ -4,6 +4,7 @@ import LandingPage from './pages/Landing'
 import Login from './pages/Login'
 import AiAppStudio from './pages/AppBuilder'
 import History from './pages/History'
+import Catalog from './pages/Catalog'
 import './App.css'
 
 function App(){
@@ -15,6 +16,7 @@ function App(){
           <Route path='/login' element={<Login/>} />
           <Route path='/AppBuilder' element={<AiAppStudio/>}/>
           <Route path='/history' element={<History/>}/>
+          <Route path='/catalog' element={<Catalog/>}/>
         </Routes>
       </Router>
     </div>

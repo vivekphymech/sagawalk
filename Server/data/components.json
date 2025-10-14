@@ -1,0 +1,44 @@
+[
+  {
+    "id": "btn.primary.v1",
+    "name": "Primary Button",
+    "category": "controls",
+    "type": "atom",
+    "variants": ["default", "ghost"],
+    "slots": [],
+    "props": {
+      "label": {"type": "string", "default": "Click Me"},
+      "size": {"type": "enum", "values": ["sm", "md", "lg"], "default": "md"},
+      "colorToken": {"type": "token", "default": "primary"}
+    },
+    "patterns": ["cta", "form"],
+    "constraints": {"maxWidth": "none", "requiresParent": "button-group?"},
+    "renderHints": {
+      "html": "<button class=\"btn btn-primary\">{{label}}</button>",
+      "react": "<Button size=\"{{size}}\" color=\"{{colorToken}}\">{{label}}</Button>"
+    },
+    "accessibility": {"role": "button", "aria": "recommended"},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "abc123def456"}
+  },
+  {
+    "id": "hero.centered.v1",
+    "name": "Centered Hero",
+    "category": "sections",
+    "type": "organism",
+    "variants": ["default", "with-image"],
+    "slots": ["content", "media"],
+    "props": {
+      "heading": {"type": "string", "default": "Hero Heading"},
+      "subheading": {"type": "string", "default": "Catchy subheading goes here."},
+      "ctaLabel": {"type": "string", "default": "Get Started"}
+    },
+    "patterns": ["landing-page", "header"],
+    "constraints": {"minHeight": "400px"},
+    "renderHints": {
+      "html": "<section><h1>{{heading}}</h1><p>{{subheading}}</p><button>{{ctaLabel}}</button></section>",
+      "react": "<HeroSection heading=\"{{heading}}\" subheading=\"{{subheading}}\"<Button>{{ctaLabel}}</Button></HeroSection>"
+    },
+    "accessibility": {"role": "region", "aria": "landmark"},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "ghi789jkl012"}
+  }
+]
