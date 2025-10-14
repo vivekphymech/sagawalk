@@ -20,7 +20,7 @@ class E2BManager {
             retryDelay: options.retryDelay || 1000, // ms
             operationTimeout: options.operationTimeout || 30000, // 30 seconds
             sandboxTimeout: options.sandboxTimeout || 60000, // 60 seconds
-            expoTimeout: options.expoTimeout || 240000, // 2 minutes
+            expoTimeout: options.expoTimeout || 240000, // 4 minutes
             ...options
         };
     }

@@ -677,9 +677,9 @@ export default function AiAppStudio() {
               </div>
             )}
 
-            <div className="flex-1 flex flex-col">yoo</div>
             
-            {/* Messages Container */}
+            
+            {/** Messages Container **/}
             <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
               {messages.map((msg, index) => (
                 <motion.div

@@ -75,8 +75,8 @@ class StreamingArtifactProcessor extends EventEmitter {
     
     // Helper method to extract attribute values without XML parsing
     extractAttribute(tag, attributeName) {
-        const regex = new RegExp(`${attributeName}\s*=\s*["']([^"']*)["']`, 'i');
-        const match = tag.match(regex);
+        const regex = new RegExp(`${attributeName}\s*=\s*["']([^"']*)["']`, 'i'); // for pattern matching within strings.
+        const match = tag.match(regex);  //match() method is a built-in function of String objects used to search a string for a match against a regular expression
         return match ? match[1] : null;
     }
     
@@ -96,7 +96,7 @@ class StreamingArtifactProcessor extends EventEmitter {
         // Extract content between the tags and preserve original formatting
         const content = fulltag.substring(openTagEnd + 1, closeTagStart);
         
-        // Only trim leading/trailing newlines, preserve other whitespace
+        // Only trim leading/trailing newlines ending and starting space - string btw, preserve other whitespace
         return content.replace(/^\n+|\n+$/g, '');
     }
     
