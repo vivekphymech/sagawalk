@@ -7,6 +7,7 @@ import CodeViewer from "../components/CodeViewer";
 import { auth } from '../firebase/firebaseconfig';
 import { conversationService, messageService } from '../services/firestoreService';
 import { errorHandlers, rateLimiter } from '../utils/validation';
+import { projectService } from "../services/projectService";
 
 
 
@@ -268,13 +269,15 @@ export default function AiAppStudio() {
     }
     
     try {
+      const project = projectService.getProject();
+
       // Use EventSource for Server-Sent Events
       const response = await fetch('http://localhost:5000/api/stream-prompt', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ prompt: currentInput })
+        body: JSON.stringify({ prompt: currentInput, components: project })
       });
 
       if (!response.ok) {

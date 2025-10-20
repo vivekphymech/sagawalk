@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { componentService } from '../services/componentService';
+import { projectService } from '../services/projectService';
 
 const ComponentCard = ({ component }) => {
+  const handleAddComponent = () => {
+    projectService.addComponent(component);
+    alert(`${component.name} added to project!`);
+  };
+
   return (
     <div className="border rounded-lg p-4 shadow-md hover:shadow-lg transition-shadow">
       <div className="h-32 bg-gray-200 rounded-md mb-4 flex items-center justify-center">
@@ -16,6 +22,12 @@ const ComponentCard = ({ component }) => {
           </span>
         ))}
       </div>
+      <button
+        onClick={handleAddComponent}
+        className="mt-4 w-full bg-blue-500 text-white py-2 rounded-md hover:bg-blue-600 transition-colors"
+      >
+        Add to Project
+      </button>
     </div>
   );
 };

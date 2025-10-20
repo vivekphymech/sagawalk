@@ -26,6 +26,7 @@ const db = admin.firestore();
 // Import Firestore services
 const { userService, conversationService, messageService, appRecreationService, firestoreUtils } = require('../services/firestoreService');
 const componentRoutes = require('../routes/componentRoutes');
+const projectRoutes = require('../routes/projectRoutes');
 
 const authhandler = async(req,res,next) =>{
   console.log('Attempting to authenticate user...');
@@ -158,12 +159,18 @@ app.post('/api/stream-prompt', async(req, res) => {
   let e2bparse = null;
   
   try {
-    const prompt = req.body.prompt;
-    
+    const { prompt, components } = req.body;
+
     if (!prompt) {
       res.write(`data: ${JSON.stringify({ type: 'error', message: 'Prompt is required', requestId })}\n\n`);
       res.end();
       return;
+    }
+
+    let finalPrompt = prompt;
+    if (components && components.length > 0) {
+      const componentInstructions = components.map(c => `Component: ${c.name}\nCategory: ${c.category}\nCode:\n${c.code}`).join('\n\n');
+      finalPrompt = `I have selected the following components to use in my project. Please use them when generating the app.\n\n${componentInstructions}\n\n---\n\nUser Prompt: ${prompt}`;
     }
     
     console.log(`[STREAM-${requestId}] Processing prompt: "${prompt.substring(0, 50)}..."`);
@@ -220,7 +227,7 @@ app.post('/api/stream-prompt', async(req, res) => {
     const history = chatHistories.get(requestId) || [];
     // Generate content stream
     const response = await model.generateContentStream({
-      contents: [...history, { role: "user", parts: [{ text: prompt }] }],
+      contents: [...history, { role: "user", parts: [{ text: finalPrompt }] }],
       generationConfig: {
         maxOutputTokens: 8000,
         temperature: 0.1,
@@ -532,5 +539,6 @@ app.get('/api/conversations/:conversationId/messages', authhandler, async (req, 
 
 // Route for components
 app.use('/api/components', componentRoutes);
+app.use('/api/projects', projectRoutes);
 
 app.listen(5000, ()=> console.log("server is running at localhost:5000"))

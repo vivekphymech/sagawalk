@@ -74,6 +74,7 @@ const Navbar = () => {
           <a href="#features" className="text-gray-300 hover:text-orange-500 transition-colors duration-300">Features</a>
           <a href="#templates" className="text-gray-300 hover:text-orange-500 transition-colors duration-300">Templates</a>
           <a href="#pricing" className="text-gray-300 hover:text-orange-500 transition-colors duration-300">Pricing</a>
+          <a href="/project" className="text-gray-300 hover:text-orange-500 transition-colors duration-300">Project</a>
         </nav>
 
         {/* Theme toggle and Download button */}
