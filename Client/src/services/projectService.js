@@ -1,31 +1,42 @@
 
-const PROJECT_KEY = 'ai_app_builder_project';
+const getProjectKey = (projectId) => `ai_app_builder_project_${projectId}`;
 
-const getProject = () => {
-  const project = localStorage.getItem(PROJECT_KEY);
+const getProject = (projectId) => {
+  const projectKey = getProjectKey(projectId);
+  const project = localStorage.getItem(projectKey);
   return project ? JSON.parse(project) : [];
 };
 
-const saveProject = (project) => {
-  localStorage.setItem(PROJECT_KEY, JSON.stringify(project));
+const saveProject = (projectId, project) => {
+  const projectKey = getProjectKey(projectId);
+  localStorage.setItem(projectKey, JSON.stringify(project));
 };
 
-const addComponent = (component) => {
-  const project = getProject();
+const addComponent = (projectId, component) => {
+  const project = getProject(projectId);
   if (!project.find(c => c.id === component.id)) {
     project.push(component);
-    saveProject(project);
+    saveProject(projectId, project);
   }
 };
 
-const removeComponent = (componentId) => {
-  let project = getProject();
+const removeComponent = (projectId, componentId) => {
+  let project = getProject(projectId);
   project = project.filter(c => c.id !== componentId);
-  saveProject(project);
+  saveProject(projectId, project);
 };
 
-const clearProject = () => {
-  localStorage.removeItem(PROJECT_KEY);
+const clearProject = (projectId) => {
+  const projectKey = getProjectKey(projectId);
+  localStorage.removeItem(projectKey);
+};
+
+const migrateProject = (oldProjectId, newProjectId) => {
+  const project = getProject(oldProjectId);
+  if (project.length > 0) {
+    saveProject(newProjectId, project);
+    clearProject(oldProjectId);
+  }
 };
 
 export const projectService = {
@@ -33,4 +44,5 @@ export const projectService = {
   addComponent,
   removeComponent,
   clearProject,
+  migrateProject,
 };

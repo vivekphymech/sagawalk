@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate, useLocation } from "react-router-dom";
-import { Send, Code, MessageSquare, GripVertical, Maximize2, Minimize2, History, X } from "lucide-react";
+import { Send, Code, MessageSquare, GripVertical, Maximize2, Minimize2, History, X, Library, ShoppingCart } from "lucide-react";
 import axios from "axios";
 import CodeViewer from "../components/CodeViewer";
 import { auth } from '../firebase/firebaseconfig';
@@ -10,6 +10,8 @@ import { errorHandlers, rateLimiter } from '../utils/validation';
 import { projectService } from "../services/projectService";
 
 
+
+const generateTempId = () => `temp_${crypto.randomUUID()}`;
 
 export default function AiAppStudio() {
   const navigate = useNavigate();
@@ -90,20 +92,26 @@ export default function AiAppStudio() {
         setUser(user);
         setError(null);
         
-        // Check if we need to load a specific conversation from URL params
         const urlParams = new URLSearchParams(location.search);
         const conversationId = urlParams.get('conversation');
         if (conversationId) {
           console.log('💬 AppBuilder: Loading conversation from URL:', conversationId);
           loadConversationFromHistory(conversationId, user);
+          sessionStorage.removeItem('tempProjectId'); // Clear temp ID when loading a real conversation
+        } else {
+          let tempId = sessionStorage.getItem('tempProjectId');
+          if (!tempId) {
+            tempId = generateTempId();
+            sessionStorage.setItem('tempProjectId', tempId);
+            console.log('✨ AppBuilder: No conversation found, creating temporary project ID:', tempId);
+          }
+          setCurrentConversationId(tempId);
         }
       } else {
-        // Redirect to login if not authenticated
         window.location.href = '/login';
       }
     });
 
-    // Monitor network status
     const handleOnline = () => {
       setIsOnline(true);
       setError(null);
@@ -244,10 +252,15 @@ export default function AiAppStudio() {
     
     try {
       // Ensure we have a conversation ID before any streaming begins
-      if (!conversationIdToUse) {
-        conversationIdToUse = await conversationService.createConversation(user.uid, currentInput);
-        setCurrentConversationId(conversationIdToUse);
-        console.log('New conversation created:', conversationIdToUse);
+      if (!conversationIdToUse || conversationIdToUse.startsWith('temp_')) {
+        const newConversationId = await conversationService.createConversation(user.uid, currentInput);
+        if (conversationIdToUse && conversationIdToUse.startsWith('temp_')) {
+          projectService.migrateProject(conversationIdToUse, newConversationId);
+          sessionStorage.removeItem('tempProjectId'); // Clear temp ID after migration
+        }
+        conversationIdToUse = newConversationId;
+        setCurrentConversationId(newConversationId);
+        console.log('New conversation created:', newConversationId);
       }
       
       // Save user message to Firestore
@@ -572,6 +585,32 @@ export default function AiAppStudio() {
           <div className="relative flex items-center space-x-2">
             <History className="h-4 w-4" />
             <span className="text-sm font-medium tracking-wide">History</span>
+          </div>
+        </motion.button>
+        {/* Component Library Button */}
+        <motion.button
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
+          onClick={() => navigate(`/project/${currentConversationId}/components`)}
+          disabled={!currentConversationId}
+          className="group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <div className="relative flex items-center space-x-2">
+            <Library className="h-4 w-4" />
+            <span className="text-sm font-medium tracking-wide">Components</span>
+          </div>
+        </motion.button>
+        {/* Cart Button */}
+        <motion.button
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
+          onClick={() => navigate(`/project/${currentConversationId}/cart`)}
+          disabled={!currentConversationId}
+          className="group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <div className="relative flex items-center space-x-2">
+            <ShoppingCart className="h-4 w-4" />
+            <span className="text-sm font-medium tracking-wide">Cart</span>
           </div>
         </motion.button>
         {/* Chat View Button */}
