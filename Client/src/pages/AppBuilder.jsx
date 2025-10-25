@@ -1,37 +1,33 @@
-import React, { useState, useRef, useCallback, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useGeneration } from "../context/GenerationContext";
 import { useNavigate, useLocation } from "react-router-dom";
-import { Send, Code, MessageSquare, GripVertical, Maximize2, Minimize2, History, X, Library, ShoppingCart } from "lucide-react";
-import axios from "axios";
-import CodeViewer from "../components/CodeViewer";
-import { auth } from '../firebase/firebaseconfig';
-import { conversationService, messageService } from '../services/firestoreService';
-import { errorHandlers, rateLimiter } from '../utils/validation';
-import { projectService } from "../services/projectService";
-
-
-
+import { useState, useRef, useCallback, useEffect } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { X, History, Library, ShoppingCart, MessageSquare, Code, Minimize2, Maximize2, Send } from "lucide-react";
+import { auth } from "../firebase/firebaseconfig";
 const generateTempId = () => `temp_${crypto.randomUUID()}`;
 
 export default function AiAppStudio() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [messages, setMessages] = useState([
-    { id: 1, role: "assistant", text: "Welcome! Let's build something beautiful. I'm here to help you create amazing mobile applications with just simple descriptions. What would you like to build today?" }
-  ]);
   const [input, setInput] = useState("");
   const [showCode, setShowCode] = useState(false)
-  const [currentRequestId, setCurrentRequestId] = useState(null);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState(null);
-  
-  // Conversation and user state
-  const [currentConversationId, setCurrentConversationId] = useState(null);
   const [user, setUser] = useState(null);
-  const [isLoadingConversation, setIsLoadingConversation] = useState(false);
-  const [error, setError] = useState(null);
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
   
+  const {
+    messages,
+    setMessages,
+    isGenerating,
+    currentRequestId,
+    previewUrl,
+    error,
+    setError,
+    handleprompt,
+    currentConversationId,
+    setCurrentConversationId,
+    loadConversationFromHistory,
+    isLoadingConversation
+  } = useGeneration();
+
   // Resize functionality state
   const [chatWidth, setChatWidth] = useState(450);
   const [isResizing, setIsResizing] = useState(false);
@@ -112,435 +108,16 @@ export default function AiAppStudio() {
       }
     });
 
-    const handleOnline = () => {
-      setIsOnline(true);
-      setError(null);
-    };
-    
-    const handleOffline = () => {
-      setIsOnline(false);
-      setError('You are currently offline. Some features may not work properly.');
-    };
-    
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-
     return () => {
       unsubscribe();
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
     };
   }, [location.search]); // Re-run when URL params change
 
-  // Load conversation from history (URL parameter)
-  const loadConversationFromHistory = async (conversationId, userParam) => {
-    console.log('💬 AppBuilder: loadConversationFromHistory called', { conversationId, hasUser: !!userParam });
-    setIsLoadingConversation(true);
-    setError(null);
-    
-    try {
-      const currentUser = userParam || user;
-      if (!currentUser) {
-        console.error('❌ AppBuilder: No user available for loading conversation');
-        return;
-      }
-      
-      console.log('🔑 AppBuilder: Getting user token for conversation load...');
-      const token = await currentUser.getIdToken();
-      
-      console.log('📄 AppBuilder: Fetching messages for conversation:', conversationId);
-      const response = await axios.get(`http://localhost:5000/api/conversations/${conversationId}/messages`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      
-      console.log('📄 AppBuilder: Messages received:', {
-        count: response.data.messages?.length || 0,
-        messages: response.data.messages
-      });
-      
-      if (response.data.messages && response.data.messages.length > 0) {
-        // Convert Firestore messages to UI format
-        const loadedMessages = response.data.messages.map((msg, index) => {
-          console.log(`🔍 AppBuilder: Processing message ${index + 1}:`, {
-            id: msg.id,
-            role: msg.role,
-            contentLength: msg.content?.length || 0,
-            contentPreview: msg.content?.substring(0, 100) + '...',
-            timestamp: msg.timestamp
-          });
-          
-          return {
-            id: msg.id || `msg-${index}`,
-            role: msg.role,
-            text: msg.content, // For AppBuilder UI
-            content: msg.content, // For ConversationHistoryView
-            timestamp: msg.timestamp,
-            isComplete: true // Mark as complete since it's from history
-          };
-        });
-        
-        console.log('🎨 AppBuilder: Setting messages and conversation ID', {
-          messageCount: loadedMessages.length,
-          conversationId
-        });
-        
-        setMessages(loadedMessages);
-        setCurrentConversationId(conversationId);
-        
-        // Clear URL parameter after loading to avoid reloading on refresh
-        const newUrl = window.location.pathname;
-        window.history.replaceState({}, '', newUrl);
-      } else {
-        console.log('⚠️ AppBuilder: No messages found for conversation');
-        setError('No messages found in this conversation');
-      }
-    } catch (error) {
-      console.error('❌ AppBuilder: Error loading conversation from history:', error);
-      setError('Failed to load conversation. Please try again.');
-    } finally {
-      setIsLoadingConversation(false);
-    }
-  };
-  
-  // Handle conversation selection from history (legacy function - kept for compatibility)
-  const handleSelectConversation = async (conversation) => {
-    await loadConversationFromHistory(conversation.id, user);
-  };
 
-  // Handle new conversation
-  const handleNewConversation = () => {
-    setMessages([
-      { id: 1, role: "assistant", text: "Welcome! Let's build something beautiful. I'm here to help you create amazing mobile applications with just simple descriptions. What would you like to build today?" }
-    ]);
-    setCurrentConversationId(null);
-    setPreviewUrl(null);
-    setCurrentRequestId(null);
-  };
 
   const handleSend = () => {
-    handleprompt();
-  };
-
-  const handleprompt = async () => {
-    if (!input.trim() || isGenerating || !user) return;
-    
-    // Check if user is online
-    if (!isOnline) {
-      setError('You are offline. Please check your internet connection and try again.');
-      return;
-    }
-    
-    // Rate limiting check
-    try {
-      rateLimiter.checkLimit(user.uid, 30, 60000); // 30 requests per minute
-    } catch (rateLimitError) {
-      setError(rateLimitError.message);
-      return;
-    }
-    
-    const userMessage = { id: Date.now(), role: "user", text: input };
-    const assistantMessageId = Date.now() + 1;
-    
-    setMessages(prev => [...prev, userMessage]);
-    setIsGenerating(true);
-    setError(null); // Clear any previous errors
-    const currentInput = input;
+    handleprompt(input, user);
     setInput("");
-
-    // Hoist and stabilize the conversation ID for the entire prompt lifecycle
-    let conversationIdToUse = currentConversationId;
-    
-    try {
-      // Ensure we have a conversation ID before any streaming begins
-      if (!conversationIdToUse || conversationIdToUse.startsWith('temp_')) {
-        const newConversationId = await conversationService.createConversation(user.uid, currentInput);
-        if (conversationIdToUse && conversationIdToUse.startsWith('temp_')) {
-          projectService.migrateProject(conversationIdToUse, newConversationId);
-          sessionStorage.removeItem('tempProjectId'); // Clear temp ID after migration
-        }
-        conversationIdToUse = newConversationId;
-        setCurrentConversationId(newConversationId);
-        console.log('New conversation created:', newConversationId);
-      }
-      
-      // Save user message to Firestore
-      console.log('💾 Saving user message to Firestore...', {
-        conversationId: conversationIdToUse,
-        content: currentInput.substring(0, 50) + '...',
-        role: 'user'
-      });
-      
-      await messageService.addMessage(conversationIdToUse, {
-        role: 'user',
-        content: currentInput
-      });
-      console.log('✅ User message saved to Firestore successfully');
-    } catch (dbError) {
-      console.error('Error saving user message:', dbError);
-      setError(errorHandlers.handleFirestoreError(dbError));
-      // Continue with AI generation even if DB save fails
-    }
-    
-    try {
-      const project = projectService.getProject();
-
-      // Use EventSource for Server-Sent Events
-      const response = await fetch('http://localhost:5000/api/stream-prompt', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ prompt: currentInput, components: project })
-      });
-
-      if (!response.ok) {
-        throw new Error('Network response was not ok');
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let currentAssistantMessage = { 
-        id: assistantMessageId, 
-        role: "assistant", 
-        introText: "", // Clean intro text
-        conclusionText: "", // Clean conclusion text
-        text: "", // Combined text for compatibility
-        isStreaming: true, 
-        processingSteps: [],
-        currentPhase: 'intro' // 'intro', 'operations', 'conclusion'
-      };
-      
-      setMessages(prev => [...prev, currentAssistantMessage]);
-
-      while (true) {
-        const { done, value } = await reader.read();
-        
-        if (done) break;
-        
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop(); // Keep incomplete line in buffer
-        
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            try {
-              const data = JSON.parse(line.slice(6));
-              
-              switch (data.type) {
-                case 'status':
-                  // Update status non-destructively (do not overwrite AI text)
-                  setMessages(prev => prev.map(msg => 
-                    msg.id === assistantMessageId 
-                      ? { ...msg, statusMessage: data.message, isStatus: true }
-                      : msg
-                  ));
-                  break;
-                  
-                case 'intro':
-                  // Handle intro text - deduplicate before setting
-                  setMessages(prev => prev.map(msg => {
-                    if (msg.id === assistantMessageId) {
-                      // Deduplicate intro text by removing any repeated paragraphs
-                      const existingParagraphs = new Set((msg.introText || '').split('\n').map(p => p.trim()).filter(p => p));
-                      const newParagraphs = data.content.split('\n').map(p => p.trim()).filter(p => p);
-                      const uniqueNewParagraphs = newParagraphs.filter(p => !existingParagraphs.has(p));
-                      
-                      // Only append unique paragraphs
-                      const updatedIntroText = msg.introText ? 
-                        (uniqueNewParagraphs.length > 0 ? 
-                          msg.introText + '\n' + uniqueNewParagraphs.join('\n') : 
-                          msg.introText) :
-                        data.content;
-                        
-                      return { 
-                        ...msg, 
-                        introText: updatedIntroText, 
-                        text: updatedIntroText, 
-                        currentPhase: 'intro',
-                        isStatus: false 
-                      };
-                    }
-                    return msg;
-                  }));
-                  break;
-                  
-                case 'phase':
-                  // Handle phase transitions
-                  setMessages(prev => prev.map(msg => 
-                    msg.id === assistantMessageId 
-                      ? { ...msg, currentPhase: data.to }
-                      : msg
-                  ));
-                  break;
-                  
-                
-                case 'text':
-                  // Legacy fallback for old text format
-                  const cleanContent = data.content.replace(/<sagawalkArtifact[\s\S]*?<\/sagawalkArtifact>/g, '').trim();
-                  if (cleanContent) {
-                    setMessages(prev => prev.map(msg => 
-                      msg.id === assistantMessageId 
-                        ? { ...msg, text: (msg.text || '') + cleanContent, isStatus: false }
-                        : msg
-                    ));
-                  }
-                  break;
-                  
-                case 'processing':
-                  // Add processing step
-                  setMessages(prev => prev.map(msg => 
-                    msg.id === assistantMessageId 
-                      ? { 
-                          ...msg, 
-                          processingSteps: [...(msg.processingSteps || []), {
-                            id: Date.now() + Math.random(),
-                            message: data.message,
-                            type: data.processingType,
-                            timestamp: new Date().toISOString()
-                          }]
-                        }
-                      : msg
-                  ));
-                  // Default operations panel to collapsed for this message
-                  setCollapsedOps(prev => {
-                    const next = new Set(prev);
-                    next.add(assistantMessageId);
-                    return next;
-                  });
-                  break;
-                  
-                case 'complete':
-                  // Update with completion and preview URL
-                  setCurrentRequestId(data.requestId);
-                  setPreviewUrl(data.expoUrl);
-                  
-                  setMessages(prev => prev.map(msg => 
-                    msg.id === assistantMessageId 
-                      ? { 
-                          ...msg,
-                          isStreaming: false,
-                          isComplete: true,
-                          isStatus: false,
-                          expoUrl: data.expoUrl
-                          // Don't override text here - keep our structured streaming approach
-                        }
-                      : msg
-                  ));
-                  
-                  // Save COMPLETE AI response to Firestore and mark conversation as having generated app
-                  if (conversationIdToUse) {
-                    // Get the current accumulated text from state
-                    setTimeout(() => {
-                      setMessages(currentMessages => {
-                        const currentMsg = currentMessages.find(msg => msg.id === assistantMessageId);
-                        if (currentMsg) {
-                          // Use the clean structured text
-                          const cleanResponse = currentMsg.text || '';
-                          
-                          console.log('💾 Saving structured AI response to Firestore:', {
-                            responseLength: cleanResponse.length,
-                            preview: cleanResponse.substring(0, 200) + '...'
-                          });
-                          
-                          // Save complete AI response to Firestore
-                          messageService.addMessage(conversationIdToUse, {
-                            role: 'assistant',
-                            content: cleanResponse, // Store the structured clean response
-                            metadata: {
-                              model: 'gemini-2.5-flash',
-                              responseTime: Date.now() - parseInt(assistantMessageId),
-                              streamedLength: currentMsg.text?.length || 0,
-                              completeLength: cleanResponse.length
-                            },
-                            appGenerated: {
-                              isComplete: true,
-                              generationTime: Date.now() - parseInt(assistantMessageId),
-                              expoUrl: data.expoUrl
-                            }
-                          }).then(() => {
-                            console.log('✅ Complete AI response saved to Firestore successfully');
-                            // Mark conversation as having generated app
-                            conversationService.updateConversation(conversationIdToUse, {
-                              hasGeneratedApp: true
-                            }).then(() => {
-                              console.log('✅ Conversation marked as having generated app');
-                            }).catch(err => console.error('❌ Error updating conversation:', err));
-                          }).catch(err => {
-                            console.error('❌ Error saving complete AI response:', err);
-                            console.error('Error details:', err.message);
-                          });
-                        }
-                        return currentMessages;
-                      });
-                    }, 100); // Small delay to ensure state is updated
-                  }
-                  break;
-                  
-                case 'error':
-                  setMessages(prev => prev.map(msg => 
-                    msg.id === assistantMessageId 
-                      ? { ...msg, text: data.message, isStreaming: false, isError: true }
-                      : msg
-                  ));
-                  break;
-              }
-            } catch (parseError) {
-              console.error('Error parsing SSE data:', parseError);
-            }
-          }
-        }
-      }
-      
-      // Save any remaining AI response to Firestore (if not already saved by completion)
-      if (conversationIdToUse) {
-        // Use setTimeout to ensure messages state is updated
-        setTimeout(() => {
-          setMessages(prev => {
-            const finalMessage = prev.find(msg => msg.id === assistantMessageId);
-            if (finalMessage && !finalMessage.isComplete) {
-              messageService.addMessage(conversationIdToUse, {
-                role: 'assistant',
-                content: finalMessage.text || 'Empty response',
-                metadata: {
-                  model: 'gemini-2.5-flash',
-                  responseTime: Date.now() - parseInt(assistantMessageId)
-                }
-              }).then(() => {
-                console.log('✅ AI response saved to Firestore (fallback)');
-              }).catch(err => {
-                console.error('❌ Error saving AI response (fallback):', err);
-                console.error('Error details:', err.message);
-              });
-            }
-            return prev;
-          });
-        }, 1000);
-      }
-      
-    } catch (error) {
-      console.error('Error with streaming:', error);
-      
-      setMessages(prev => prev.map(msg => 
-        msg.id === assistantMessageId 
-          ? { id: assistantMessageId, role: "assistant", text: "Sorry, there was an error generating your app. Please try again.", isError: true }
-          : msg
-      ).filter(msg => msg.id === assistantMessageId ? true : msg.id !== assistantMessageId));
-      
-      if (messages.find(msg => msg.id === assistantMessageId)) {
-        // Message already exists, just update it
-      } else {
-        // Add error message
-        setMessages(prev => [...prev, { 
-          id: assistantMessageId, 
-          role: "assistant", 
-          text: "Sorry, there was an error generating your app. Please try again.", 
-          isError: true 
-        }]);
-      }
-    } finally {
-      setIsGenerating(false);
-    }
   };
 
   return (
@@ -564,12 +141,6 @@ export default function AiAppStudio() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {!isOnline && (
-              <div className="mt-2 flex items-center space-x-2">
-                <div className="w-2 h-2 bg-red-300 rounded-full animate-pulse" />
-                <span className="text-xs text-red-200">Offline Mode</span>
-              </div>
-            )}
           </div>
         </motion.div>
       )}

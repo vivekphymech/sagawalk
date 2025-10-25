@@ -1,0 +1,309 @@
+
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { conversationService, messageService } from '../services/firestoreService';
+import { projectService } from '../services/projectService';
+import { rateLimiter } from '../utils/validation';
+import { auth } from '../firebase/firebaseconfig';
+
+const GenerationContext = createContext();
+
+export const useGeneration = () => useContext(GenerationContext);
+
+export const GenerationProvider = ({ children }) => {
+  const [messages, setMessages] = useState([
+    { id: 1, role: "assistant", text: "Welcome! Let's build something beautiful. I'm here to help you create amazing mobile applications with just simple descriptions. What would you like to build today?" }
+  ]);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [currentRequestId, setCurrentRequestId] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [error, setError] = useState(null);
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [currentConversationId, setCurrentConversationId] = useState(null);
+
+
+  const [isLoadingConversation, setIsLoadingConversation] = useState(false);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const loadConversationFromHistory = async (conversationId, user) => {
+    setIsLoadingConversation(true);
+    setError(null);
+    try {
+      const token = await user.getIdToken();
+      const response = await axios.get(`http://localhost:5000/api/conversations/${conversationId}/messages`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (response.data.messages && response.data.messages.length > 0) {
+        const loadedMessages = response.data.messages.map((msg, index) => ({
+          id: msg.id || `msg-${index}`,
+          role: msg.role,
+          text: msg.content,
+          content: msg.content,
+          timestamp: msg.timestamp,
+          isComplete: true
+        }));
+        setMessages(loadedMessages);
+        setCurrentConversationId(conversationId);
+      } else {
+        setError('No messages found in this conversation');
+      }
+    } catch (error) {
+      console.error('Error loading conversation from history:', error);
+      setError('Failed to load conversation. Please try again.');
+    } finally {
+      setIsLoadingConversation(false);
+    }
+  };
+
+
+  const handleprompt = async (input, user) => {
+    if (!input.trim() || isGenerating || !user) return;
+
+    if (!isOnline) {
+      setError('You are offline. Please check your internet connection and try again.');
+      return;
+    }
+
+    try {
+      rateLimiter.checkLimit(user.uid, 30, 60000);
+    } catch (rateLimitError) {
+      setError(rateLimitError.message);
+      return;
+    }
+
+    const userMessage = { id: Date.now(), role: "user", text: input };
+    const assistantMessageId = Date.now() + 1;
+
+    setMessages(prev => [...prev, userMessage]);
+    setIsGenerating(true);
+    setError(null);
+
+    let conversationIdToUse = currentConversationId;
+
+    try {
+      if (!conversationIdToUse || conversationIdToUse.startsWith('temp_')) {
+        const newConversationId = await conversationService.createConversation(user.uid, input);
+        if (conversationIdToUse && conversationIdToUse.startsWith('temp_')) {
+          projectService.migrateProject(conversationIdToUse, newConversationId);
+          sessionStorage.removeItem('tempProjectId');
+        }
+        conversationIdToUse = newConversationId;
+        setCurrentConversationId(newConversationId);
+      }
+
+      await messageService.addMessage(conversationIdToUse, {
+        role: 'user',
+        content: input
+      });
+    } catch (dbError) {
+      console.error('Error saving user message:', dbError);
+      // setError(errorHandlers.handleFirestoreError(dbError));
+    }
+
+    try {
+      const project = projectService.getProject(conversationIdToUse);
+
+      const response = await fetch('http://localhost:5000/api/stream-prompt', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ prompt: input, components: project })
+      });
+
+      if (!response.ok) {
+        throw new Error('Network response was not ok');
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let currentAssistantMessage = {
+        id: assistantMessageId,
+        role: "assistant",
+        text: "",
+        isStreaming: true,
+        processingSteps: [],
+      };
+
+      setMessages(prev => [...prev, currentAssistantMessage]);
+
+      while (true) {
+        const { done, value } = await reader.read();
+
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            try {
+              const data = JSON.parse(line.slice(6));
+
+              switch (data.type) {
+                case 'status':
+                  setMessages(prev => prev.map(msg =>
+                    msg.id === assistantMessageId
+                      ? { ...msg, statusMessage: data.message, isStatus: true }
+                      : msg
+                  ));
+                  break;
+                case 'intro':
+                  setMessages(prev => prev.map(msg => {
+                    if (msg.id === assistantMessageId) {
+                      const existingParagraphs = new Set((msg.introText || '').split('\n').map(p => p.trim()).filter(p => p));
+                      const newParagraphs = data.content.split('\n').map(p => p.trim()).filter(p => p);
+                      const uniqueNewParagraphs = newParagraphs.filter(p => !existingParagraphs.has(p));
+                      const updatedIntroText = msg.introText ?
+                        (uniqueNewParagraphs.length > 0 ?
+                          msg.introText + '\n' + uniqueNewParagraphs.join('\n') :
+                          msg.introText) :
+                        data.content;
+                      return {
+                        ...msg,
+                        introText: updatedIntroText,
+                        text: updatedIntroText,
+                        currentPhase: 'intro',
+                        isStatus: false
+                      };
+                    }
+                    return msg;
+                  }));
+                  break;
+                case 'phase':
+                  setMessages(prev => prev.map(msg =>
+                    msg.id === assistantMessageId
+                      ? { ...msg, currentPhase: data.to }
+                      : msg
+                  ));
+                  break;
+                case 'text':
+                  const cleanContent = data.content.replace(/<sagawalkArtifact[\s\S]*?<\/sagawalkArtifact>/g, '').trim();
+                  if (cleanContent) {
+                    setMessages(prev => prev.map(msg =>
+                      msg.id === assistantMessageId
+                        ? { ...msg, text: (msg.text || '') + cleanContent, isStatus: false }
+                        : msg
+                    ));
+                  }
+                  break;
+                case 'processing':
+                  setMessages(prev => prev.map(msg =>
+                    msg.id === assistantMessageId
+                      ? {
+                        ...msg,
+                        processingSteps: [...(msg.processingSteps || []), {
+                          id: Date.now() + Math.random(),
+                          message: data.message,
+                          type: data.processingType,
+                          timestamp: new Date().toISOString()
+                        }]
+                      }
+                      : msg
+                  ));
+                  break;
+                case 'complete':
+                  setCurrentRequestId(data.requestId);
+                  setPreviewUrl(data.expoUrl);
+                  setMessages(prev => prev.map(msg =>
+                    msg.id === assistantMessageId
+                      ? {
+                        ...msg,
+                        isStreaming: false,
+                        isComplete: true,
+                        isStatus: false,
+                        expoUrl: data.expoUrl
+                      }
+                      : msg
+                  ));
+                  if (conversationIdToUse) {
+                    setTimeout(() => {
+                      setMessages(currentMessages => {
+                        const currentMsg = currentMessages.find(msg => msg.id === assistantMessageId);
+                        if (currentMsg) {
+                          const cleanResponse = currentMsg.text || '';
+                          messageService.addMessage(conversationIdToUse, {
+                            role: 'assistant',
+                            content: cleanResponse,
+                            metadata: {
+                              model: 'gemini-2.5-flash',
+                              responseTime: Date.now() - parseInt(assistantMessageId),
+                              streamedLength: currentMsg.text?.length || 0,
+                              completeLength: cleanResponse.length
+                            },
+                            appGenerated: {
+                              isComplete: true,
+                              generationTime: Date.now() - parseInt(assistantMessageId),
+                              expoUrl: data.expoUrl
+                            }
+                          }).then(() => {
+                            conversationService.updateConversation(conversationIdToUse, {
+                              hasGeneratedApp: true
+                            });
+                          });
+                        }
+                        return currentMessages;
+                      });
+                    }, 100);
+                  }
+                  break;
+                case 'error':
+                  setMessages(prev => prev.map(msg =>
+                    msg.id === assistantMessageId
+                      ? { ...msg, text: data.message, isStreaming: false, isError: true }
+                      : msg
+                  ));
+                  break;
+              }
+            } catch (parseError) {
+              console.error('Error parsing SSE data:', parseError);
+            }
+          }
+        }
+      }
+    } catch (error) {
+      console.error('Error with streaming:', error);
+      setMessages(prev => prev.map(msg =>
+        msg.id === assistantMessageId
+          ? { id: assistantMessageId, role: "assistant", text: "Sorry, there was an error generating your app. Please try again.", isError: true }
+          : msg
+      ));
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const value = {
+    messages,
+    setMessages,
+    isGenerating,
+    currentRequestId,
+    previewUrl,
+    error,
+    isOnline,
+    handleprompt,
+    currentConversationId,
+    setCurrentConversationId,
+    loadConversationFromHistory,
+    isLoadingConversation
+  };
+
+  return (
+    <GenerationContext.Provider value={value}>
+      {children}
+    </GenerationContext.Provider>
+  );
+};
