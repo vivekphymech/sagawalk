@@ -1,0 +1,344 @@
+[
+  {
+    "id": "hero.banner.v1",
+    "name": "Hero Banner",
+    "category": "Hero / Header",
+    "type": "organism",
+    "variants": ["default", "with-image"],
+    "slots": ["content", "media"],
+    "props": {
+      "heading": {"type": "string", "default": "Hero Heading"},
+      "subheading": {"type": "string", "default": "Catchy subheading goes here."},
+      "ctaLabel": {"type": "string", "default": "Get Started"}
+    },
+    "patterns": ["landing-page", "header"],
+    "constraints": {"minHeight": "400px"},
+    "renderHints": {
+      "html": "<section><h1>{{heading}}</h1><p>{{subheading}}</p><button>{{ctaLabel}}</button></section>",
+      "react": "<HeroSection heading=\"{{heading}}\" subheading=\"{{subheading}}\"<Button>{{ctaLabel}}</Button></HeroSection>"
+    },
+    "accessibility": {"role": "region", "aria": "landmark"},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "ghi789jkl012"}
+  },
+  {
+    "id": "hero.cover.v1",
+    "name": "Cover Image Header",
+    "category": "Hero / Header",
+    "type": "organism",
+    "variants": ["default", "with-image"],
+    "slots": ["content", "media"],
+    "props": {
+      "heading": {"type": "string", "default": "Hero Heading"},
+      "subheading": {"type": "string", "default": "Catchy subheading goes here."},
+      "ctaLabel": {"type": "string", "default": "Get Started"}
+    },
+    "patterns": ["landing-page", "header"],
+    "constraints": {"minHeight": "400px"},
+    "renderHints": {
+      "html": "<section><h1>{{heading}}</h1><p>{{subheading}}</p><button>{{ctaLabel}}</button></section>",
+      "react": "<HeroSection heading=\"{{heading}}\" subheading=\"{{subheading}}\"<Button>{{ctaLabel}}</Button></HeroSection>"
+    },
+    "accessibility": {"role": "region", "aria": "landmark"},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "ghi789jkl012"}
+  },
+  {
+    "id": "auth.login.v1",
+    "name": "Login Form",
+    "category": "Auth",
+    "type": "organism",
+    "variants": ["default"],
+    "slots": [],
+    "props": {
+      "email": {"type": "string", "default": ""},
+      "password": {"type": "string", "default": ""}
+    },
+    "patterns": ["login-page"],
+    "constraints": {},
+    "renderHints": {
+      "html": "<form></form>",
+      "react": "<LoginForm />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "mno345pqr678"}
+  },
+  {
+    "id": "auth.signup.v1",
+    "name": "Signup Form",
+    "category": "Auth",
+    "type": "organism",
+    "variants": ["default"],
+    "slots": [],
+    "props": {
+      "email": {"type": "string", "default": ""},
+      "password": {"type": "string", "default": ""},
+      "confirmPassword": {"type": "string", "default": ""}
+    },
+    "patterns": ["signup-page"],
+    "constraints": {},
+    "renderHints": {
+      "html": "<form></form>",
+      "react": "<SignupForm />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "stu901vwx234"}
+  },
+    {
+    "id": "auth.otp.v1",
+    "name": "OTP Input",
+    "category": "Auth",
+    "type": "molecule",
+    "variants": ["default"],
+    "slots": [],
+    "props": {
+      "length": {"type": "number", "default": "6"}
+    },
+    "patterns": ["verification-page"],
+    "constraints": {},
+    "renderHints": {
+      "html": "<form></form>",
+      "react": "<OtpInput />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "stu901vwx234"}
+  },
+    {
+    "id": "auth.passwordreset.v1",
+    "name": "Password Reset",
+    "category": "Auth",
+    "type": "organism",
+    "variants": ["default"],
+    "slots": [],
+    "props": {
+      "email": {"type": "string", "default": ""}
+    },
+    "patterns": ["password-reset-page"],
+    "constraints": {},
+    "renderHints": {
+      "html": "<form></form>",
+      "react": "<PasswordResetForm />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "stu901vwx234"}
+  },
+  {
+    "id": "feature.grid.v1",
+    "name": "Feature Grid",
+    "category": "Feature Section",
+    "type": "organism",
+    "variants": ["default"],
+    "slots": ["items"],
+    "props": {},
+    "patterns": ["landing-page"],
+    "constraints": {},
+    "renderHints": {
+      "html": "<div></div>",
+      "react": "<FeatureGrid />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "yza567bcd890"}
+  },
+    {
+    "id": "feature.list.v1",
+    "name": "Feature List",
+    "category": "Feature Section",
+    "type": "organism",
+    "variants": ["default"],
+    "slots": ["items"],
+    "props": {},
+    "patterns": ["landing-page"],
+    "constraints": {},
+    "renderHints": {
+      "html": "<div></div>",
+      "react": "<FeatureList />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "yza567bcd890"}
+  },
+  {
+    "id": "pricing.card.v1",
+    "name": "Pricing Card",
+    "category": "Pricing / CTA",
+    "type": "molecule",
+    "variants": ["default"],
+    "slots": [],
+    "props": {
+      "planName": {"type": "string", "default": "Basic"},
+      "price": {"type": "string", "default": "$10/mo"},
+      "features": {"type": "array", "default": []}
+    },
+    "patterns": ["pricing-page"],
+    "constraints": {},
+    "renderHints": {
+      "html": "<div></div>",
+      "react": "<PricingCard />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "efg123hij456"}
+  },
+    {
+    "id": "pricing.cta.v1",
+    "name": "CTA Section",
+    "category": "Pricing / CTA",
+    "type": "organism",
+    "variants": ["default"],
+    "slots": [],
+    "props": {
+      "heading": {"type": "string", "default": "Ready to get started?"},
+      "subheading": {"type": "string", "default": "Sign up now and get 20% off."}
+    },
+    "patterns": ["pricing-page"],
+    "constraints": {},
+    "renderHints": {
+      "html": "<div></div>",
+      "react": "<CtaSection />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "efg123hij456"}
+  },
+  {
+    "id": "layout.twocol.v1",
+    "name": "Two Column",
+    "category": "Content Layouts",
+    "type": "template",
+    "variants": ["default"],
+    "slots": ["left", "right"],
+    "props": {},
+    "patterns": [],
+    "constraints": {},
+    "renderHints": {
+      "html": "<div></div>",
+      "react": "<TwoColumnLayout />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "klm789nop012"}
+  },
+    {
+    "id": "layout.imageleft.v1",
+    "name": "Image Left Text Right",
+    "category": "Content Layouts",
+    "type": "template",
+    "variants": ["default"],
+    "slots": ["image", "text"],
+    "props": {},
+    "patterns": [],
+    "constraints": {},
+    "renderHints": {
+      "html": "<div></div>",
+      "react": "<ImageLeftTextRightLayout />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "klm789nop012"}
+  },
+    {
+    "id": "layout.scrollable.v1",
+    "name": "Scrollable Sections",
+    "category": "Content Layouts",
+    "type": "template",
+    "variants": ["default"],
+    "slots": ["sections"],
+    "props": {},
+    "patterns": [],
+    "constraints": {},
+    "renderHints": {
+      "html": "<div></div>",
+      "react": "<ScrollableSectionsLayout />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "klm789nop012"}
+  },
+  {
+    "id": "profile.header.v1",
+    "name": "Profile Header",
+    "category": "Profile / Settings",
+    "type": "organism",
+    "variants": ["default"],
+    "slots": [],
+    "props": {
+      "name": {"type": "string", "default": "John Doe"},
+      "avatar": {"type": "string", "default": ""}
+    },
+    "patterns": ["profile-page"],
+    "constraints": {},
+    "renderHints": {
+      "html": "<div></div>",
+      "react": "<ProfileHeader />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "qrs345tuv678"}
+  },
+    {
+    "id": "profile.settingslist.v1",
+    "name": "Settings List",
+    "category": "Profile / Settings",
+    "type": "organism",
+    "variants": ["default"],
+    "slots": ["items"],
+    "props": {},
+    "patterns": ["settings-page"],
+    "constraints": {},
+    "renderHints": {
+      "html": "<div></div>",
+      "react": "<SettingsList />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "qrs345tuv678"}
+  },
+    {
+    "id": "profile.preferencetoggle.v1",
+    "name": "Preference Toggle",
+    "category": "Profile / Settings",
+    "type": "molecule",
+    "variants": ["default"],
+    "slots": [],
+    "props": {
+        "label": {"type": "string", "default": "Enable Notifications"},
+        "value": {"type": "boolean", "default": "false"}
+    },
+    "patterns": ["settings-page"],
+    "constraints": {},
+    "renderHints": {
+      "html": "<div></div>",
+      "react": "<PreferenceToggle />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "qrs345tuv678"}
+  },
+  {
+    "id": "empty.state.v1",
+    "name": "Empty State",
+    "category": "Empty / Error States",
+    "type": "organism",
+    "variants": ["default"],
+    "slots": [],
+    "props": {
+      "message": {"type": "string", "default": "No items to display"}
+    },
+    "patterns": [],
+    "constraints": {},
+    "renderHints": {
+      "html": "<div></div>",
+      "react": "<EmptyState />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "wxy901zab234"}
+  },
+    {
+    "id": "empty.error.v1",
+    "name": "Error Screen",
+    "category": "Empty / Error States",
+    "type": "organism",
+    "variants": ["default"],
+    "slots": [],
+    "props": {
+      "message": {"type": "string", "default": "Something went wrong"}
+    },
+    "patterns": [],
+    "constraints": {},
+    "renderHints": {
+      "html": "<div></div>",
+      "react": "<ErrorScreen />"
+    },
+    "accessibility": {},
+    "authors": {"library": "core", "version": "1.0.0", "hash": "wxy901zab234"}
+  }
+]

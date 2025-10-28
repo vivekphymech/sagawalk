@@ -1,8 +1,10 @@
 const express = require('express');
 const router = express.Router();
-const { getComponents } = require('../controllers/componentController');
+const { getComponents, getComponentsV2 } = require('../controllers/componentController');
 
-// GET /api/components
-router.get('/', getComponents);
+
+
+// GET /api/components/v2
+router.get('/v2', getComponentsV2);
 
 module.exports = router;

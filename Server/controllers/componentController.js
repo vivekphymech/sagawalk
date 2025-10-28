@@ -1,4 +1,6 @@
 const admin = require('firebase-admin');
+const fs = require('fs').promises;
+const path = require('path');
 
 const getComponents = async (req, res) => {
   try {
@@ -22,4 +24,16 @@ const getComponents = async (req, res) => {
   }
 };
 
-module.exports = { getComponents };
+const getComponentsV2 = async (req, res) => {
+  try {
+    const componentsPath = path.join(__dirname, '..', 'data', 'componentsV2.json');
+    const componentsJson = await fs.readFile(componentsPath, 'utf8');
+    const components = JSON.parse(componentsJson);
+    res.status(200).json(components);
+  } catch (error) {
+    console.error('Error fetching components from JSON file:', error);
+    res.status(500).json({ message: 'Internal Server Error' });
+  }
+};
+
+module.exports = { getComponents, getComponentsV2 };

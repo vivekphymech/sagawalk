@@ -4,6 +4,8 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, History, Library, ShoppingCart, MessageSquare, Code, Minimize2, Maximize2, Send } from "lucide-react";
 import { auth } from "../firebase/firebaseconfig";
+import CartSidebar from "../components/CartSidebar";
+import { projectService } from "../services/projectService";
 const generateTempId = () => `temp_${crypto.randomUUID()}`;
 
 export default function AiAppStudio() {
@@ -12,6 +14,8 @@ export default function AiAppStudio() {
   const [input, setInput] = useState("");
   const [showCode, setShowCode] = useState(false)
   const [user, setUser] = useState(null);
+  const [showCart, setShowCart] = useState(false);
+  const [cart, setCart] = useState([]);
   
   const {
     messages,
@@ -113,6 +117,18 @@ export default function AiAppStudio() {
     };
   }, [location.search]); // Re-run when URL params change
 
+  useEffect(() => {
+    if (currentConversationId) {
+      const project = projectService.getProject(currentConversationId);
+      setCart(project);
+    }
+  }, [currentConversationId, messages]);
+
+  const handleRemoveFromCart = (componentId) => {
+    projectService.removeComponent(currentConversationId, componentId);
+    const project = projectService.getProject(currentConversationId);
+    setCart(project);
+  };
 
 
   const handleSend = () => {
@@ -175,13 +191,13 @@ export default function AiAppStudio() {
         <motion.button
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
-          onClick={() => navigate(`/project/${currentConversationId}/cart`)}
+          onClick={() => setShowCart(!showCart)}
           disabled={!currentConversationId}
           className="group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <div className="relative flex items-center space-x-2">
             <ShoppingCart className="h-4 w-4" />
-            <span className="text-sm font-medium tracking-wide">Cart</span>
+            <span className="text-sm font-medium tracking-wide">Cart ({cart.length})</span>
           </div>
         </motion.button>
         {/* Chat View Button */}
@@ -868,6 +884,13 @@ export default function AiAppStudio() {
         )}
       </AnimatePresence>
 
+      {showCart && (
+        <CartSidebar 
+          cart={cart}
+          onRemove={handleRemoveFromCart}
+          onClose={() => setShowCart(false)}
+        />
+      )}
 
     </div>
   );
