@@ -8,8 +8,7 @@
     "slots": ["content", "media"],
     "props": {
       "heading": {"type": "string", "default": "Hero Heading"},
-      "subheading": {"type": "string", "default": "Catchy subheading goes here."},
-      "ctaLabel": {"type": "string", "default": "Get Started"}
+      "subheading": {"type": "string", "default": "Catchy subheading goes here."},      "ctaLabel": {"type": "string", "default": "Get Started"}
     },
     "patterns": ["landing-page", "header"],
     "constraints": {"minHeight": "400px"},
@@ -29,8 +28,7 @@
     "slots": ["content", "media"],
     "props": {
       "heading": {"type": "string", "default": "Hero Heading"},
-      "subheading": {"type": "string", "default": "Catchy subheading goes here."},
-      "ctaLabel": {"type": "string", "default": "Get Started"}
+      "subheading": {"type": "string", "default": "Catchy subheading goes here."},      "ctaLabel": {"type": "string", "default": "Get Started"}
     },
     "patterns": ["landing-page", "header"],
     "constraints": {"minHeight": "400px"},
@@ -340,5 +338,89 @@
     },
     "accessibility": {},
     "authors": {"library": "core", "version": "1.0.0", "hash": "wxy901zab234"}
+  },
+  {
+    "id": "auth.form.v2",
+    "name": "Auth Form",
+    "category": "Auth",
+    "type": "organism",
+    "description": "A complete authentication form with email, password, and social logins."
+  },
+  {
+    "id": "buttons.primary.v1",
+    "name": "Primary Buttons",
+    "category": "Buttons",
+    "type": "atom",
+    "description": "A set of primary action buttons with different styles."
+  },
+  {
+    "id": "buttons.icon.v1",
+    "name": "Icon Buttons",
+    "category": "Buttons",
+    "type": "atom",
+    "description": "Buttons with icons for specific actions."
+  },
+  {
+    "id": "buttons.pill.v1",
+    "name": "Pill Buttons",
+    "category": "Buttons",
+    "type": "atom",
+    "description": "Pill-shaped buttons for filters or tags."
+  },
+  {
+    "id": "cards.sleep.v1",
+    "name": "Sleep Card",
+    "category": "Cards",
+    "type": "molecule",
+    "description": "A card displaying sleep data with a bar chart."
+  },
+  {
+    "id": "cards.speaking.v1",
+    "name": "Speaking Card",
+    "category": "Cards",
+    "type": "molecule",
+    "description": "A card displaying speaking data with a bar chart."
+  },
+  {
+    "id": "cards.product.v1",
+    "name": "Product Card",
+    "category": "Cards",
+    "type": "molecule",
+    "description": "A card for showcasing a product with an image and description."
+  },
+  {
+    "id": "tabbar.top.v1",
+    "name": "Top Tab Bar",
+    "category": "Tab Bars",
+    "type": "molecule",
+    "description": "A top tab bar for navigating between sections."
+  },
+  {
+    "id": "tabbar.bottom.v1",
+    "name": "Bottom Tab Bar",
+    "category": "Tab Bars",
+    "type": "molecule",
+    "description": "A bottom tab bar for mobile navigation."
+  },
+  {
+    "id": "tabbar.pill.v1",
+    "name": "Pill Tab Bar",
+    "category": "Tab Bars",
+    "type": "molecule",
+    "description": "A pill-shaped tab bar for selecting periods or categories."
+  },
+  {
+    "id": "forms.contact.v1",
+    "name": "Contact Form",
+    "category": "Forms",
+    "type": "organism",
+    "description": "A contact form with various input fields."
+  },
+  {
+    "id": "forms.search.v1",
+    "name": "Search & Filter Form",
+    "category": "Forms",
+    "type": "organism",
+    "description": "A form for searching and filtering results."
   }
 ]

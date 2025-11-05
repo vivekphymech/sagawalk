@@ -36,4 +36,16 @@ const getComponentsV2 = async (req, res) => {
   }
 };
 
-module.exports = { getComponents, getComponentsV2 };
+const getComponentsV3 = async (req, res) => {
+  try {
+    const componentsPath = path.join(__dirname, '..', 'data', 'componentsV3.json');
+    const componentsJson = await fs.readFile(componentsPath, 'utf8');
+    const components = JSON.parse(componentsJson);
+    res.status(200).json(components);
+  } catch (error) {
+    console.error('Error fetching components from JSON file:', error);
+    res.status(500).json({ message: 'Internal Server Error' });
+  }
+};
+
+module.exports = { getComponents, getComponentsV2, getComponentsV3 };

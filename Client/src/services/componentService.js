@@ -22,7 +22,18 @@ const getComponentsV2 = async () => {
   }
 };
 
+const getComponentsV3 = async () => {
+  try {
+    const response = await axios.get(`${API_URL}/components/v3`);
+    return response.data;
+  } catch (error) {
+    console.error('Error fetching components:', error);
+    throw error;
+  }
+};
+
 export const componentService = {
   getComponents,
   getComponentsV2,
+  getComponentsV3,
 };
