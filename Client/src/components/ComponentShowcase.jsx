@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Menu, X, Eye, EyeOff, ChevronRight, Bed, Mic, Footprints, Bell, Home, Search, User, Settings, Mail, Lock, Phone, MessageSquare, Heart, MapPin, Clock, Users, Star, TrendingUp, Zap, Award, MoreVertical, ShoppingCart, Compass, MessageCircle, Plus, Grid, Bookmark, Camera, Map, Music, PlayCircle, Radio, Target, Activity } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { Menu, X, Eye, EyeOff, ChevronRight, Bed, Mic, Footprints, Bell, Home, Search, User, Settings, Mail, Lock, Phone, MessageSquare, Heart, MapPin, Clock, Users, Star, TrendingUp, Zap, Award, MoreVertical, ShoppingCart, Compass, MessageCircle, Plus, Grid, Bookmark, Camera, Map, Music, PlayCircle, Radio, Target, Activity, Play, Pause, Volume2, SkipForward, SkipBack } from 'lucide-react';
 import { motion } from "framer-motion";
 import AuthComponents from './AuthComponents';
 
@@ -176,13 +176,200 @@ const ComponentShowcase = ({ activeTab }) => {
 }
  
   // Card Components
-  const Cards = () => (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-6">
-      <div className="columns-1 md:columns-2 gap-8">
-        
-        {/* Card 1: Travel Destination Card - Glassmorphism */}
+  const Cards = () => {
+    // 🌊 Component 1 — Ocean Drift Player (pure blue tones)
+    const OceanDriftPlayer = () => {
+      const [playing, setPlaying] = useState(false);
+      const [progress, setProgress] = useState(0);
+      const progressRef = useRef(null);
+      const duration = 180;
+
+      useEffect(() => {
+        let interval;
+        if (playing) {
+          interval = setInterval(() => {
+            setProgress((p) => {
+              if (p >= duration) {
+                setPlaying(false);
+                return 0;
+              }
+              return p + 1;
+            });
+          }, 1000);
+        }
+        return () => clearInterval(interval);
+      }, [playing]);
+
+      const handleSeek = (e) => {
+        const rect = progressRef.current.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const newProgress = Math.max(0, Math.min(duration, (x / rect.width) * duration));
+        setProgress(newProgress);
+      };
+
+      const percent = (progress / duration) * 100;
+
+      return (
+        <div className="relative w-96 rounded-3xl bg-gradient-to-tr from-slate-900 via-sky-900 to-cyan-800 p-6 shadow-2xl overflow-hidden text-white break-inside-avoid mb-8">
+          <div className="absolute inset-0 bg-white/10 backdrop-blur-2xl rounded-3xl" />
+          <div className="relative z-10 flex flex-col items-center space-y-5">
+            <div className="text-center">
+              <Music className="w-10 h-10 mx-auto opacity-80 mb-2" />
+              <h3 className="text-xl font-semibold">Ocean Drift</h3>
+              <p className="text-sm opacity-80">by Blue Horizon</p>
+            </div>
+
+            <div
+              ref={progressRef}
+              onClick={handleSeek}
+              className="w-full h-3 bg-white/20 rounded-full cursor-pointer relative mt-2 overflow-visible"
+            >
+              <div
+                className="absolute top-0 left-0 h-full bg-cyan-400/90 rounded-full transition-all duration-300"
+                style={{ width: `${percent}%` }}
+              />
+              <div
+                className="absolute w-4 h-4 bg-cyan-300 border-2 border-white rounded-full shadow-lg transition-all duration-200"
+                style={{
+                  left: `calc(${percent}% - 0.5rem)`,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                }}
+              />
+            </div>
+
+            <div className="flex justify-center items-center gap-6 mt-2">
+              <SkipBack className="w-6 h-6 cursor-pointer opacity-70 hover:opacity-100" />
+              <button
+                onClick={() => setPlaying(!playing)}
+                className="p-5 rounded-full bg-white/20 backdrop-blur-md shadow-inner hover:bg-white/30 transition-all active:scale-95"
+              >
+                {playing ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6" />}
+              </button>
+              <SkipForward className="w-6 h-6 cursor-pointer opacity-70 hover:opacity-100" />
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    // 🚀 Component 2 — Sky Arc Player (clean steel/cyan aesthetic)
+    const SkyArcPlayer = () => {
+      const [playing, setPlaying] = useState(true);
+      const [progress, setProgress] = useState(75);
+      const progressRef = useRef(null);
+      const duration = 150;
+
+      useEffect(() => {
+        let interval;
+        if (playing) {
+          interval = setInterval(() => {
+            setProgress((p) => (p < duration ? p + 1 : duration));
+          }, 1000);
+        }
+        return () => clearInterval(interval);
+      }, [playing]);
+
+      const handleSeek = (e) => {
+        const rect = progressRef.current.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const clickPercent = (x / rect.width) * 100;
+        const newProgress = (clickPercent / 100) * duration;
+        setProgress(Math.max(0, Math.min(duration, newProgress)));
+      };
+
+      const percent = (progress / duration) * 100;
+      
+      const getArcY = (xPercent) => {
+        const normalized = (xPercent - 50) / 50;
+        const yOffset = 55 * (1 - normalized * normalized);
+        return 85 - yOffset;
+      };
+
+      const ballY = getArcY(percent);
+
+      const generatePath = () => {
+        let path = 'M0,85';
+        for (let i = 0; i <= percent; i += 1) {
+          const y = getArcY(i);
+          const x = (i / 100) * 400;
+          path += ` L${x},${y}`;
+        }
+        return path;
+      };
+
+      return (
+        <div className="relative w-96 rounded-3xl bg-gradient-to-br from-slate-900 via-gray-900 to-slate-800 p-6 text-white overflow-hidden border border-gray-700/40 shadow-2xl break-inside-avoid mb-8">
+          <div className="flex justify-between items-center">
+            <div className="flex flex-col text-left mb-4">
+              
+            </div>
+            
+          </div>
+
+          <div
+            ref={progressRef}
+            onClick={handleSeek}
+            className="relative h-24 bg-gradient-to-b from-gray-800/50 to-black rounded-xl overflow-visible cursor-pointer mb-6 border border-gray-700/30"
+          >
+            <svg className="absolute inset-0 w-full h-full" viewBox="0 0 400 100" preserveAspectRatio="none">
+              <path
+                d={generatePath()}
+                stroke="url(#arcGradient)"
+                strokeWidth="4"
+                fill="none"
+                strokeLinecap="round"
+              />
+              
+              <defs>
+                <linearGradient id="arcGradient" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor="#38bdf8" />
+                  <stop offset="50%" stopColor="#06b6d4" />
+                  <stop offset="100%" stopColor="#0ea5e9" />
+                </linearGradient>
+              </defs>
+            </svg>
+            
+            <div
+              className="absolute w-7 h-7 bg-gradient-to-br from-cyan-400 via-sky-400 to-blue-400 rounded-full border-2 border-white shadow-lg transition-all duration-200"
+              style={{ 
+                left: `calc(${percent}% - 0.875rem)`,
+                top: `${ballY}%`,
+                transform: 'translateY(-50%)',
+                boxShadow: '0 0 25px rgba(14,165,233,0.7)'
+              }}
+            />
+          </div>
+
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setPlaying(!playing)}
+                className="flex items-center gap-2 bg-gradient-to-r from-cyan-500 to-sky-600 px-5 py-2 rounded-full hover:from-cyan-600 hover:to-sky-700 transition-all active:scale-95 shadow-lg"
+              >
+                {playing ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />} 
+                <span className="font-semibold">{playing ? 'Pause' : 'Play'}</span>
+              </button>
+              <button className="p-2 rounded-full bg-white/10 hover:bg-white/20 transition-all">
+                <Volume2 className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="text-sm text-gray-400">
+              {Math.floor(progress / 60)}:{String(Math.floor(progress % 60)).padStart(2, '0')} / 2:30
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-6">
+        <div className="columns-1 md:columns-2 gap-8">
+          <OceanDriftPlayer />
+          
+          {/* Card 1: Travel Destination Card - Glassmorphism */}
         <div className="relative h-64 rounded-[40px] overflow-hidden shadow-xl break-inside-avoid mb-8">
-          <div className="absolute inset-0 bg-gradient-to-br from-purple-600 to-blue-500"></div>
+          <div className="absolute inset-0 bg-gradient-to-br from-gray-600 to-blue-500"></div>
           <img src="https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=600&h=400&fit=crop" 
                className="absolute inset-0 w-full h-full object-cover mix-blend-overlay opacity-50" alt="" />
           <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"></div>
@@ -194,121 +381,58 @@ const ComponentShowcase = ({ activeTab }) => {
             <h3 className="text-2xl font-bold mb-3">Alpine Adventure</h3>
             <div className="flex items-center justify-between">
               <span className="text-3xl font-bold">$450</span>
-              <button className="px-6 py-2 bg-white text-purple-600 rounded-full font-semibold">
+              <button className="px-6 py-2 bg-white text-gray-600 rounded-full font-semibold">
                 Book Now
               </button>
             </div>
           </div>
         </div>
  
-        {/* Card 2: Product Card - Neumorphism */}
-        <div className="bg-rose-100 rounded-[40px] p-6 shadow-lg break-inside-avoid mb-8">
+        {/* Card 2: Weather Card */}
+        <div className="bg-white rounded-3xl p-6 shadow-lg break-inside-avoid mb-8">
           <div className="flex justify-between items-start mb-4">
-            <div className="w-12 h-12 bg-rose-200 rounded-2xl shadow-inner flex items-center justify-center">
-              <Heart className="w-6 h-6 text-rose-600" />
-            </div>
-            <div className="px-4 py-1 bg-rose-200 rounded-full">
-              <span className="text-rose-700 text-sm font-semibold">-25%</span>
-            </div>
-          </div>
-          <div className="bg-white rounded-2xl p-4 mb-4 shadow-md">
-            <div className="w-full h-32 bg-gradient-to-br from-rose-200 to-pink-100 rounded-xl"></div>
-          </div>
-          <h3 className="text-xl font-bold text-gray-800 mb-1">Wireless Earbuds</h3>
-          <p className="text-gray-600 text-sm mb-3">Premium sound quality</p>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1">
-              <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-              <span className="text-sm font-semibold">4.8</span>
-              <span className="text-xs text-gray-500">(2.3k)</span>
-            </div>
-            <span className="text-2xl font-bold text-rose-600">$89</span>
-          </div>
-        </div>
-
-        {/* Card 3: Drone/Tech Dashboard - Dark Mode */}
-        <div className="bg-gray-900 rounded-3xl p-6 text-white shadow-2xl break-inside-avoid mb-8">
-          <div className="flex items-center justify-between mb-6">
             <div>
-              <h3 className="text-2xl font-bold">UAV-R76</h3>
-              <div className="flex items-center gap-4 mt-1 text-sm text-gray-400">
-                <span className="flex items-center gap-1">
-                  <div className="w-2 h-2 bg-green-400 rounded-full"></div>
-                  Active
-                </span>
-                <span>Battery: 78%</span>
-              </div>
+              <h3 className="text-xl font-bold text-gray-800">Cupertino</h3>
+              <p className="text-gray-500">Partly Cloudy</p>
             </div>
-            <MoreVertical className="w-5 h-5 text-gray-400" />
+            <div className="text-4xl font-bold text-gray-800">68°</div>
           </div>
-          <div className="grid grid-cols-2 gap-4 mb-4">
-            <div className="bg-gray-800 rounded-2xl p-4 border border-gray-700">
-              <div className="text-3xl font-bold mb-1">300m</div>
-              <div className="text-sm text-gray-400">Altitude</div>
-            </div>
-            <div className="bg-gray-800 rounded-2xl p-4 border border-gray-700">
-              <div className="text-3xl font-bold mb-1">28m/h</div>
-              <div className="text-sm text-gray-400">Speed</div>
-            </div>
+          <div className="flex items-center justify-center my-6">
+            <i className="fas fa-cloud-sun text-6xl text-yellow-400"></i>
           </div>
-          <div className="grid grid-cols-3 gap-3">
-            <button className="bg-purple-600 rounded-xl py-3 font-semibold text-sm">
-              Navigate
-            </button>
-            <button className="bg-gray-800 rounded-xl py-3 font-semibold text-sm border border-gray-700">
-              Camera
-            </button>
-            <button className="bg-gray-800 rounded-xl py-3 font-semibold text-sm border border-gray-700">
-              Return
-            </button>
-          </div>
-        </div>
- 
-        {/* Card 4: Food Delivery Card - Vibrant */}
-        <div className="bg-white rounded-3xl overflow-hidden shadow-lg break-inside-avoid mb-8">
-          <div className="relative h-40">
-            <div className="absolute inset-0 bg-gradient-to-br from-red-500 to-orange-400"></div>
-            <div className="absolute top-4 right-4 w-10 h-10 bg-white rounded-full flex items-center justify-center shadow-lg">
-              <Heart className="w-5 h-5 text-red-500" />
+          <div className="flex justify-between text-center">
+            <div>
+              <p className="font-semibold">TUE</p>
+              <i className="fas fa-cloud-showers-heavy text-blue-400 my-2"></i>
+              <p className="font-semibold">62°</p>
             </div>
-          </div>
-          <div className="p-5">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="px-3 py-1 bg-orange-100 text-orange-600 rounded-full text-xs font-semibold">
-                Fast Delivery
-              </span>
-              <span className="px-3 py-1 bg-green-100 text-green-600 rounded-full text-xs font-semibold">
-                Popular
-              </span>
+            <div>
+              <p className="font-semibold">WED</p>
+              <i className="fas fa-sun text-yellow-400 my-2"></i>
+              <p className="font-semibold">75°</p>
             </div>
-            <h3 className="text-xl font-bold text-gray-800 mb-1">Spicy Ramen Bowl</h3>
-            <p className="text-gray-600 text-sm mb-3">Authentic Japanese cuisine</p>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3 text-sm text-gray-600">
-                <span className="flex items-center gap-1">
-                  <Clock className="w-4 h-4" />
-                  25-30 min
-                </span>
-                <span className="flex items-center gap-1">
-                  <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                  4.7
-                </span>
-              </div>
-              <button className="px-5 py-2 bg-red-500 text-white rounded-full font-semibold">
-                $12.99
-              </button>
+            <div>
+              <p className="font-semibold">THU</p>
+              <i className="fas fa-cloud text-gray-400 my-2"></i>
+              <p className="font-semibold">70°</p>
+            </div>
+            <div>
+              <p className="font-semibold">FRI</p>
+              <i className="fas fa-wind text-gray-500 my-2"></i>
+              <p className="font-semibold">65°</p>
             </div>
           </div>
         </div>
 
+        
         {/* Card 5: Meeting Room Card - Minimal */}
         <div className="bg-white rounded-3xl p-6 shadow-lg border border-gray-200 break-inside-avoid mb-8">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-lg font-bold text-gray-800">Conference Room A</h3>
-            <div className="w-3 h-3 bg-green-400 rounded-full"></div>
+            
           </div>
           <div className="relative h-32 rounded-2xl overflow-hidden mb-4">
-            <div className="absolute inset-0 bg-gradient-to-br from-blue-100 to-indigo-100"></div>
+            <div className="absolute inset-0 bg-gradient-to-br from-blue-100 to-gray-100"></div>
           </div>
           <div className="space-y-3 mb-4">
             <div className="flex items-center gap-3 text-sm">
@@ -325,8 +449,10 @@ const ComponentShowcase = ({ activeTab }) => {
           </button>
         </div>
 
+        <SkyArcPlayer />
+
         {/* Card 6: Discount Voucher Card - Bold */}
-        <div className="relative bg-gradient-to-r from-purple-600 to-pink-600 rounded-3xl p-6 text-white shadow-xl overflow-hidden break-inside-avoid mb-8">
+        <div className="relative bg-gradient-to-r from-gray-600 to-blue-600 rounded-3xl p-6 text-white shadow-xl overflow-hidden break-inside-avoid mb-8">
           <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-16 -mt-16"></div>
           <div className="absolute bottom-0 left-0 w-24 h-24 bg-white/10 rounded-full -ml-12 -mb-12"></div>
           <div className="relative">
@@ -378,13 +504,13 @@ const ComponentShowcase = ({ activeTab }) => {
               <p className="text-gray-600 text-sm">Complete 50 recipes</p>
             </div>
           </div>
-          <div className="space-y-2 mb-4">
+          <div className="space-y-2 mb-8">
             <div className="flex items-center justify-between text-sm">
               <span className="text-gray-600">Progress</span>
               <span className="font-semibold text-amber-600">42/50</span>
             </div>
             <div className="h-3 bg-amber-200 rounded-full overflow-hidden">
-              <div className="h-full w-5/6 bg-gradient-to-r from-amber-400 to-orange-500 rounded-full"></div>
+              <div className="h-full w-[84%] bg-gradient-to-r from-amber-400 to-orange-500 rounded-full"></div>
             </div>
           </div>
           <div className="flex gap-2">
@@ -397,37 +523,8 @@ const ComponentShowcase = ({ activeTab }) => {
           </div>
         </div>
 
-        {/* Card 9: Social Profile Card - Modern */}
-        <div className="bg-white rounded-3xl shadow-lg overflow-hidden break-inside-avoid mb-8">
-          <div className="h-24 bg-gradient-to-r from-cyan-400 to-blue-500"></div>
-          <div className="px-6 pb-6">
-            <div className="flex items-end justify-between -mt-12 mb-4">
-              <div className="w-24 h-24 bg-gradient-to-br from-cyan-300 to-blue-400 rounded-3xl border-4 border-white shadow-lg"></div>
-              <button className="px-6 py-2 bg-blue-500 text-white rounded-full font-semibold text-sm">
-                Follow
-              </button>
-            </div>
-            <h3 className="text-xl font-bold text-gray-800 mb-1">Sarah Anderson</h3>
-            <p className="text-gray-600 text-sm mb-4">UX Designer & Creative</p>
-            <div className="grid grid-cols-3 gap-4 pt-4 border-t border-gray-100">
-              <div className="text-center">
-                <div className="text-xl font-bold text-gray-800">128</div>
-                <div className="text-xs text-gray-600">Posts</div>
-              </div>
-              <div className="text-center">
-                <div className="text-xl font-bold text-gray-800">2.4k</div>
-                <div className="text-xs text-gray-600">Followers</div>
-              </div>
-              <div className="text-center">
-                <div className="text-xl font-bold text-gray-800">892</div>
-                <div className="text-xs text-gray-600">Following</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
         {/* Card 10: Action Card - Call to Action */}
-        <div className="bg-gradient-to-br from-indigo-600 via-purple-600 to-pink-600 rounded-3xl p-6 text-white shadow-2xl relative overflow-hidden break-inside-avoid mb-8">
+        <div className="bg-gradient-to-br from-gray-800 via-gray-700 to-gray-800 rounded-3xl p-6 text-white shadow-2xl relative overflow-hidden break-inside-avoid mb-8">
           <div className="absolute top-0 right-0 w-40 h-40 bg-white/5 rounded-full -mr-20 -mt-20"></div>
           <div className="absolute bottom-0 left-0 w-32 h-32 bg-white/5 rounded-full -ml-16 -mb-16"></div>
           <div className="relative">
@@ -438,7 +535,7 @@ const ComponentShowcase = ({ activeTab }) => {
             <p className="text-white/90 mb-6 text-sm leading-relaxed">
               Unlock exclusive features and get unlimited access to all content
             </p>
-            <button className="w-full py-3 bg-white text-purple-600 rounded-2xl font-bold flex items-center justify-center gap-2 group">
+            <button className="w-full py-3 bg-white text-gray-600 rounded-2xl font-bold flex items-center justify-center gap-2 group">
               Get Started
               <ChevronRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
             </button>
@@ -452,6 +549,7 @@ const ComponentShowcase = ({ activeTab }) => {
       </div>
     </div>
   );
+};
 
   // Tab Bar Component
   const TabBar = () => {
