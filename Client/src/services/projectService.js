@@ -14,10 +14,19 @@ const saveProject = (projectId, project) => {
 
 const addComponent = (projectId, component) => {
   const project = getProject(projectId);
-  if (!project.find(c => c.id === component.id)) {
-    project.push(component);
+  const componentWithId = { ...component, id: component.id || crypto.randomUUID() };
+  
+  // Check for duplicates based on content if id was auto-generated, or id if provided
+  const isDuplicate = project.some(c => 
+    (component.id && c.id === component.id) || 
+    (!component.id && c.name === component.name && c.type === component.type)
+  );
+
+  if (!isDuplicate) {
+    project.push(componentWithId);
     saveProject(projectId, project);
   }
+  return project;
 };
 
 const removeComponent = (projectId, componentId) => {

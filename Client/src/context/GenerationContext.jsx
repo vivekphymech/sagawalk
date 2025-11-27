@@ -91,6 +91,15 @@ export const GenerationProvider = ({ children }) => {
 
     let conversationIdToUse = currentConversationId;
 
+    // Fallback: Check sessionStorage if currentConversationId is missing
+    if (!conversationIdToUse) {
+      const tempId = sessionStorage.getItem('tempProjectId');
+      if (tempId) {
+        conversationIdToUse = tempId;
+        setCurrentConversationId(tempId);
+      }
+    }
+
     try {
       if (!conversationIdToUse || conversationIdToUse.startsWith('temp_')) {
         const newConversationId = await conversationService.createConversation(user.uid, input);
