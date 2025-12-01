@@ -173,14 +173,7 @@ export const GenerationProvider = ({ children }) => {
                 case 'intro':
                   setMessages(prev => prev.map(msg => {
                     if (msg.id === assistantMessageId) {
-                      const existingParagraphs = new Set((msg.introText || '').split('\n').map(p => p.trim()).filter(p => p));
-                      const newParagraphs = data.content.split('\n').map(p => p.trim()).filter(p => p);
-                      const uniqueNewParagraphs = newParagraphs.filter(p => !existingParagraphs.has(p));
-                      const updatedIntroText = msg.introText ?
-                        (uniqueNewParagraphs.length > 0 ?
-                          msg.introText + '\n' + uniqueNewParagraphs.join('\n') :
-                          msg.introText) :
-                        data.content;
+                      const updatedIntroText = (msg.introText || '') + data.content;
                       return {
                         ...msg,
                         introText: updatedIntroText,

@@ -4,11 +4,11 @@ const admin = require('firebase-admin')
 const key = require('../config/firebase-service-key.json')
 const axios = require('axios')
 const { GoogleGenerativeAI } = require('@google/generative-ai');
+const { OpenRouter } = require("@openrouter/sdk");
 const system_prompt = require('./systemprompt')
 const E2BManager = require('../parser/e2binteg')
 const MessageProcessor = require('../parser/messageProcessor')
 const app = express();
-const genAI = new GoogleGenerativeAI("AIzaSyAbWJy4HVApIaa31QLdy4d2VgG4B_svDUY");
 
 // Store active sandbox instances
 const activeSandboxes = new Map();
@@ -173,15 +173,9 @@ app.post('/api/stream-prompt', async (req, res) => {
       finalPrompt = `I have selected the following components to use in my project. These components are provided with Tailwind CSS classes for brevity. Please convert these styles to Vanilla CSS when generating the final app code. Do NOT use Tailwind CSS in the output.\n\n${componentInstructions}\n\n---\n\nUser Prompt: ${prompt}`;
     }
 
-    console.log(`[STREAM-${requestId}] Processing prompt: "${prompt.substring(0, 50)}..."`);
-
-    // Send initial status
-    res.write(`data: ${JSON.stringify({ type: 'status', message: 'Initializing AI model...', requestId })}\n\n`);
-
-    // Initialize Generative AI Model
-    const model = genAI.getGenerativeModel({
-      model: 'gemini-2.5-flash',
-      systemInstruction: system_prompt
+    // Initialize OpenRouter
+    const openrouter = new OpenRouter({
+      apiKey: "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"
     });
 
     // Initialize E2B Manager
@@ -196,7 +190,7 @@ app.post('/api/stream-prompt', async (req, res) => {
     // Listen for intro text from message processor
     messageProcessor.on('introText', (text) => {
       console.log(`[STREAM-${requestId}] Sending intro text:`, text.substring(0, 100) + '...');
-      res.write(`data: ${JSON.stringify({ type: 'intro', content: text.trim(), requestId })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'intro', content: text, requestId })}\n\n`);
     });
 
     // Listen for conclusion text from message processor
@@ -225,30 +219,46 @@ app.post('/api/stream-prompt', async (req, res) => {
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Generating your app with AI...', requestId })}\n\n`);
 
     const history = chatHistories.get(requestId) || [];
-    // Generate content stream
-    const response = await model.generateContentStream({
-      contents: [...history, { role: "user", parts: [{ text: finalPrompt }] }],
-      generationConfig: {
-        maxOutputTokens: 8000,
-        temperature: 0.1,
-      },
+
+    // Prepare messages for OpenRouter
+    const messages = [
+      { role: "system", content: system_prompt },
+      ...history.map(msg => ({ role: msg.role === 'model' ? 'assistant' : msg.role, content: msg.parts[0].text })),
+      { role: "user", content: finalPrompt }
+    ];
+
+    // Generate content stream using OpenRouter
+    const stream = await openrouter.chat.send({
+      model: "x-ai/grok-4.1-fast:free",
+      messages: messages,
+      stream: true,
+      streamOptions: {
+        includeUsage: true
+      }
     });
 
     // Process stream
-    const stream = response.stream;
     let chunkCount = 0;
     let modelResponse = '';
 
     for await (const chunk of stream) {
-      const chunkText = chunk.text();
-      modelResponse += chunkText;
-      chunkCount++;
+      const content = chunk.choices[0]?.delta?.content;
 
-      // Process chunk through message processor for text/XML separation
-      messageProcessor.processChunk(chunkText);
+      if (content) {
+        modelResponse += content;
+        chunkCount++;
 
-      // Also process through E2B for actual file operations
-      await e2bparse.processChunk(chunkText);
+        // Process chunk through message processor for text/XML separation
+        messageProcessor.processChunk(content);
+
+        // Also process through E2B for actual file operations
+        await e2bparse.processChunk(content);
+      }
+
+      // Log usage if available
+      if (chunk.usage) {
+        console.log(`[STREAM-${requestId}] Token usage:`, chunk.usage);
+      }
     }
 
     // Finalize message processing
