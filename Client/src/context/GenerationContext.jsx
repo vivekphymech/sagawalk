@@ -22,6 +22,7 @@ export const GenerationProvider = ({ children }) => {
 
 
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(false);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -35,6 +36,54 @@ export const GenerationProvider = ({ children }) => {
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  const restoreProjectState = async (conversationId, user) => {
+    console.log('🔄 Restoring project state for conversation:', conversationId);
+    setIsRestoring(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`http://localhost:5000/api/recreate-app/${conversationId}`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        }
+      });
+
+      if (!response.ok) throw new Error('Failed to restore project');
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            try {
+              const data = JSON.parse(line.slice(6));
+              if (data.type === 'complete') {
+                console.log('✅ Project state restored:', data.expoUrl);
+                setPreviewUrl(data.expoUrl);
+              }
+            } catch (e) {
+              // Ignore parse errors
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error('❌ Error restoring project:', err);
+    } finally {
+      setIsRestoring(false);
+    }
+  };
 
   const loadConversationFromHistory = async (conversationId, user) => {
     setIsLoadingConversation(true);
@@ -55,6 +104,9 @@ export const GenerationProvider = ({ children }) => {
         }));
         setMessages(loadedMessages);
         setCurrentConversationId(conversationId);
+
+        // Trigger project restoration in background
+        restoreProjectState(conversationId, user);
       } else {
         setError('No messages found in this conversation');
       }
@@ -128,7 +180,7 @@ export const GenerationProvider = ({ children }) => {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ prompt: input, components: project })
+        body: JSON.stringify({ prompt: input, components: project, conversationId: conversationIdToUse })
       });
 
       if (!response.ok) {
@@ -295,12 +347,14 @@ export const GenerationProvider = ({ children }) => {
     currentRequestId,
     previewUrl,
     error,
+    setError,
     isOnline,
     handleprompt,
     currentConversationId,
     setCurrentConversationId,
     loadConversationFromHistory,
-    isLoadingConversation
+    isLoadingConversation,
+    isRestoring
   };
 
   return (

@@ -12,7 +12,7 @@ RUN npm install -g expo-cli && \
     npx create-expo-app . --template blank-typescript --yes
 
 # Install Navigation 
-RUN npx --yes expo install @react-navigation/native@6.1.17 react-native-screens@3.31.1 react-native-safe-area-context@4.10.1 @react-navigation/native-stack@6.9.26
+RUN npx --yes expo install @react-navigation/native @react-native-screens @react-native-safe-area-context @react-navigation/native-stack react-native-web
 
 # Default command to run on sandbox start
 CMD ["bash"]

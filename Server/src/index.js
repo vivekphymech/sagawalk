@@ -9,6 +9,8 @@ const system_prompt = require('./systemprompt')
 const E2BManager = require('../parser/e2binteg')
 const MessageProcessor = require('../parser/messageProcessor')
 const app = express();
+const fs = require('fs');
+const path = require('path');
 
 // Store active sandbox instances
 const activeSandboxes = new Map();
@@ -61,88 +63,81 @@ app.post('/api/auth', authhandler, (req, res) => {
   res.status(200).json({ message: `Welcome to sagawalk ${req.user.name}` })
 })
 
+// Helper function to get files from sandbox
+async function getSandboxFiles(e2bManager) {
+  if (!e2bManager || !e2bManager.sandbox) {
+    throw new Error('Sandbox not found or no longer active');
+  }
+
+  // First, let's see what's in /home/user/
+  // console.log(`[API] Exploring /home/user/ directory`);
+  // const lsResult = await e2bManager.sandbox.commands.run('ls -la /home/user/');
+
+  // Get app files, excluding node_modules and other dependency folders
+  const findResult = await e2bManager.sandbox.commands.run('find /home/user -type f \\( -name "*.js" -o -name "*.jsx" -o -name "*.ts" -o -name "*.tsx" -o -name "*.json" -o -name "*.css" -o -name "*.html" -o -name "*.md" \\) | grep -v node_modules | grep -v "\.git" | grep -v "\.expo" | grep -v "\.npm" | head -50');
+
+  let filePaths = [];
+  if (!findResult.stdout || findResult.stdout.trim() === '') {
+    // Try to get files from main app folders directly
+    const altResult = await e2bManager.sandbox.commands.run('find /home/user/ -maxdepth 3 -type f \\( -name "*.js" -o -name "*.jsx" -o -name "*.ts" -o -name "*.tsx" -o -name "*.json" \\) ! -path "*/node_modules/*" 2>/dev/null');
+
+    if (altResult.stdout && altResult.stdout.trim() !== '') {
+      filePaths = altResult.stdout.trim().split('\n').filter(path => path.length > 0);
+    }
+  } else {
+    filePaths = findResult.stdout.trim().split('\n').filter(path => path.length > 0);
+  }
+
+  const files = [];
+  // Read content of each file
+  for (const filePath of filePaths) {
+    try {
+      const content = await e2bManager.sandbox.files.read(filePath);
+      files.push({
+        path: filePath,
+        name: filePath.split('/').pop(),
+        content: content,
+        size: content.length
+      });
+    } catch (readError) {
+      console.warn(`Could not read file ${filePath}:`, readError.message);
+      files.push({
+        path: filePath,
+        name: filePath.split('/').pop(),
+        content: `// Error reading file: ${readError.message}`,
+        size: 0,
+        error: true
+      });
+    }
+  }
+  return files;
+}
+
 // API endpoint to get files from sandbox
-app.get('/api/files/:requestId', async (req, res) => {
-  const requestId = req.params.requestId;
-  console.log(`[API] Getting files for request: ${requestId}`);
+app.get('/api/files/:conversationId', async (req, res) => {
+  const conversationId = req.params.conversationId;
+  console.log(`[API] Getting files for conversation: ${conversationId}`);
 
   try {
-    const e2bManager = activeSandboxes.get(requestId);
+    const e2bManager = activeSandboxes.get(conversationId);
 
-    if (!e2bManager || !e2bManager.sandbox) {
+    if (!e2bManager) {
       return res.status(404).json({ error: 'Sandbox not found or no longer active' });
     }
 
-    // First, let's see what's in /home/user/
-    console.log(`[API] Exploring /home/user/ directory for request ${requestId}`);
-    const lsResult = await e2bManager.sandbox.commands.run('ls -la /home/user/');
-    console.log(`[API] Directory contents:`, lsResult.stdout);
-
-    // Get app files, excluding node_modules and other dependency folders
-    const findResult = await e2bManager.sandbox.commands.run('find /home/user -type f \\( -name "*.js" -o -name "*.jsx" -o -name "*.ts" -o -name "*.tsx" -o -name "*.json" -o -name "*.css" -o -name "*.html" -o -name "*.md" \\) | grep -v node_modules | grep -v "\.git" | grep -v "\.expo" | grep -v "\.npm" | head -50');
-
-    console.log(`[API] Find command result:`, findResult.stdout);
-    console.log(`[API] Find command stderr:`, findResult.stderr);
-
-    if (!findResult.stdout || findResult.stdout.trim() === '') {
-      console.log(`[API] No files found with find command, trying alternative approach`);
-
-      // Try to get files from main app folders directly
-      const altResult = await e2bManager.sandbox.commands.run('find /home/user/ -maxdepth 3 -type f \\( -name "*.js" -o -name "*.jsx" -o -name "*.ts" -o -name "*.tsx" -o -name "*.json" \\) ! -path "*/node_modules/*" 2>/dev/null');
-      console.log(`[API] Alternative find result:`, altResult.stdout);
-
-      if (!altResult.stdout || altResult.stdout.trim() === '') {
-        return res.json({
-          files: [],
-          debug: {
-            lsOutput: lsResult.stdout,
-            findOutput: findResult.stdout,
-            findStderr: findResult.stderr,
-            altOutput: altResult.stdout
-          }
-        });
-      }
-      var filePaths = altResult.stdout.trim().split('\n').filter(path => path.length > 0);
-    } else {
-      var filePaths = findResult.stdout.trim().split('\n').filter(path => path.length > 0);
-    }
-
-    console.log(`[API] Found ${filePaths.length} files:`, filePaths);
-    const files = [];
-
-    // Read content of each file
-    for (const filePath of filePaths) {
-      try {
-        const content = await e2bManager.sandbox.files.read(filePath);
-        files.push({
-          path: filePath,
-          name: filePath.split('/').pop(),
-          content: content,
-          size: content.length
-        });
-      } catch (readError) {
-        console.warn(`Could not read file ${filePath}:`, readError.message);
-        files.push({
-          path: filePath,
-          name: filePath.split('/').pop(),
-          content: `// Error reading file: ${readError.message}`,
-          size: 0,
-          error: true
-        });
-      }
-    }
-
-    console.log(`[API] Retrieved ${files.length} files for request ${requestId}`);
+    const files = await getSandboxFiles(e2bManager);
+    console.log(`[API] Retrieved ${files.length} files for conversation ${conversationId}`);
     res.json({ files });
 
   } catch (error) {
-    console.error(`[API] Error getting files for request ${requestId}:`, error);
+    console.error(`[API] Error getting files for conversation ${conversationId}:`, error);
     res.status(500).json({ error: 'Failed to retrieve files', details: error.message });
   }
 })
 
 // New streaming endpoint
 app.post('/api/stream-prompt', async (req, res) => {
+  const { prompt, conversationId, components } = req.body;
   const requestId = `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
   const startTime = Date.now();
   console.log(`[STREAM-${requestId}] Received new streaming prompt request`);
@@ -159,12 +154,28 @@ app.post('/api/stream-prompt', async (req, res) => {
   let e2bparse = null;
 
   try {
-    const { prompt, components } = req.body;
+    // Retrieve existing sandbox and history if available
+    e2bparse = activeSandboxes.get(conversationId);
+    const history = chatHistories.get(conversationId) || [];
+    let fileContext = '';
 
-    if (!prompt) {
-      res.write(`data: ${JSON.stringify({ type: 'error', message: 'Prompt is required', requestId })}\n\n`);
-      res.end();
-      return;
+    // If we have an active sandbox, get current files to provide context
+    if (e2bparse) {
+      try {
+        res.write(`data: ${JSON.stringify({ type: 'status', message: 'Reading current project state...', requestId })}\n\n`);
+        const files = await getSandboxFiles(e2bparse);
+        if (files.length > 0) {
+          fileContext = `\n\nCURRENT PROJECT STATE:\nThe following files currently exist in the project. If you need to modify them, please provide the COMPLETE file content in your response.\n\n`;
+          for (const file of files) {
+            // Skip large files or irrelevant ones if needed
+            if (file.size < 20000) { // Limit file size to avoid token limits
+              fileContext += `File: ${file.path}\n\`\`\`${file.path.split('.').pop()}\n${file.content}\n\`\`\`\n\n`;
+            }
+          }
+        }
+      } catch (err) {
+        console.warn(`[STREAM-${requestId}] Failed to read current files:`, err);
+      }
     }
 
     let finalPrompt = prompt;
@@ -173,16 +184,24 @@ app.post('/api/stream-prompt', async (req, res) => {
       finalPrompt = `I have selected the following components to use in my project. These components are provided with Tailwind CSS classes for brevity. Please convert these styles to Vanilla CSS when generating the final app code. Do NOT use Tailwind CSS in the output.\n\n${componentInstructions}\n\n---\n\nUser Prompt: ${prompt}`;
     }
 
+    // Append file context to the prompt if available
+    if (fileContext) {
+      finalPrompt = `${finalPrompt}\n${fileContext}\n\nIMPORTANT: Based on the user's request, modify the existing files or create new ones. If you modify a file, you MUST output the COMPLETE file content. Only output files that need to be changed.`;
+    }
+
     // Initialize OpenRouter
     const openrouter = new OpenRouter({
       apiKey: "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"
     });
 
-    // Initialize E2B Manager
-    res.write(`data: ${JSON.stringify({ type: 'status', message: 'Setting up development environment...', requestId })}\n\n`);
-
-    e2bparse = new E2BManager();
-    await e2bparse.startSandbox();
+    // Initialize E2B Manager if not already active
+    if (!e2bparse) {
+      res.write(`data: ${JSON.stringify({ type: 'status', message: 'Setting up development environment...', requestId })}\n\n`);
+      e2bparse = new E2BManager();
+      await e2bparse.startSandbox();
+    } else {
+      res.write(`data: ${JSON.stringify({ type: 'status', message: 'Using active development environment...', requestId })}\n\n`);
+    }
 
     // Set up message processor for text/XML separation
     const messageProcessor = new MessageProcessor();
@@ -218,8 +237,6 @@ app.post('/api/stream-prompt', async (req, res) => {
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Generating your app with AI...', requestId })}\n\n`);
 
-    const history = chatHistories.get(requestId) || [];
-
     // Prepare messages for OpenRouter
     const messages = [
       { role: "system", content: system_prompt },
@@ -229,12 +246,10 @@ app.post('/api/stream-prompt', async (req, res) => {
 
     // Generate content stream using OpenRouter
     const stream = await openrouter.chat.send({
-      model: "x-ai/grok-4.1-fast:free",
+      model: "nex-agi/deepseek-v3.1-nex-n1:free",
       messages: messages,
       stream: true,
-      streamOptions: {
-        includeUsage: true
-      }
+      
     });
 
     // Process stream
@@ -260,13 +275,14 @@ app.post('/api/stream-prompt', async (req, res) => {
         console.log(`[STREAM-${requestId}] Token usage:`, chunk.usage);
       }
     }
+    
 
     // Finalize message processing
     messageProcessor.finalize();
 
     // Update chat history
-    const newHistory = [...history, { role: "user", parts: [{ text: prompt }] }, { role: "model", parts: [{ text: modelResponse }] }];
-    chatHistories.set(requestId, newHistory);
+    const newHistory = [...history, { role: "user", parts: [{ text: finalPrompt }] }, { role: "model", parts: [{ text: modelResponse }] }];
+    chatHistories.set(conversationId, newHistory);
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Starting your app...', requestId })}\n\n`);
 
@@ -285,7 +301,7 @@ app.post('/api/stream-prompt', async (req, res) => {
     })}\n\n`);
 
     // Store the sandbox instance for later file access
-    activeSandboxes.set(requestId, e2bparse);
+    activeSandboxes.set(conversationId, e2bparse);
 
     const totalDuration = Date.now() - startTime;
     console.log(`[STREAM-${requestId}] Request completed successfully in ${totalDuration}ms`);
@@ -306,7 +322,8 @@ app.post('/api/stream-prompt', async (req, res) => {
   }
 
   res.end();
-});
+})
+
 
 
 
@@ -378,10 +395,18 @@ app.post('/api/recreate-app/:conversationId', authhandler, async (req, res) => {
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Recreating app from conversation...', requestId })}\n\n`);
 
-    // Process all AI responses to recreate the app
-    for (const aiResponse of recreationData.aiResponses) {
-      await e2bparse.processChunk(aiResponse);
+    // Process all messages to recreate the app and populate history
+    const history = [];
+    for (const msg of recreationData.messages) {
+      if (msg.role === 'user') {
+        history.push({ role: "user", parts: [{ text: msg.content }] });
+      } else if (msg.role === 'assistant') {
+        history.push({ role: "model", parts: [{ text: msg.content }] });
+        // Only process AI responses for file generation
+        await e2bparse.processChunk(msg.content);
+      }
     }
+    chatHistories.set(conversationId, history);
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Installing dependencies...', requestId })}\n\n`);
 
@@ -400,7 +425,7 @@ app.post('/api/recreate-app/:conversationId', authhandler, async (req, res) => {
     });
 
     // Store the sandbox instance for later file access
-    activeSandboxes.set(requestId, e2bparse);
+    activeSandboxes.set(conversationId, e2bparse);
 
     const totalDuration = Date.now() - startTime;
     console.log(`[RECREATE-${requestId}] App recreation completed successfully in ${totalDuration}ms`);

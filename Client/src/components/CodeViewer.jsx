@@ -10,7 +10,7 @@ import 'prismjs/components/prism-tsx';
 import 'prismjs/components/prism-json';
 import 'prismjs/components/prism-css';
 
-const CodeViewer = ({ requestId, onClose }) => {
+const CodeViewer = ({ conversationId, onClose }) => {
   const [files, setFiles] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
   const [expandedFolders, setExpandedFolders] = useState(new Set());
@@ -20,13 +20,13 @@ const CodeViewer = ({ requestId, onClose }) => {
 
   // Fetch files from the API
   const fetchFiles = async () => {
-    if (!requestId) return;
-    
+    if (!conversationId) return;
+
     setLoading(true);
     try {
-      const response = await fetch(`http://localhost:5000/api/files/${requestId}`);
+      const response = await fetch(`http://localhost:5000/api/files/${conversationId}`);
       const data = await response.json();
-      
+
       if (data.files) {
         setFiles(data.files);
         buildFileTree(data.files);
@@ -45,15 +45,15 @@ const CodeViewer = ({ requestId, onClose }) => {
   // Build a tree structure from flat file list, excluding home/user path
   const buildFileTree = (fileList) => {
     const tree = {};
-    
+
     fileList.forEach(file => {
       // Remove /home/user/ prefix and clean up the path
       let cleanPath = file.path.replace(/^\/home\/user\/?/, '');
       if (!cleanPath) cleanPath = file.name; // If path becomes empty, use filename
-      
+
       const pathParts = cleanPath.split('/').filter(part => part.length > 0);
       let current = tree;
-      
+
       pathParts.forEach((part, index) => {
         if (index === pathParts.length - 1) {
           // This is a file
@@ -67,7 +67,7 @@ const CodeViewer = ({ requestId, onClose }) => {
         }
       });
     });
-    
+
     setFileTree(tree);
     // Auto-expand root folders
     const rootKeys = Object.keys(tree);
@@ -103,7 +103,7 @@ const CodeViewer = ({ requestId, onClose }) => {
   };
 
   // Filter files based on search term
-  const filteredFiles = files.filter(file => 
+  const filteredFiles = files.filter(file =>
     file.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
     file.path.toLowerCase().includes(searchTerm.toLowerCase())
   );
@@ -133,18 +133,17 @@ const CodeViewer = ({ requestId, onClose }) => {
   const renderTreeItem = (name, item, path = '', depth = 0) => {
     const fullPath = path ? `${path}/${name}` : name;
     const isExpanded = expandedFolders.has(fullPath);
-    
+
     if (item.type === 'file') {
       return (
         <motion.div
           key={fullPath}
           initial={{ opacity: 0, x: -10 }}
           animate={{ opacity: 1, x: 0 }}
-          className={`flex items-center px-2 py-1 text-sm cursor-pointer rounded transition-colors ${
-            selectedFile?.path === item.data.path
+          className={`flex items-center px-2 py-1 text-sm cursor-pointer rounded transition-colors ${selectedFile?.path === item.data.path
               ? 'bg-orange-500/20 text-orange-300'
               : 'text-gray-300 hover:bg-gray-700/50'
-          }`}
+            }`}
           style={{ paddingLeft: `${depth * 20 + 8}px` }}
           onClick={() => setSelectedFile(item.data)}
         >
@@ -200,7 +199,7 @@ const CodeViewer = ({ requestId, onClose }) => {
 
   useEffect(() => {
     fetchFiles();
-  }, [requestId]);
+  }, [conversationId]);
 
   useEffect(() => {
     // Re-highlight code when selected file changes
@@ -237,7 +236,7 @@ const CodeViewer = ({ requestId, onClose }) => {
               )}
             </div>
           </div>
-          
+
           {/* Search */}
           <div className="relative">
             <Search className="h-4 w-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
@@ -249,12 +248,12 @@ const CodeViewer = ({ requestId, onClose }) => {
               className="w-full pl-10 pr-4 py-2 bg-gray-800 rounded text-sm border border-gray-600 focus:border-orange-500 focus:outline-none"
             />
           </div>
-          
+
           <div className="mt-2 text-xs text-gray-400">
             {files.length} files
           </div>
         </div>
-        
+
         {/* File Tree */}
         <div className="flex-1 overflow-y-auto p-2">
           {loading ? (
@@ -269,11 +268,10 @@ const CodeViewer = ({ requestId, onClose }) => {
                   key={file.path}
                   initial={{ opacity: 0, x: -10 }}
                   animate={{ opacity: 1, x: 0 }}
-                  className={`flex items-center px-2 py-1 text-sm cursor-pointer rounded transition-colors ${
-                    selectedFile?.path === file.path
+                  className={`flex items-center px-2 py-1 text-sm cursor-pointer rounded transition-colors ${selectedFile?.path === file.path
                       ? 'bg-orange-500/20 text-orange-300'
                       : 'text-gray-300 hover:bg-gray-700/50'
-                  }`}
+                    }`}
                   onClick={() => setSelectedFile(file)}
                 >
                   <File className="h-4 w-4 mr-2 flex-shrink-0" />
@@ -292,7 +290,7 @@ const CodeViewer = ({ requestId, onClose }) => {
                 .map(([name, item]) => renderTreeItem(name, item))}
             </div>
           )}
-          
+
           {!loading && files.length === 0 && (
             <div className="text-center py-8 text-gray-400">
               <File className="h-12 w-12 mx-auto mb-2 opacity-50" />
@@ -302,7 +300,7 @@ const CodeViewer = ({ requestId, onClose }) => {
           )}
         </div>
       </div>
-      
+
       {/* Code Viewer */}
       <div className="flex-1 flex flex-col">
         {selectedFile ? (
@@ -316,7 +314,7 @@ const CodeViewer = ({ requestId, onClose }) => {
                   {selectedFile.cleanPath || selectedFile.path.replace(/^\/home\/user\/?/, '') || selectedFile.name} • {selectedFile.size} chars
                 </span>
               </div>
-              
+
               <div className="flex space-x-2">
                 <button
                   onClick={() => copyToClipboard(selectedFile.content)}
@@ -334,7 +332,7 @@ const CodeViewer = ({ requestId, onClose }) => {
                 </button>
               </div>
             </div>
-            
+
             {/* Code Content */}
             <div className="flex-1 overflow-auto">
               <pre className="p-4 text-sm">

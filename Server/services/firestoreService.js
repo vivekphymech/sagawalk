@@ -14,7 +14,7 @@ const userService = {
     try {
       const userRef = db.collection('users').doc(userRecord.uid);
       const userDoc = await userRef.get();
-      
+
       if (userDoc.exists) {
         // Update existing user
         await userRef.update({
@@ -54,7 +54,7 @@ const userService = {
     const db = getDB();
     try {
       const userDoc = await db.collection('users').doc(userId).get();
-      
+
       if (userDoc.exists) {
         return { id: userDoc.id, ...userDoc.data() };
       } else {
@@ -86,7 +86,7 @@ const conversationService = {
       });
 
       console.log('New conversation created:', conversationRef.id);
-      
+
       // Update user's conversation count
       const userRef = db.collection('users').doc(userId);
       const userDoc = await userRef.get();
@@ -110,7 +110,7 @@ const conversationService = {
     try {
       // Get conversation details
       const conversationDoc = await db.collection('conversations').doc(conversationId).get();
-      
+
       if (!conversationDoc.exists) {
         throw new Error('Conversation not found');
       }
@@ -119,15 +119,15 @@ const conversationService = {
       const messagesSnapshot = await db.collection('conversations')
         .doc(conversationId)
         .collection('messages')
-        .where('role', '==', 'assistant')
         .orderBy('timestamp', 'asc')
         .get();
 
-      const aiResponses = [];
+      const messages = [];
       messagesSnapshot.forEach((doc) => {
         const data = doc.data();
-        aiResponses.push({
+        messages.push({
           id: doc.id,
+          role: data.role,
           content: data.content, // Raw AI response with XML
           timestamp: data.timestamp,
           metadata: data.metadata
@@ -136,7 +136,7 @@ const conversationService = {
 
       return {
         conversation: { id: conversationDoc.id, ...conversationDoc.data() },
-        aiResponses
+        messages
       };
     } catch (error) {
       console.error('Error getting conversation for recreation:', error);
@@ -162,7 +162,7 @@ const conversationService = {
   // Generate title from prompt
   generateTitle(prompt) {
     if (prompt.length <= 50) return prompt;
-    
+
     const words = prompt.split(' ').slice(0, 8).join(' ');
     return words + (prompt.length > words.length ? '...' : '');
   }
@@ -211,7 +211,7 @@ const messageService = {
         .update({
           appGenerated: generationData
         });
-      
+
       console.log('Message updated with app generation data');
     } catch (error) {
       console.error('Error updating message:', error);
@@ -229,22 +229,22 @@ const appRecreationService = {
   async recreateAppFromConversation(conversationId, userId) {
     try {
       // Verify user owns the conversation
-      const { conversation, aiResponses } = await conversationService.getConversationForRecreation(conversationId);
-      
+      const { conversation, messages } = await conversationService.getConversationForRecreation(conversationId);
+
       if (conversation.userId !== userId) {
         throw new Error('User does not own this conversation');
       }
 
       console.log(`[RECREATE-${conversationId}] Starting app recreation for user ${userId}`);
-      console.log(`[RECREATE-${conversationId}] Found ${aiResponses.length} AI responses to process`);
+      console.log(`[RECREATE-${conversationId}] Found ${messages.length} messages to process`);
 
-      // Return the AI responses for processing by E2B parser
+      // Return the messages for processing
       return {
         conversationId,
         userId,
         conversationTitle: conversation.title,
-        aiResponses: aiResponses.map(response => response.content), // Just the raw content
-        totalResponses: aiResponses.length
+        messages: messages,
+        totalResponses: messages.length
       };
 
     } catch (error) {
@@ -289,14 +289,14 @@ const appRecreationService = {
     const db = getDB();
     try {
       const cacheDoc = await db.collection('appRecreationCache').doc(conversationId).get();
-      
+
       if (!cacheDoc.exists) {
         return null;
       }
 
       const data = cacheDoc.data();
       const now = new Date();
-      
+
       // Check if cache is still valid
       if (data.currentSandbox && data.currentSandbox.expiresAt.toDate() > now) {
         return data;

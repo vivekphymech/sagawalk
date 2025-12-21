@@ -6,6 +6,7 @@ import { X, History, Library, ShoppingCart, MessageSquare, Code, Minimize2, Maxi
 import { auth } from "../firebase/firebaseconfig";
 import CartSidebar from "../components/CartSidebar";
 import { projectService } from "../services/projectService";
+import PhonePreview from "../components/PhonePreview";
 const generateTempId = () => `temp_${crypto.randomUUID()}`;
 
 export default function AiAppStudio() {
@@ -29,7 +30,8 @@ export default function AiAppStudio() {
     currentConversationId,
     setCurrentConversationId,
     loadConversationFromHistory,
-    isLoadingConversation
+    isLoadingConversation,
+    isRestoring
   } = useGeneration();
 
   // Resize functionality state
@@ -40,7 +42,33 @@ export default function AiAppStudio() {
   const chatRef = useRef(null);
 
   // Collapsible state for operations (files/folders/commands)
-  const [collapsedOps, setCollapsedOps] = useState(new Set());
+  const [expandedOps, setExpandedOps] = useState(new Set());
+  const messagesEndRef = useRef(null);
+  const messagesContainerRef = useRef(null);
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  useEffect(() => {
+    const container = messagesContainerRef.current;
+    if (!container) return;
+
+    const lastMessage = messages[messages.length - 1];
+
+    // Always scroll on new user message
+    if (lastMessage?.role === 'user') {
+      scrollToBottom();
+      return;
+    }
+
+    // Auto-scroll if user is near bottom
+    const { scrollTop, scrollHeight, clientHeight } = container;
+    const isNearBottom = scrollHeight - scrollTop - clientHeight < 150;
+    if (isNearBottom) {
+      scrollToBottom();
+    }
+  }, [messages, isGenerating]);
 
   // Resize handlers
   const handleMouseDown = useCallback((e) => {
@@ -312,12 +340,14 @@ export default function AiAppStudio() {
             </div>
 
             {/* Conversation Loading Overlay */}
-            {isLoadingConversation && (
+            {(isLoadingConversation || isRestoring) && (
               <div className="absolute inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
                 <div className="bg-gray-800/90 border border-gray-700/50 rounded-xl p-6 shadow-2xl">
                   <div className="flex items-center space-x-3">
                     <div className="w-6 h-6 border-2 border-blue-400/20 border-t-blue-400 rounded-full animate-spin" />
-                    <span className="text-white text-sm font-medium">Loading conversation...</span>
+                    <span className="text-white text-sm font-medium">
+                      {isLoadingConversation ? 'Loading conversation...' : 'Restoring project state...'}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -326,7 +356,10 @@ export default function AiAppStudio() {
 
 
             {/** Messages Container **/}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
+            <div
+              ref={messagesContainerRef}
+              className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar"
+            >
               {messages.map((msg, index) => (
                 <motion.div
                   key={msg.id}
@@ -460,18 +493,18 @@ export default function AiAppStudio() {
                                   <span className="text-xs font-medium text-orange-300">Building Your App</span>
                                 </div>
                                 <button
-                                  onClick={() => setCollapsedOps(prev => { const n = new Set(prev); if (n.has(msg.id)) { n.delete(msg.id); } else { n.add(msg.id); } return n; })}
+                                  onClick={() => setExpandedOps(prev => { const n = new Set(prev); if (n.has(msg.id)) { n.delete(msg.id); } else { n.add(msg.id); } return n; })}
                                   className="text-xs text-gray-400 hover:text-gray-300 transition-colors inline-flex items-center space-x-1"
                                   title="Toggle operations"
                                 >
                                   <span className="font-mono">{msg.processingSteps.length} operations</span>
-                                  <svg className={`w-3 h-3 transform transition-transform ${collapsedOps.has(msg.id) ? '' : 'rotate-180'}`} fill="currentColor" viewBox="0 0 20 20">
+                                  <svg className={`w-3 h-3 transform transition-transform ${expandedOps.has(msg.id) ? 'rotate-180' : ''}`} fill="currentColor" viewBox="0 0 20 20">
                                     <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.19l3.71-3.96a.75.75 0 011.08 1.04l-4.25 4.53a.75.75 0 01-1.08 0L5.21 8.27a.75.75 0 01.02-1.06z" clipRule="evenodd" />
                                   </svg>
                                 </button>
                               </div>
 
-                              {!collapsedOps.has(msg.id) && (
+                              {expandedOps.has(msg.id) && (
                                 <>
                                   {/* Premium Progress Bar */}
                                   <div className="mb-4">
@@ -776,6 +809,7 @@ export default function AiAppStudio() {
                   </div>
                 </motion.div>
               )}
+              <div ref={messagesEndRef} />
             </div>
 
             {/* Professional Input Area */}
@@ -835,84 +869,10 @@ export default function AiAppStudio() {
 
       <div className="flex-1 flex items-center justify-center p-8">
         <div className="relative group">
-          {/* Phone Frame Container with Premium Shadow and Border */}
-          <div className="relative w-[300px] h-[620px] bg-[#1a1a1a] rounded-[3rem] shadow-[0_0_0_4px_#3a3a3a,0_0_0_8px_#1a1a1a,0_25px_50px_-12px_rgba(0,0,0,0.5)] overflow-hidden border-[6px] border-[#2a2a2a]">
-
-            {/* Dynamic Island */}
-            <div className="absolute top-[14px] left-1/2 transform -translate-x-1/2 w-[90px] h-[25px] bg-black rounded-full z-50 flex items-center justify-center transition-all duration-300 group-hover:w-[100px]">
-              <div className="w-full h-full relative">
-                <div className="absolute right-2.5 top-1/2 transform -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#1a1d26]/80"></div>
-              </div>
-            </div>
-
-            {/* Screen Content */}
-            <div className="w-full h-full bg-black rounded-[2.5rem] overflow-hidden relative">
-
-              {/* Immersive iOS Status Bar (Edge-to-Edge) */}
-              <div className="absolute top-[14px] left-0 right-0 h-[25px] z-40 flex justify-between items-center px-7 text-white pointer-events-none mix-blend-difference">
-                <span className="text-[12px] font-semibold tracking-wide pl-1 leading-none">9:41</span>
-                <div className="flex items-center space-x-2 pr-1">
-                  {/* Signal Bars */}
-                  <div className="flex items-end space-x-[1.5px] h-[9px]">
-                    <div className="w-[2.5px] h-[3px] bg-white rounded-[0.5px]"></div>
-                    <div className="w-[2.5px] h-[5px] bg-white rounded-[0.5px]"></div>
-                    <div className="w-[2.5px] h-[7px] bg-white rounded-[0.5px]"></div>
-                    <div className="w-[2.5px] h-[9px] bg-white rounded-[0.5px]"></div>
-                  </div>
-
-                  {/* Battery Percentage Pill */}
-                  <div className="flex items-center justify-center bg-white/20 backdrop-blur-md border border-white/10 rounded-full px-1.5 h-[13px] min-w-[24px]">
-                    <span className="text-[8px] font-bold text-white leading-none pt-[1px]">64</span>
-                  </div>
-                </div>
-              </div>
-
-              {previewUrl ? (
-                <iframe
-                  src={previewUrl}
-                  className="border-none bg-white"
-                  title="App Preview"
-                  style={{
-                    width: '375px',
-                    height: '775px',
-                    transform: 'scale(0.8)',
-                    transformOrigin: 'top left',
-                    borderRadius: '2.5rem'
-                  }}
-                  onError={(e) => {
-                    console.error('Iframe failed to load:', e);
-                  }}
-                />
-              ) : (
-                <div className="flex flex-col items-center justify-center h-full bg-gradient-to-br from-[#0f1116] to-[#1a1d26] text-center p-6">
-                  <div className="w-16 h-16 mb-4 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center shadow-lg">
-                    {isGenerating ? (
-                      <div className="w-8 h-8 border-2 border-orange-500/50 border-t-orange-500 rounded-full animate-spin" />
-                    ) : (
-                      <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-orange-500 to-red-500 opacity-80" />
-                    )}
-                  </div>
-                  <h3 className="text-white font-medium text-lg mb-2">
-                    {isGenerating ? "Building App..." : "Ready to Preview"}
-                  </h3>
-                  <p className="text-gray-400 text-sm font-light leading-relaxed">
-                    {isGenerating
-                      ? "Your AI-generated app is being compiled."
-                      : "Describe your idea to generate a new app."}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Premium Side Buttons */}
-            <div className="absolute -left-[10px] top-24 w-[4px] h-7 bg-[#3a3a3a] rounded-l-md shadow-sm"></div> {/* Mute */}
-            <div className="absolute -left-[10px] top-40 w-[4px] h-14 bg-[#3a3a3a] rounded-l-md shadow-sm"></div> {/* Vol Up */}
-            <div className="absolute -left-[10px] top-56 w-[4px] h-14 bg-[#3a3a3a] rounded-l-md shadow-sm"></div> {/* Vol Down */}
-            <div className="absolute -right-[10px] top-44 w-[4px] h-20 bg-[#3a3a3a] rounded-r-md shadow-sm"></div> {/* Power */}
-
-            {/* Glass Reflection Effect */}
-            <div className="absolute inset-0 rounded-[3rem] pointer-events-none ring-1 ring-white/5 bg-gradient-to-tr from-white/5 to-transparent opacity-50"></div>
-          </div>
+          <PhonePreview
+            previewUrl={previewUrl}
+            isGenerating={isGenerating}
+          />
 
           {/* Code Viewer Overlay */}
           < AnimatePresence >
@@ -927,7 +887,7 @@ export default function AiAppStudio() {
                 <div className="h-full w-full max-w-7xl mx-auto p-6">
                   <div className="h-full bg-[#0e1014] rounded-2xl border border-white/10 shadow-2xl overflow-hidden">
                     <CodeViewer
-                      requestId={currentRequestId}
+                      conversationId={currentConversationId}
                       onClose={() => setShowCode(false)}
                     />
                   </div>
