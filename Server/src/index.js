@@ -1,16 +1,16 @@
+const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 const express = require('express')
 const cors = require('cors')
 const admin = require('firebase-admin')
 const key = require('../config/firebase-service-key.json')
 const axios = require('axios')
-const { GoogleGenerativeAI } = require('@google/generative-ai');
-const { OpenRouter } = require("@openrouter/sdk");
+const Groq = require('groq-sdk');
 const system_prompt = require('./systemprompt')
 const E2BManager = require('../parser/e2binteg')
 const MessageProcessor = require('../parser/messageProcessor')
 const app = express();
 const fs = require('fs');
-const path = require('path');
 
 // Store active sandbox instances
 const activeSandboxes = new Map();
@@ -189,9 +189,9 @@ app.post('/api/stream-prompt', async (req, res) => {
       finalPrompt = `${finalPrompt}\n${fileContext}\n\nIMPORTANT: Based on the user's request, modify the existing files or create new ones. If you modify a file, you MUST output the COMPLETE file content. Only output files that need to be changed.`;
     }
 
-    // Initialize OpenRouter
-    const openrouter = new OpenRouter({
-      apiKey: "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"
+    // Initialize Groq SDK
+    const groq = new Groq({
+      apiKey: process.env.GROQ_API_KEY
     });
 
     // Initialize E2B Manager if not already active
@@ -237,19 +237,18 @@ app.post('/api/stream-prompt', async (req, res) => {
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Generating your app with AI...', requestId })}\n\n`);
 
-    // Prepare messages for OpenRouter
+    // Prepare messages for Groq
     const messages = [
       { role: "system", content: system_prompt },
       ...history.map(msg => ({ role: msg.role === 'model' ? 'assistant' : msg.role, content: msg.parts[0].text })),
       { role: "user", content: finalPrompt }
     ];
 
-    // Generate content stream using OpenRouter
-    const stream = await openrouter.chat.send({
-      model: "nex-agi/deepseek-v3.1-nex-n1:free",
+    // Generate content stream using Groq SDK
+    const stream = await groq.chat.completions.create({
+      model: "moonshotai/kimi-k2-instruct",
       messages: messages,
       stream: true,
-      
     });
 
     // Process stream
@@ -275,7 +274,7 @@ app.post('/api/stream-prompt', async (req, res) => {
         console.log(`[STREAM-${requestId}] Token usage:`, chunk.usage);
       }
     }
-    
+    fs.writeFileSync(`./ex.md`, modelResponse);
 
     // Finalize message processing
     messageProcessor.finalize();

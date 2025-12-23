@@ -25,6 +25,15 @@ export default function PhonePreview({ previewUrl, isGenerating }) {
         return () => window.removeEventListener('message', handleMessage);
     }, []);
 
+    // Phone dimensions - optimized to show full content without cutting
+    // iPhone 14 Pro resolution: 393 x 852 (logical pixels)
+    // We use a scale factor to fit in our display
+    const PHONE_WIDTH = 300;
+    const PHONE_HEIGHT = 650; // Increased to show bottom tabs properly
+    const SCALE = 0.76; // Adjusted scale for proper fit
+    const IFRAME_WIDTH = Math.round(PHONE_WIDTH / SCALE); // ~395px
+    const IFRAME_HEIGHT = Math.round(PHONE_HEIGHT / SCALE); // ~855px
+
     return (
         <div className="relative group">
             {/* Reload Button */}
@@ -39,7 +48,10 @@ export default function PhonePreview({ previewUrl, isGenerating }) {
             </div>
 
             {/* Phone Frame Container */}
-            <div className="relative w-[300px] h-[620px] bg-[#1a1a1a] rounded-[3rem] shadow-[0_0_0_4px_#3a3a3a,0_0_0_8px_#1a1a1a,0_25px_50px_-12px_rgba(0,0,0,0.5)] overflow-hidden border-[6px] border-[#2a2a2a]">
+            <div
+                className="relative bg-[#1a1a1a] rounded-[3rem] shadow-[0_0_0_4px_#3a3a3a,0_0_0_8px_#1a1a1a,0_25px_50px_-12px_rgba(0,0,0,0.5)] border-[6px] border-[#2a2a2a]"
+                style={{ width: `${PHONE_WIDTH}px`, height: `${PHONE_HEIGHT}px` }}
+            >
 
                 {/* Premium Side Buttons */}
                 <div className="absolute -left-[10px] top-24 w-[4px] h-7 bg-[#3a3a3a] rounded-l-md shadow-sm"></div>
@@ -81,15 +93,17 @@ export default function PhonePreview({ previewUrl, isGenerating }) {
                         <iframe
                             key={`${previewUrl}-${iframeKey}`}
                             src={previewUrl}
-                            className="border-none absolute inset-0"
+                            className="border-none absolute top-0 left-0"
                             title="App Preview"
+                            scrolling="no"
                             style={{
-                                width: '375px',
-                                height: '775px',
-                                transform: 'scale(0.8)',
+                                width: `${IFRAME_WIDTH}px`,
+                                height: `${IFRAME_HEIGHT}px`,
+                                transform: `scale(${SCALE})`,
                                 transformOrigin: 'top left',
                                 backgroundColor: '#000000',
                                 borderRadius: '2.5rem',
+                                overflow: 'hidden',
                             }}
                             onError={(e) => {
                                 console.error('Iframe failed to load:', e);
