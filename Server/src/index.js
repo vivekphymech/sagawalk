@@ -7,10 +7,20 @@ const key = require('../config/firebase-service-key.json')
 const axios = require('axios')
 const Groq = require('groq-sdk');
 const system_prompt = require('./systemprompt')
+const { generateComponentContext, generateComponentReminder } = require('./componentPrompt')
 const E2BManager = require('../parser/e2binteg')
 const MessageProcessor = require('../parser/messageProcessor')
 const app = express();
 const fs = require('fs');
+
+// Import security utilities
+const {
+  validateComponents,
+  sanitizeComponentCode,
+  validateConversationId,
+  validatePrompt,
+  streamPromptRateLimiter
+} = require('../utils/securityUtils');
 
 // Store active sandbox instances
 const activeSandboxes = new Map();
@@ -135,12 +145,13 @@ app.get('/api/files/:conversationId', async (req, res) => {
   }
 })
 
-// New streaming endpoint
-app.post('/api/stream-prompt', async (req, res) => {
+// New streaming endpoint with security validation
+app.post('/api/stream-prompt', authhandler, async (req, res) => {
   const { prompt, conversationId, components } = req.body;
+  const userId = req.user.uid;
   const requestId = `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
   const startTime = Date.now();
-  console.log(`[STREAM-${requestId}] Received new streaming prompt request`);
+  console.log(`[STREAM-${requestId}] Received new streaming prompt request from user: ${userId}`);
 
   // Set up Server-Sent Events
   res.writeHead(200, {
@@ -150,6 +161,68 @@ app.post('/api/stream-prompt', async (req, res) => {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Cache-Control'
   });
+
+  // Rate limiting check
+  const rateLimitResult = streamPromptRateLimiter.checkLimit(userId);
+  if (!rateLimitResult.allowed) {
+    console.log(`[STREAM-${requestId}] Rate limit exceeded for user: ${userId}`);
+    res.write(`data: ${JSON.stringify({
+      type: 'error',
+      message: `Rate limit exceeded. Please wait ${rateLimitResult.resetIn} seconds before trying again.`,
+      requestId
+    })}\n\n`);
+    res.end();
+    return;
+  }
+
+  // Validate prompt
+  const promptValidation = validatePrompt(prompt);
+  if (!promptValidation.isValid) {
+    res.write(`data: ${JSON.stringify({
+      type: 'error',
+      message: promptValidation.error,
+      requestId
+    })}\n\n`);
+    res.end();
+    return;
+  }
+
+  // Validate conversation ID if provided
+  if (conversationId && !conversationId.startsWith('temp_')) {
+    const convValidation = validateConversationId(conversationId);
+    if (!convValidation.isValid) {
+      res.write(`data: ${JSON.stringify({
+        type: 'error',
+        message: convValidation.error,
+        requestId
+      })}\n\n`);
+      res.end();
+      return;
+    }
+  }
+
+  // Validate and sanitize components if provided
+  let sanitizedComponents = [];
+  if (components && components.length > 0) {
+    const componentValidation = validateComponents(components);
+    if (!componentValidation.isValid) {
+      console.log(`[STREAM-${requestId}] Invalid components detected:`, componentValidation.invalidComponents);
+      res.write(`data: ${JSON.stringify({
+        type: 'error',
+        message: `Invalid components detected: ${componentValidation.invalidComponents.map(c => c.name).join(', ')}`,
+        details: componentValidation.invalidComponents,
+        requestId
+      })}\n\n`);
+      res.end();
+      return;
+    }
+
+    // Sanitize component code
+    sanitizedComponents = components.map(c => ({
+      ...c,
+      code: c.code ? sanitizeComponentCode(c.code) : undefined
+    }));
+  }
 
   let e2bparse = null;
 
@@ -179,9 +252,19 @@ app.post('/api/stream-prompt', async (req, res) => {
     }
 
     let finalPrompt = prompt;
-    if (components && components.length > 0) {
-      const componentInstructions = components.map(c => `Component: ${c.name}\nCategory: ${c.category}\nCode:\n${c.code}`).join('\n\n');
-      finalPrompt = `I have selected the following components to use in my project. These components are provided with Tailwind CSS classes for brevity. Please convert these styles to Vanilla CSS when generating the final app code. Do NOT use Tailwind CSS in the output.\n\n${componentInstructions}\n\n---\n\nUser Prompt: ${prompt}`;
+    if (sanitizedComponents && sanitizedComponents.length > 0) {
+      // Generate rich, type-specific component context using the new system
+      const componentContext = generateComponentContext(sanitizedComponents);
+
+      finalPrompt = `${componentContext}
+
+---
+
+## USER REQUEST
+
+${prompt}`;
+
+      console.log(`[STREAM-${requestId}] Injected component context for ${sanitizedComponents.length} components`);
     }
 
     // Append file context to the prompt if available

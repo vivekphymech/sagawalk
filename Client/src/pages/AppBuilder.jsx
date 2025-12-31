@@ -7,6 +7,9 @@ import { auth } from "../firebase/firebaseconfig";
 import CartSidebar from "../components/CartSidebar";
 import { projectService } from "../services/projectService";
 import PhonePreview from "../components/PhonePreview";
+import CodeViewer from "../components/CodeViewer";
+
+// Simple temp ID - crypto.randomUUID() is already cryptographically secure
 const generateTempId = () => `temp_${crypto.randomUUID()}`;
 
 export default function AiAppStudio() {
@@ -208,106 +211,108 @@ export default function AiAppStudio() {
           </div>
         </motion.div>
       )}
-      {/* Premium Toggle Buttons */}
-      <div className="absolute top-6 right-6 flex space-x-2 z-30">
-        {/* Conversation History Button */}
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={() => navigate('/history')}
-          className="group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white"
-        >
-          <div className="relative flex items-center space-x-2">
-            <History className="h-4 w-4" />
-            <span className="text-sm font-medium tracking-wide">History</span>
-          </div>
-        </motion.button>
-        {/* Component Library Button */}
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={handleOpenComponents}
-          disabled={!user}
-          className="group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <div className="relative flex items-center space-x-2">
-            <Library className="h-4 w-4" />
-            <span className="text-sm font-medium tracking-wide">Components</span>
-          </div>
-        </motion.button>
-        {/* Cart Button */}
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={handleOpenCart}
-          disabled={!user}
-          className="group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <div className="relative flex items-center space-x-2">
-            <ShoppingCart className="h-4 w-4" />
-            <span className="text-sm font-medium tracking-wide">Cart ({cart.length})</span>
-          </div>
-        </motion.button>
-        {/* Chat View Button */}
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={() => setShowCode(false)}
-          className={`group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm ${!showCode
-            ? "bg-gradient-to-r from-orange-500/90 to-red-500/90 border-orange-400/50 text-white shadow-orange-500/25"
-            : "bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white"
-            }`}
-        >
-          {/* Premium glow effect for active state */}
-          {!showCode && (
-            <div className="absolute inset-0 bg-gradient-to-r from-orange-400/20 to-red-400/20 blur-sm" />
-          )}
+      {/* Premium Toggle Buttons - Hidden when Code View is active */}
+      {!showCode && (
+        <div className="absolute top-6 right-6 flex space-x-2 z-30">
+          {/* Conversation History Button */}
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={() => navigate('/history')}
+            className="group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white"
+          >
+            <div className="relative flex items-center space-x-2">
+              <History className="h-4 w-4" />
+              <span className="text-sm font-medium tracking-wide">History</span>
+            </div>
+          </motion.button>
+          {/* Component Library Button */}
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={handleOpenComponents}
+            disabled={!user}
+            className="group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <div className="relative flex items-center space-x-2">
+              <Library className="h-4 w-4" />
+              <span className="text-sm font-medium tracking-wide">Components</span>
+            </div>
+          </motion.button>
+          {/* Cart Button */}
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={handleOpenCart}
+            disabled={!user}
+            className="group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <div className="relative flex items-center space-x-2">
+              <ShoppingCart className="h-4 w-4" />
+              <span className="text-sm font-medium tracking-wide">Cart ({cart.length})</span>
+            </div>
+          </motion.button>
+          {/* Chat View Button */}
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={() => setShowCode(false)}
+            className={`group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm ${!showCode
+              ? "bg-gradient-to-r from-orange-500/90 to-red-500/90 border-orange-400/50 text-white shadow-orange-500/25"
+              : "bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white"
+              }`}
+          >
+            {/* Premium glow effect for active state */}
+            {!showCode && (
+              <div className="absolute inset-0 bg-gradient-to-r from-orange-400/20 to-red-400/20 blur-sm" />
+            )}
 
-          <div className="relative flex items-center space-x-2">
-            <MessageSquare className="h-4 w-4" />
-            <span className="text-sm font-medium tracking-wide">Chat</span>
-          </div>
+            <div className="relative flex items-center space-x-2">
+              <MessageSquare className="h-4 w-4" />
+              <span className="text-sm font-medium tracking-wide">Chat</span>
+            </div>
 
-          {/* Active indicator */}
-          {!showCode && (
-            <motion.div
-              layoutId="activeTab"
-              className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-orange-300 to-red-300"
-              transition={{ type: "spring", damping: 15, stiffness: 200 }}
-            />
-          )}
-        </motion.button>
+            {/* Active indicator */}
+            {!showCode && (
+              <motion.div
+                layoutId="activeTab"
+                className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-orange-300 to-red-300"
+                transition={{ type: "spring", damping: 15, stiffness: 200 }}
+              />
+            )}
+          </motion.button>
 
-        {/* Code View Button */}
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={() => setShowCode(true)}
-          className={`group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm ${showCode
-            ? "bg-gradient-to-r from-blue-500/90 to-indigo-500/90 border-blue-400/50 text-white shadow-blue-500/25"
-            : "bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white"
-            }`}
-        >
-          {/* Premium glow effect for active state */}
-          {showCode && (
-            <div className="absolute inset-0 bg-gradient-to-r from-blue-400/20 to-indigo-400/20 blur-sm" />
-          )}
+          {/* Code View Button */}
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={() => setShowCode(true)}
+            className={`group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm ${showCode
+              ? "bg-gradient-to-r from-blue-500/90 to-indigo-500/90 border-blue-400/50 text-white shadow-blue-500/25"
+              : "bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white"
+              }`}
+          >
+            {/* Premium glow effect for active state */}
+            {showCode && (
+              <div className="absolute inset-0 bg-gradient-to-r from-blue-400/20 to-indigo-400/20 blur-sm" />
+            )}
 
-          <div className="relative flex items-center space-x-2">
-            <Code className="h-4 w-4" />
-            <span className="text-sm font-medium tracking-wide">Code</span>
-          </div>
+            <div className="relative flex items-center space-x-2">
+              <Code className="h-4 w-4" />
+              <span className="text-sm font-medium tracking-wide">Code</span>
+            </div>
 
-          {/* Active indicator */}
-          {showCode && (
-            <motion.div
-              layoutId="activeTab"
-              className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-blue-300 to-indigo-300"
-              transition={{ type: "spring", damping: 15, stiffness: 200 }}
-            />
-          )}
-        </motion.button>
-      </div>
+            {/* Active indicator */}
+            {showCode && (
+              <motion.div
+                layoutId="activeTab"
+                className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-blue-300 to-indigo-300"
+                transition={{ type: "spring", damping: 15, stiffness: 200 }}
+              />
+            )}
+          </motion.button>
+        </div>
+      )}
 
       {/* Chat Sidebar */}
       <AnimatePresence>
@@ -867,48 +872,42 @@ export default function AiAppStudio() {
         )}
       </AnimatePresence>
 
-      <div className="flex-1 flex items-center justify-center p-8">
-        <div className="relative group">
-          <PhonePreview
-            previewUrl={previewUrl}
-            isGenerating={isGenerating}
-          />
+      {/* Code Viewer Overlay - Full screen overlay */}
+      <AnimatePresence>
+        {showCode && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 bg-[#0b0c0f] z-50"
+          >
+            <CodeViewer
+              conversationId={currentConversationId}
+              onClose={() => setShowCode(false)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-          {/* Code Viewer Overlay */}
-          < AnimatePresence >
-            {showCode && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ type: "spring", damping: 20 }}
-                className="absolute inset-0 bg-[#0b0c0f]/95 backdrop-blur-sm z-30"
-              >
-                <div className="h-full w-full max-w-7xl mx-auto p-6">
-                  <div className="h-full bg-[#0e1014] rounded-2xl border border-white/10 shadow-2xl overflow-hidden">
-                    <CodeViewer
-                      conversationId={currentConversationId}
-                      onClose={() => setShowCode(false)}
-                    />
-                  </div>
-                </div>
-              </motion.div>
-            )
-            }
-          </AnimatePresence >
+      {/* Phone Preview - Hidden when Code View is active */}
+      {!showCode && (
+        <div className="flex-1 flex items-center justify-center p-8">
+          <div className="relative group">
+            <PhonePreview
+              previewUrl={previewUrl}
+              isGenerating={isGenerating}
+            />
 
-          {
-            showCart && (
-              <CartSidebar
-                cart={cart}
-                onRemove={handleRemoveFromCart}
-                onClose={() => setShowCart(false)}
-              />
-            )
-          }
-
-        </div >
-      </div >
+            <CartSidebar
+              cart={cart}
+              onRemove={handleRemoveFromCart}
+              onClose={() => setShowCart(false)}
+              isOpen={showCart}
+            />
+          </div>
+        </div>
+      )}
     </div >
   );
 }

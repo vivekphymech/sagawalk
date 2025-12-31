@@ -173,17 +173,27 @@ export const GenerationProvider = ({ children }) => {
     }
 
     try {
+      // Get the cart/project components
       const project = projectService.getProject(conversationIdToUse);
+
+      // Get the user's ID token for authentication
+      const token = await user.getIdToken();
 
       const response = await fetch('http://localhost:5000/api/stream-prompt', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
         },
         body: JSON.stringify({ prompt: input, components: project, conversationId: conversationIdToUse })
       });
 
       if (!response.ok) {
+        if (response.status === 401) {
+          throw new Error('Authentication required. Please log in again.');
+        } else if (response.status === 429) {
+          throw new Error('Too many requests. Please wait a moment before trying again.');
+        }
         throw new Error('Network response was not ok');
       }
 
