@@ -25,12 +25,23 @@ const validateComponent = (component) => {
 };
 
 const getProject = (projectId) => {
-  if (!projectId) return [];
+  console.log(`[ProjectService] 🔍 getProject called with projectId: "${projectId}"`);
+  if (!projectId) {
+    console.log(`[ProjectService] ⚠️ No projectId provided, returning empty array`);
+    return [];
+  }
 
   const projectKey = getProjectKey(projectId);
+  console.log(`[ProjectService] 🔑 Looking for key: "${projectKey}"`);
+
   try {
     const project = localStorage.getItem(projectKey);
-    return project ? JSON.parse(project) : [];
+    const parsed = project ? JSON.parse(project) : [];
+    console.log(`[ProjectService] 📦 Found ${parsed.length} components for "${projectId}"`);
+    if (parsed.length > 0) {
+      console.log(`[ProjectService] 📋 Components:`, parsed.map(c => ({ name: c.name, type: c.type, hasCode: !!c.code })));
+    }
+    return parsed;
   } catch (error) {
     console.error('[ProjectService] Failed to parse project:', error);
     return [];
@@ -45,18 +56,27 @@ const saveProject = (projectId, project) => {
 };
 
 const addComponent = (projectId, component) => {
+  console.log(`[ProjectService] ➕ addComponent called:`);
+  console.log(`[ProjectService]   - projectId: "${projectId}"`);
+  console.log(`[ProjectService]   - component name: "${component.name}"`);
+  console.log(`[ProjectService]   - component type: "${component.type}"`);
+  console.log(`[ProjectService]   - has code: ${!!component.code}`);
+
   if (!projectId) {
-    console.error('[ProjectService] No project ID provided');
+    console.error('[ProjectService] ❌ No project ID provided');
     return [];
   }
 
   // Basic validation
   if (!validateComponent(component)) {
-    console.error('[ProjectService] Component validation failed');
+    console.error('[ProjectService] ❌ Component validation failed for:', component);
     return getProject(projectId);
   }
 
   const project = getProject(projectId);
+  console.log(`[ProjectService]   - existing components count: ${project.length}`);
+  console.log(`[ProjectService]   - existing components:`, project.map(c => `${c.name} (${c.type})`));
+
   const componentWithId = {
     ...component,
     id: component.id || crypto.randomUUID(),
@@ -72,9 +92,14 @@ const addComponent = (projectId, component) => {
   if (!isDuplicate) {
     project.push(componentWithId);
     saveProject(projectId, project);
-    console.log('[ProjectService] Component added:', componentWithId.name);
+    console.log(`[ProjectService] ✅ Component added: "${componentWithId.name}" (total: ${project.length})`);
+
+    // Verify it was saved correctly
+    const verifyProject = getProject(projectId);
+    console.log(`[ProjectService] 🔍 Verification - saved components: ${verifyProject.length}`);
+    console.log(`[ProjectService] 🔍 Verification - names:`, verifyProject.map(c => c.name));
   } else {
-    console.log('[ProjectService] Duplicate component skipped:', component.name);
+    console.log(`[ProjectService] ⚠️ Duplicate component skipped: "${component.name}"`);
   }
 
   return project;

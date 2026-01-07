@@ -117,12 +117,31 @@ function groupComponentsByType(components) {
 function buildComponentCatalog(components) {
     return components.map((component, index) => {
         const typeLabel = getTypeLabel(component.type || component.category);
+
+        // Build properties section if properties exist (contains actual styling info like Tailwind classes)
+        let propertiesSection = '';
+        if (component.properties && Object.keys(component.properties).length > 0) {
+            const propsFormatted = Object.entries(component.properties)
+                .map(([key, value]) => {
+                    // Special handling for 'color' which contains Tailwind CSS classes
+                    if (key === 'color' && typeof value === 'string' && value.includes('bg-')) {
+                        return `  - **tailwindClasses** (Tailwind CSS styling): \`${value}\``;
+                    }
+                    return `  - **${key}**: \`${value}\``;
+                })
+                .join('\n');
+            propertiesSection = `
+**Properties to use**:
+${propsFormatted}
+`;
+        }
+
         return `
 #### Component ${index + 1}: **${component.name}**
 - **Type**: ${typeLabel}
 - **Category**: ${component.category || 'UI Component'}
 - **Usage**: Use this ${typeLabel.toLowerCase()} component wherever a ${typeLabel.toLowerCase()} is needed in the app.
-
+${propertiesSection}
 \`\`\`tsx
 ${component.code}
 \`\`\`
@@ -143,10 +162,19 @@ function buildTypeSpecificInstructions(groupedComponents) {
 
 **Integration Requirements**:
 - Use these button components for ALL interactive buttons in the app
+- **IMPORTANT**: Apply the \`tailwindClasses\` from the properties section - these contain the exact NativeWind/Tailwind CSS styles for each button
+- The tailwindClasses define: background color, text color, border, rounded corners, shadows, hover states, etc.
 - Primary actions should use the primary variant/style
 - Match button sizing to the app's scale requirements
 - Preserve hover/press states and animations
 - Apply to: CTAs, form submissions, navigation triggers, action buttons
+
+**Example Usage**:
+\`\`\`tsx
+<TouchableOpacity className="{tailwindClasses from properties}">
+  <Text>{label from properties}</Text>
+</TouchableOpacity>
+\`\`\`
 `);
     }
 

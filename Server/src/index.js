@@ -203,10 +203,15 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
 
   // Validate and sanitize components if provided
   let sanitizedComponents = [];
+  console.log(`[STREAM-${requestId}] 🧩 Components received:`, components ? components.length : 0);
   if (components && components.length > 0) {
+    console.log(`[STREAM-${requestId}] 📦 Component names:`, components.map(c => c.name).join(', '));
+    console.log(`[STREAM-${requestId}] 📦 Component types:`, components.map(c => c.type).join(', '));
+    console.log(`[STREAM-${requestId}] 📦 Components have code:`, components.map(c => c.code ? `${c.name}: ${c.code.length} chars` : `${c.name}: NO CODE`).join(', '));
+
     const componentValidation = validateComponents(components);
     if (!componentValidation.isValid) {
-      console.log(`[STREAM-${requestId}] Invalid components detected:`, componentValidation.invalidComponents);
+      console.log(`[STREAM-${requestId}] ❌ Invalid components detected:`, componentValidation.invalidComponents);
       res.write(`data: ${JSON.stringify({
         type: 'error',
         message: `Invalid components detected: ${componentValidation.invalidComponents.map(c => c.name).join(', ')}`,
@@ -222,6 +227,9 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
       ...c,
       code: c.code ? sanitizeComponentCode(c.code) : undefined
     }));
+    console.log(`[STREAM-${requestId}] ✅ Sanitized ${sanitizedComponents.length} components successfully`);
+  } else {
+    console.log(`[STREAM-${requestId}] ℹ️ No components provided in request`);
   }
 
   let e2bparse = null;
@@ -264,7 +272,8 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
 
 ${prompt}`;
 
-      console.log(`[STREAM-${requestId}] Injected component context for ${sanitizedComponents.length} components`);
+      console.log(`[STREAM-${requestId}] 🎨 Injected component context for ${sanitizedComponents.length} components`);
+      console.log(`[STREAM-${requestId}] 📝 Component context preview (first 500 chars):\n${componentContext.substring(0, 500)}...`);
     }
 
     // Append file context to the prompt if available
@@ -543,7 +552,7 @@ app.post('/api/recreate-app/:conversationId', authhandler, async (req, res) => {
   res.end();
 });
 
-// Endpoint to get user's conversations
+// Endpoint to get user's conversations5
 app.get('/api/conversations', authhandler, async (req, res) => {
   console.log('📄 [API] Getting conversations for user:', req.user.uid);
   try {

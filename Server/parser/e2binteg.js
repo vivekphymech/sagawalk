@@ -10,8 +10,8 @@ class E2BManager {
             (command) => this.runCommand(command),
             (folderPath) => this.createFolder(folderPath)
         );
-        this.expoUrl = null;
-        this.sandboxCreationTime = null;
+            this.expoUrl = null;
+            this.sandboxCreationTime = null;
         this.operationStartTime = null;
 
         // Configuration options
@@ -29,6 +29,7 @@ class E2BManager {
         if (this.sandbox) {
             console.log('[E2B] Sandbox already running.');
             return;
+
         }
 
         const startTime = Date.now();
@@ -71,7 +72,7 @@ class E2BManager {
 
     async stopSandbox() {
         if (!this.sandbox) {
-            console.log('[E2B] Sandbox not running.');
+            // console.log('[E2B] Sandbox not running.');
             return;
         }
         try {
@@ -123,7 +124,7 @@ class E2BManager {
         try {
             const result = await this.sandbox.commands.run(command);
             const duration = Date.now() - startTime;
-            console.log(`[E2B] Command "${command}" executed successfully in ${duration}ms`);
+
             if (result.stdout) console.log(`[E2B] stdout: ${result.stdout}`);
             if (result.stderr) console.error(`[E2B] stderr: ${result.stderr}`);
             return result;
@@ -146,7 +147,6 @@ class E2BManager {
 
         const startTime = Date.now();
         const contentSize = content ? content.length : 0;
-        console.log(`[E2B] Writing file: ${filePath} (${contentSize} characters)`);
 
         await this.sandbox.files.write(filePath, content)
 
@@ -184,7 +184,7 @@ class E2BManager {
                     console.log('[E2B] Port cleanup note:', e.message);
                 }
 
-                
+
 
                 // 2️⃣ Start Expo server (don't await - let it run in background)
                 this.sandbox.commands.run('npx expo start --web --port 8081', {
@@ -224,10 +224,9 @@ class E2BManager {
     async processChunk(chunk) {
         const startTime = Date.now();
         const chunkSize = chunk ? chunk.length : 0;
-        console.log(`[E2B] Processing chunk of size ${chunkSize}`);
+
 
         return await this.executeWithRetry(async (attempt) => {
-            console.log(`[E2B] Attempt ${attempt}: Processing chunk`);
 
             await this.executeWithTimeout(
                 this.parser.processchunk(chunk),
@@ -236,7 +235,6 @@ class E2BManager {
             );
 
             const duration = Date.now() - startTime;
-            console.log(`[E2B] Chunk processed successfully in ${duration}ms`);
         }, 'processChunk', { chunkSize });
     }
 

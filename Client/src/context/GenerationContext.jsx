@@ -152,6 +152,16 @@ export const GenerationProvider = ({ children }) => {
       }
     }
 
+    // ⭐ IMPORTANT: Get components BEFORE any conversation ID changes
+    // This ensures we retrieve components from the temp ID before migration
+    const originalIdForComponents = conversationIdToUse;
+    let projectComponents = projectService.getProject(originalIdForComponents);
+    console.log(`[GenerationContext] 🧩 Retrieved components for ID "${originalIdForComponents}":`, projectComponents?.length || 0);
+    if (projectComponents && projectComponents.length > 0) {
+      console.log(`[GenerationContext] 📦 Component names:`, projectComponents.map(c => c.name));
+      console.log(`[GenerationContext] 📦 Components have code:`, projectComponents.map(c => c.code ? `${c.name}: YES (${c.code.length} chars)` : `${c.name}: NO`));
+    }
+
     try {
       if (!conversationIdToUse || conversationIdToUse.startsWith('temp_')) {
         const newConversationId = await conversationService.createConversation(user.uid, input);
@@ -173,8 +183,9 @@ export const GenerationProvider = ({ children }) => {
     }
 
     try {
-      // Get the cart/project components
-      const project = projectService.getProject(conversationIdToUse);
+      // Use the components we already retrieved (before migration)
+      const project = projectComponents;
+      console.log(`[GenerationContext] 🚀 Sending ${project ? project.length : 0} components to server`);
 
       // Get the user's ID token for authentication
       const token = await user.getIdToken();
