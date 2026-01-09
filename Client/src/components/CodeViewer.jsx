@@ -131,7 +131,7 @@ const CodeViewer = ({ conversationId, onClose }) => {
     URL.revokeObjectURL(url);
   };
 
-  // Render file tree recursively with premium styling
+  // Render file tree recursively with TE styling
   const renderTreeItem = (name, item, path = '', depth = 0) => {
     const fullPath = path ? `${path}/${name}` : name;
     const isExpanded = expandedFolders.has(fullPath);
@@ -144,17 +144,17 @@ const CodeViewer = ({ conversationId, onClose }) => {
           initial={{ opacity: 0, x: -10 }}
           animate={{ opacity: 1, x: 0 }}
           whileHover={{ x: 4 }}
-          className={`flex items-center px-3 py-2 text-sm cursor-pointer rounded-lg transition-all duration-200 group ${isSelected
-            ? 'bg-gradient-to-r from-blue-500/20 to-indigo-500/20 text-blue-300 border border-blue-500/30 shadow-lg shadow-blue-500/5'
-            : 'text-gray-300 hover:bg-white/5 border border-transparent hover:border-white/10'
+          className={`flex items-center px-3 py-2 text-xs cursor-pointer transition-all duration-100 border-2 mb-1 ${isSelected
+            ? 'bg-[#00D9FF] border-black text-black font-bold'
+            : 'bg-[#FAF8F3] border-transparent hover:border-black text-black/70'
             }`}
           style={{ paddingLeft: `${depth * 16 + 12}px` }}
           onClick={() => setSelectedFile(item.data)}
         >
-          <FileCode2 className={`h-4 w-4 mr-2.5 flex-shrink-0 transition-colors ${isSelected ? 'text-blue-400' : 'text-gray-500 group-hover:text-blue-400'}`} />
-          <span className="truncate">{name}</span>
+          <FileCode2 className={`h-4 w-4 mr-2.5 flex-shrink-0 ${isSelected ? 'text-black' : 'text-[#FF6B35]'}`} strokeWidth={2.5} />
+          <span className="truncate uppercase tracking-wider">{name}</span>
           {item.data.error && (
-            <span className="ml-2 px-1.5 py-0.5 bg-red-500/20 border border-red-500/30 text-red-400 text-xs rounded">⚠</span>
+            <span className="ml-2 px-1.5 py-0.5 bg-[#FF6B35] border border-black text-white text-[10px] font-bold">!</span>
           )}
         </motion.div>
       );
@@ -165,21 +165,21 @@ const CodeViewer = ({ conversationId, onClose }) => {
             initial={{ opacity: 0, x: -10 }}
             animate={{ opacity: 1, x: 0 }}
             whileHover={{ x: 2 }}
-            className={`flex items-center px-3 py-2 text-sm cursor-pointer rounded-lg transition-all duration-200 group ${isExpanded
-              ? 'text-amber-300 bg-amber-500/10 border border-amber-500/20'
-              : 'text-gray-300 hover:bg-white/5 border border-transparent hover:border-white/10'
+            className={`flex items-center px-3 py-2 text-xs cursor-pointer transition-all duration-100 border-2 mb-1 ${isExpanded
+              ? 'bg-[#FFD700] border-black text-black font-bold'
+              : 'bg-[#FAF8F3] border-transparent hover:border-black text-black/70'
               }`}
             style={{ paddingLeft: `${depth * 16 + 12}px` }}
             onClick={() => toggleFolder(fullPath)}
           >
             <motion.div
               animate={{ rotate: isExpanded ? 90 : 0 }}
-              transition={{ duration: 0.2 }}
+              transition={{ duration: 0.15 }}
             >
-              <ChevronRight className="h-4 w-4 mr-1 text-gray-500" />
+              <ChevronRight className="h-4 w-4 mr-1 text-black" strokeWidth={2.5} />
             </motion.div>
-            <Folder className={`h-4 w-4 mr-2.5 transition-colors ${isExpanded ? 'text-amber-400' : 'text-amber-500/70 group-hover:text-amber-400'}`} />
-            <span className="font-medium">{name}</span>
+            <Folder className={`h-4 w-4 mr-2.5 ${isExpanded ? 'text-black' : 'text-[#FFD700]'}`} strokeWidth={2.5} />
+            <span className="uppercase tracking-wider">{name}</span>
           </motion.div>
           <AnimatePresence>
             {isExpanded && (
@@ -187,7 +187,7 @@ const CodeViewer = ({ conversationId, onClose }) => {
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: 'auto', opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: 0.15 }}
                 className="overflow-hidden"
               >
                 {Object.entries(item.children)
@@ -218,88 +218,111 @@ const CodeViewer = ({ conversationId, onClose }) => {
   }, [selectedFile]);
 
   return (
-    <div className="h-full flex bg-gradient-to-br from-[#0b0c0f] via-[#12141b] to-[#171b24] text-white relative">
-      {/* Ambient Background Effects */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-0 left-1/4 w-96 h-96 bg-blue-500/5 rounded-full blur-3xl" />
-        <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-purple-500/5 rounded-full blur-3xl" />
-      </div>
+    <div className="h-full flex bg-[#1A1A1A] text-white relative font-mono">
+      {/* TE Code Viewer Styles */}
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Mono:wght@300;400;500&display=swap');
+        
+        .code-viewer-content * {
+          font-family: 'DM Mono', 'Space Mono', monospace !important;
+        }
+        
+        .te-code-scrollbar::-webkit-scrollbar {
+          width: 8px;
+          height: 8px;
+        }
+        
+        .te-code-scrollbar::-webkit-scrollbar-track {
+          background: #2A2A2A;
+        }
+        
+        .te-code-scrollbar::-webkit-scrollbar-thumb {
+          background: #FF6B35;
+          border-radius: 0;
+        }
+        
+        .te-code-scrollbar::-webkit-scrollbar-thumb:hover {
+          background: #FF8F5C;
+        }
+        
+        .te-scanlines {
+          background: repeating-linear-gradient(
+            0deg,
+            transparent,
+            transparent 2px,
+            rgba(0, 0, 0, 0.1) 2px,
+            rgba(0, 0, 0, 0.1) 4px
+          );
+          pointer-events: none;
+        }
+      `}</style>
 
       {/* File Tree Sidebar */}
       <motion.div
         initial={{ x: -20, opacity: 0 }}
         animate={{ x: 0, opacity: 1 }}
-        transition={{ duration: 0.3 }}
-        className="relative w-80 min-w-[280px] max-w-[320px] flex flex-col bg-gradient-to-br from-gray-900/95 via-gray-800/95 to-black/95 backdrop-blur-2xl border-r border-white/10 shadow-2xl z-10"
+        transition={{ duration: 0.2 }}
+        className="relative w-80 min-w-[280px] max-w-[320px] flex flex-col bg-[#FAF8F3] border-r-4 border-black z-10"
       >
         {/* Sidebar Header */}
-        <div className="p-4 border-b border-white/10">
+        <div className="p-4 border-b-3 border-black">
           {/* Top row with back button and title */}
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center space-x-3">
-              {/* Subtle Back Button */}
-              <motion.button
-                whileHover={{ scale: 1.05, x: -2 }}
-                whileTap={{ scale: 0.95 }}
+              {/* Back Button */}
+              <button
                 onClick={onClose}
-                className="p-2 rounded-lg bg-orange-500/10 hover:bg-orange-500/25 border border-orange-500/30 hover:border-orange-500/50 transition-all duration-300 group"
+                className="p-2 bg-[#FF6B35] border-2 border-black hover:translate-x-[-2px] hover:translate-y-[-2px] hover:shadow-[2px_2px_0_0_#000] transition-all"
                 title="Back to Chat"
               >
-                <ArrowLeft className="h-4 w-4 text-orange-400 group-hover:text-orange-300 transition-colors" />
-              </motion.button>
+                <ArrowLeft className="h-4 w-4 text-white" strokeWidth={2.5} />
+              </button>
 
               <div className="flex items-center space-x-2">
-                <div className="w-1 h-4 bg-gradient-to-b from-blue-500 to-indigo-500 rounded-full" />
-                <h3 className="font-medium text-white text-sm">Generated Files</h3>
+                <div className="w-1 h-5 bg-[#00D9FF]" />
+                <h3 className="font-bold text-black text-xs uppercase tracking-widest">Generated Files</h3>
               </div>
             </div>
 
-            <motion.button
-              whileHover={{ scale: 1.1, rotate: 180 }}
-              whileTap={{ scale: 0.9 }}
+            <button
               onClick={fetchFiles}
               disabled={loading}
-              className="p-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 transition-all duration-300 disabled:opacity-50"
+              className="p-2 bg-[#FAF8F3] border-2 border-black hover:bg-[#E0DDD5] disabled:opacity-50 transition-all"
               title="Refresh files"
             >
-              <RefreshCw className={`h-4 w-4 text-gray-400 ${loading ? 'animate-spin' : ''}`} />
-            </motion.button>
+              <RefreshCw className={`h-4 w-4 text-black ${loading ? 'animate-spin' : ''}`} strokeWidth={2.5} />
+            </button>
           </div>
 
-          {/* Premium Search Input */}
-          <div className="relative group">
-            <div className="absolute inset-0 bg-gradient-to-r from-blue-500/20 to-purple-500/20 rounded-xl blur-xl opacity-0 group-focus-within:opacity-100 transition-opacity duration-300" />
-            <div className="relative">
-              <Search className="h-4 w-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500 group-focus-within:text-blue-400 transition-colors" />
+          {/* Search Input */}
+          <div className="relative">
+            <div className="border-2 border-black bg-white flex items-center">
+              <Search className="h-4 w-4 ml-3 text-black/50" strokeWidth={2.5} />
               <input
                 type="text"
-                placeholder="Search files..."
+                placeholder="SEARCH FILES..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 bg-white/5 rounded-xl text-sm border border-white/10 focus:border-blue-500/50 focus:bg-white/10 focus:outline-none transition-all duration-300 placeholder:text-gray-500"
+                className="w-full px-3 py-2 bg-transparent text-xs font-medium placeholder-black/30 focus:outline-none uppercase tracking-wider text-black"
               />
             </div>
           </div>
 
           {/* File Counter Badge */}
           <div className="mt-3 flex items-center">
-            <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs">
-              <FileCode2 className="h-3 w-3 mr-1.5 text-blue-400" />
-              <span className="font-medium text-blue-300">{files.length}</span>
-              <span className="ml-1 text-gray-400">files</span>
-            </span>
+            <div className="px-3 py-1.5 bg-[#00D9FF] border-2 border-black inline-flex items-center">
+              <FileCode2 className="h-3 w-3 mr-1.5 text-black" strokeWidth={2.5} />
+              <span className="font-bold text-black text-[10px] uppercase tracking-wider">{files.length} Files</span>
+            </div>
           </div>
         </div>
 
         {/* File Tree */}
-        <div className="flex-1 overflow-y-auto p-3 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto p-3 te-code-scrollbar bg-[#E0DDD5]">
           {loading ? (
             <div className="flex flex-col items-center justify-center py-12">
-              <div className="relative">
-                <div className="w-10 h-10 border-2 border-blue-500/20 rounded-full" />
-                <div className="absolute inset-0 w-10 h-10 border-2 border-transparent border-t-blue-500 rounded-full animate-spin" />
-              </div>
-              <p className="mt-3 text-sm text-gray-400">Loading files...</p>
+              <div className="w-10 h-10 border-4 border-[#FF6B35] border-t-transparent animate-spin" style={{ borderRadius: 0 }} />
+              <p className="mt-3 text-xs text-black/50 uppercase tracking-widest">Loading files...</p>
             </div>
           ) : searchTerm ? (
             // Show filtered list when searching
@@ -310,14 +333,14 @@ const CodeViewer = ({ conversationId, onClose }) => {
                   initial={{ opacity: 0, x: -10 }}
                   animate={{ opacity: 1, x: 0 }}
                   whileHover={{ x: 4 }}
-                  className={`flex items-center px-3 py-2 text-sm cursor-pointer rounded-lg transition-all duration-200 ${selectedFile?.path === file.path
-                    ? 'bg-gradient-to-r from-blue-500/20 to-indigo-500/20 text-blue-300 border border-blue-500/30'
-                    : 'text-gray-300 hover:bg-white/5 border border-transparent hover:border-white/10'
+                  className={`flex items-center px-3 py-2 text-xs cursor-pointer transition-all border-2 ${selectedFile?.path === file.path
+                    ? 'bg-[#00D9FF] border-black text-black font-bold'
+                    : 'bg-[#FAF8F3] border-transparent hover:border-black text-black/70'
                     }`}
                   onClick={() => setSelectedFile(file)}
                 >
-                  <FileCode2 className="h-4 w-4 mr-2.5 flex-shrink-0 text-blue-400" />
-                  <span className="truncate">{file.path.replace(/^\/home\/user\/?/, '') || file.name}</span>
+                  <FileCode2 className="h-4 w-4 mr-2.5 flex-shrink-0 text-[#FF6B35]" strokeWidth={2.5} />
+                  <span className="truncate uppercase tracking-wider">{file.path.replace(/^\/home\/user\/?/, '') || file.name}</span>
                 </motion.div>
               ))}
             </div>
@@ -340,82 +363,78 @@ const CodeViewer = ({ conversationId, onClose }) => {
               animate={{ opacity: 1, scale: 1 }}
               className="text-center py-12 px-4"
             >
-              <div className="relative inline-block mb-4">
-                <div className="absolute inset-0 bg-gradient-to-br from-gray-500/20 to-gray-600/20 rounded-2xl blur-xl" />
-                <div className="relative w-16 h-16 bg-gradient-to-br from-gray-800 to-gray-900 border border-gray-700/50 rounded-2xl flex items-center justify-center">
-                  <FileCode2 className="h-8 w-8 text-gray-500" />
-                </div>
+              <div className="w-16 h-16 bg-[#FAF8F3] border-3 border-black mx-auto mb-4 flex items-center justify-center">
+                <FileCode2 className="h-8 w-8 text-black/30" strokeWidth={2.5} />
               </div>
-              <p className="text-gray-300 font-medium mb-1">No files generated yet</p>
-              <p className="text-gray-500 text-xs">Files will appear here after AI generation</p>
+              <p className="text-black font-bold text-xs uppercase tracking-widest mb-1">No files yet</p>
+              <p className="text-black/50 text-[10px] uppercase tracking-wider">Files will appear after AI generation</p>
             </motion.div>
           )}
         </div>
       </motion.div>
 
       {/* Code Viewer Panel */}
-      <div className="flex-1 flex flex-col relative z-0">
+      <div className="flex-1 flex flex-col relative z-0 code-viewer-content">
+        {/* Scanline Effect */}
+        <div className="absolute inset-0 te-scanlines z-10 pointer-events-none" />
+
         {selectedFile ? (
           <>
-            {/* File Header with Premium Styling */}
+            {/* File Header with TE Styling */}
             <motion.div
               initial={{ y: -10, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
-              className="flex items-center justify-between px-6 py-4 bg-gradient-to-r from-gray-900/80 via-gray-800/80 to-gray-900/80 backdrop-blur-xl border-b border-white/10"
+              className="flex items-center justify-between px-6 py-4 bg-[#2A2A2A] border-b-3 border-[#FF6B35]"
             >
               <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 bg-gradient-to-br from-blue-500/20 to-indigo-500/20 border border-blue-500/30 rounded-xl flex items-center justify-center">
-                  <Code2 className="h-5 w-5 text-blue-400" />
+                <div className="w-10 h-10 bg-[#FF6B35] border-2 border-[#FF6B35] flex items-center justify-center">
+                  <Code2 className="h-5 w-5 text-white" strokeWidth={2.5} />
                 </div>
                 <div>
-                  <h3 className="font-medium text-white">{selectedFile.name}</h3>
-                  <p className="text-xs text-gray-400 flex items-center space-x-2">
+                  <h3 className="font-bold text-white text-sm uppercase tracking-wider">{selectedFile.name}</h3>
+                  <p className="text-xs text-white/50 flex items-center space-x-2 uppercase tracking-wider">
                     <span>{selectedFile.cleanPath || selectedFile.path.replace(/^\/home\/user\/?/, '') || selectedFile.name}</span>
-                    <span className="text-gray-600">•</span>
-                    <span className="text-blue-400">{selectedFile.size?.toLocaleString()} chars</span>
+                    <span className="text-[#FF6B35]">•</span>
+                    <span className="text-[#00D9FF]">{selectedFile.size?.toLocaleString()} chars</span>
                   </p>
                 </div>
               </div>
 
               {/* Action Buttons */}
               <div className="flex items-center space-x-2">
-                <motion.button
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
+                <button
                   onClick={() => copyToClipboard(selectedFile.content)}
-                  className={`flex items-center space-x-2 px-3 py-2 rounded-lg transition-all duration-300 ${copied
-                    ? 'bg-green-500/20 border border-green-500/30 text-green-400'
-                    : 'bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 text-gray-300 hover:text-white'
+                  className={`flex items-center space-x-2 px-3 py-2 border-2 transition-all text-xs font-bold uppercase tracking-wider ${copied
+                    ? 'bg-[#00D9FF] border-[#00D9FF] text-black'
+                    : 'bg-transparent border-white/30 text-white hover:border-white hover:bg-white/10'
                     }`}
                   title="Copy to clipboard"
                 >
                   {copied ? (
                     <>
-                      <Check className="h-4 w-4" />
-                      <span className="text-sm">Copied!</span>
+                      <Check className="h-4 w-4" strokeWidth={2.5} />
+                      <span>Copied!</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="h-4 w-4" />
-                      <span className="text-sm">Copy</span>
+                      <Copy className="h-4 w-4" strokeWidth={2.5} />
+                      <span>Copy</span>
                     </>
                   )}
-                </motion.button>
-                <motion.button
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
+                </button>
+                <button
                   onClick={() => downloadFile(selectedFile)}
-                  className="flex items-center space-x-2 px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 text-gray-300 hover:text-white transition-all duration-300"
+                  className="flex items-center space-x-2 px-3 py-2 border-2 border-white/30 text-white hover:border-white hover:bg-white/10 transition-all text-xs font-bold uppercase tracking-wider"
                   title="Download file"
                 >
-                  <Download className="h-4 w-4" />
-                  <span className="text-sm">Download</span>
-                </motion.button>
+                  <Download className="h-4 w-4" strokeWidth={2.5} />
+                  <span>Download</span>
+                </button>
               </div>
             </motion.div>
 
-            {/* Code Content with Premium Styling */}
-            <div className="flex-1 overflow-auto custom-scrollbar bg-gradient-to-br from-gray-950/50 via-gray-900/50 to-gray-950/50">
+            {/* Code Content with TE Styling */}
+            <div className="flex-1 overflow-auto te-code-scrollbar bg-[#1A1A1A] relative">
               <pre className="p-6 text-sm leading-relaxed">
                 <code className={`language-${getLanguage(selectedFile.name)}`}>
                   {selectedFile.content}
@@ -425,29 +444,25 @@ const CodeViewer = ({ conversationId, onClose }) => {
           </>
         ) : (
           /* Empty State for Code Viewer */
-          <div className="flex-1 flex items-center justify-center">
+          <div className="flex-1 flex items-center justify-center bg-[#1A1A1A]">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               className="text-center"
             >
-              <div className="relative inline-block mb-6">
-                {/* Ambient glow */}
-                <div className="absolute inset-0 bg-gradient-to-br from-blue-500/10 to-purple-500/10 rounded-3xl blur-2xl scale-150" />
-
-                <div className="relative w-24 h-24 bg-gradient-to-br from-gray-800/80 to-gray-900/80 border border-gray-700/50 rounded-3xl flex items-center justify-center backdrop-blur-sm">
-                  <FileCode2 className="h-12 w-12 text-gray-500" />
-                </div>
+              <div className="w-24 h-24 bg-[#2A2A2A] border-3 border-[#FF6B35] mx-auto mb-6 flex items-center justify-center">
+                <FileCode2 className="h-12 w-12 text-[#FF6B35]" strokeWidth={2} />
               </div>
 
-              <h3 className="text-xl font-medium text-gray-300 mb-2">Select a file to view its content</h3>
-              <p className="text-gray-500 text-sm max-w-xs mx-auto">
-                Choose a file from the tree on the left to view and explore the generated code
+              <h3 className="text-lg font-bold text-white uppercase tracking-widest mb-2">Select a File</h3>
+              <div className="w-16 h-0.5 bg-[#FF6B35] mx-auto mb-4" />
+              <p className="text-white/50 text-xs max-w-xs mx-auto uppercase tracking-wider leading-relaxed">
+                Choose a file from the tree on the left to view the generated code
               </p>
 
               {/* Helpful hint */}
-              <div className="mt-6 inline-flex items-center space-x-2 px-4 py-2 rounded-full bg-white/5 border border-white/10 text-xs text-gray-400">
-                <ArrowLeft className="h-3 w-3" />
+              <div className="mt-6 inline-flex items-center space-x-2 px-4 py-2 bg-[#2A2A2A] border-2 border-white/20 text-xs text-white/50 uppercase tracking-wider">
+                <ArrowLeft className="h-3 w-3" strokeWidth={2.5} />
                 <span>Browse files in the sidebar</span>
               </div>
             </motion.div>
@@ -456,7 +471,6 @@ const CodeViewer = ({ conversationId, onClose }) => {
       </div>
     </div>
   );
-}
+};
 
 export default CodeViewer;
-

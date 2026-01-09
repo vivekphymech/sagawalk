@@ -1,5 +1,6 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import axios from 'axios';
 import { conversationService, messageService } from '../services/firestoreService';
 import { projectService } from '../services/projectService';
 import { rateLimiter } from '../utils/validation';

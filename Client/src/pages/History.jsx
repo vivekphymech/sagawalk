@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { 
+import {
   ArrowLeft,
   MessageSquare,
   Clock,
@@ -12,8 +12,7 @@ import {
   ChevronRight,
   Smartphone,
   Calendar,
-  User,
-  Settings
+  X
 } from 'lucide-react';
 import { auth } from '../firebase/firebaseconfig';
 import { conversationService, firestoreUtils } from '../services/firestoreService';
@@ -46,7 +45,7 @@ export default function History() {
         navigate('/login');
       }
     });
-    
+
     // Listen for online/offline status
     const handleOnline = () => {
       setIsOnline(true);
@@ -55,15 +54,15 @@ export default function History() {
         loadConversationsForUser(user);
       }
     };
-    
+
     const handleOffline = () => {
       setIsOnline(false);
       setError('You are currently offline. Some features may not work.');
     };
-    
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    
+
     return () => {
       authUnsubscribe();
       window.removeEventListener('online', handleOnline);
@@ -74,26 +73,26 @@ export default function History() {
   // Load conversations for a specific user (fixes timing issues)
   const loadConversationsForUser = async (userParam) => {
     const currentUser = userParam || user;
-    console.log('📞 History: loadConversationsForUser called', { 
+    console.log('📞 History: loadConversationsForUser called', {
       hasUserParam: !!userParam,
-      hasUser: !!user, 
-      userEmail: currentUser?.email, 
-      isOnline 
+      hasUser: !!user,
+      userEmail: currentUser?.email,
+      isOnline
     });
-    
+
     if (!currentUser || !isOnline) {
       console.log('⚠️ History: Skipping load - no user or offline', { user: !!currentUser, isOnline });
       return;
     }
-    
+
     setIsLoading(true);
     setError(null);
-    
+
     try {
       console.log('🔑 History: Getting user token...');
       const token = await currentUser.getIdToken();
       console.log('✅ History: Got token, making API calls...');
-      
+
       // Load all conversations
       console.log('📞 History: Fetching all conversations...');
       const allResponse = await axios.get('http://localhost:5000/api/conversations', {
@@ -107,7 +106,7 @@ export default function History() {
         conversations: allResponse.data.conversations
       });
       setConversations(allResponse.data.conversations || []);
-      
+
     } catch (error) {
       console.error('❌ History: Error loading conversations:', error);
       console.error('❌ History: Error details:', {
@@ -122,7 +121,7 @@ export default function History() {
       setIsLoading(false);
     }
   };
-  
+
   // Wrapper function for compatibility
   const loadConversations = () => loadConversationsForUser(user);
 
@@ -142,7 +141,7 @@ export default function History() {
   const handleRecreateApp = async (conversationId) => {
     try {
       const token = await user.getIdToken();
-      
+
       const response = await fetch(`http://localhost:5000/api/recreate-app/${conversationId}`, {
         method: 'POST',
         headers: {
@@ -162,18 +161,18 @@ export default function History() {
 
       while (true) {
         const { done, value } = await reader.read();
-        
+
         if (done) break;
-        
+
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop();
-        
+
         for (const line of lines) {
           if (line.startsWith('data: ')) {
             try {
               const data = JSON.parse(line.slice(6));
-              
+
               if (data.type === 'complete') {
                 console.log('App recreated:', data.expoUrl);
                 // Open the app in a new tab
@@ -198,7 +197,7 @@ export default function History() {
   // Delete conversation
   const handleDeleteConversation = async (conversationId) => {
     if (!confirm('Are you sure you want to delete this conversation?')) return;
-    
+
     try {
       await conversationService.deleteConversation(conversationId);
       loadConversations(); // Reload the list
@@ -212,8 +211,8 @@ export default function History() {
   const formatDate = (timestamp) => {
     if (!timestamp) return 'Unknown';
     const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
-    return date.toLocaleDateString('en-US', { 
-      month: 'short', 
+    return date.toLocaleDateString('en-US', {
+      month: 'short',
       day: 'numeric',
       hour: '2-digit',
       minute: '2-digit'
@@ -231,321 +230,311 @@ export default function History() {
   };
 
 
-  // Render premium conversation history experience
+  // Render Teenage Engineering styled conversation history
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#0b0c0f] via-[#12141b] to-[#171b24] text-white relative overflow-hidden">
-      {/* Premium Background Effects */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-0 left-0 w-96 h-96 bg-gradient-to-br from-orange-500/25 via-red-500/15 to-transparent rounded-full blur-3xl" />
-        <div className="absolute top-1/2 right-0 w-96 h-96 bg-gradient-to-bl from-blue-500/10 via-purple-500/6 to-transparent rounded-full blur-3xl" />
-        <div className="absolute bottom-0 left-1/3 w-96 h-96 bg-gradient-to-tr from-orange-500/20 via-red-500/12 to-transparent rounded-full blur-3xl" />
-        <div className="absolute top-1/4 left-1/2 w-64 h-64 bg-gradient-to-br from-orange-400/15 via-orange-300/8 to-transparent rounded-full blur-2xl" />
-      </div>
-      
-      <div className="relative z-10 max-w-7xl mx-auto p-8">
-        {/* Luxury Header */}
-        <motion.div 
-          initial={{ opacity: 0, y: -30 }}
+    <div className="min-h-screen bg-[#FAF8F3] text-black font-mono">
+      {/* TE CUSTOM STYLES */}
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Mono:wght@300;400;500&display=swap');
+        
+        * {
+          font-family: 'DM Mono', 'Space Mono', monospace !important;
+        }
+        
+        .te-grid-bg {
+          background-image: 
+            linear-gradient(to right, rgba(224, 221, 213, 0.6) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(224, 221, 213, 0.6) 1px, transparent 1px);
+          background-size: 20px 20px;
+        }
+        
+        .te-pixel-border {
+          border: 3px solid #000;
+          box-shadow: 
+            3px 3px 0 0 #000,
+            6px 6px 0 0 rgba(0,0,0,0.1);
+        }
+        
+        .te-button {
+          position: relative;
+          border: 2px solid #000;
+          background: #FAF8F3;
+          transition: all 0.1s cubic-bezier(0.4, 0, 0.2, 1);
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+        }
+        
+        .te-button:hover:not(:disabled) {
+          transform: translate(-2px, -2px);
+          box-shadow: 4px 4px 0 0 #000;
+        }
+        
+        .te-button:active:not(:disabled) {
+          transform: translate(0, 0);
+          box-shadow: 2px 2px 0 0 #000;
+        }
+        
+        .te-card {
+          background: #FAF8F3;
+          border: 3px solid #000;
+          transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        .te-card:hover {
+          transform: translate(-4px, -4px);
+          box-shadow: 6px 6px 0 0 #000;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar {
+          width: 8px;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-track {
+          background: #E0DDD5;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+          background: #000;
+          border-radius: 0;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+          background: #333;
+        }
+        
+        .te-dot-matrix {
+          background-image: radial-gradient(circle, #000 1px, transparent 1px);
+          background-size: 4px 4px;
+          opacity: 0.05;
+        }
+      `}</style>
+
+      {/* Background Pattern */}
+      <div className="fixed inset-0 te-grid-bg pointer-events-none" />
+      <div className="fixed inset-0 te-dot-matrix pointer-events-none" />
+
+      <div className="relative z-10 max-w-6xl mx-auto p-6">
+        {/* Header */}
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, ease: "easeOut" }}
-          className="mb-12"
+          transition={{ duration: 0.3 }}
+          className="mb-8"
         >
           <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-6">
-              <motion.button
-                whileHover={{ scale: 1.05, x: -2 }}
-                whileTap={{ scale: 0.95 }}
+            <div className="flex items-center space-x-4">
+              {/* Back Button */}
+              <button
                 onClick={handleBackToApp}
-                className="group p-3 rounded-2xl bg-gradient-to-br from-white/5 via-white/10 to-white/5 border border-white/10 hover:border-white/20 shadow-2xl backdrop-blur-xl transition-all duration-300 hover:shadow-blue-500/10"
+                className="te-button px-3 py-2"
               >
-                <ArrowLeft className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors duration-200" />
-              </motion.button>
-              
+                <ArrowLeft className="w-5 h-5" strokeWidth={2.5} />
+              </button>
+
               <div>
-                <motion.div
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.2, duration: 0.6 }}
-                  className="relative"
-                >
-                  <h1 className="text-4xl font-bold bg-gradient-to-r from-white via-orange-200 to-red-200 bg-clip-text text-transparent mb-2">
+                <div className="flex items-center space-x-3">
+                  <div className="w-8 h-8 bg-[#FF6B35] border-2 border-black flex items-center justify-center">
+                    <Clock className="w-4 h-4 text-white" strokeWidth={2.5} />
+                  </div>
+                  <h1 className="text-2xl font-bold uppercase tracking-wider">
                     Conversation History
                   </h1>
-                  <div className="absolute -bottom-1 left-0 w-full h-px bg-gradient-to-r from-transparent via-orange-500/80 to-red-500/60" />
-                </motion.div>
-                <motion.p 
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ delay: 0.4, duration: 0.6 }}
-                  className="text-gray-400 mt-3 text-lg font-light"
-                >
-                  {user ? (
-                    <span className="flex items-center space-x-2">
-                      <span>Welcome back,</span>
-                      <span className="font-medium text-blue-300">{user.displayName || user.email}</span>
-                      <div className="w-1 h-1 bg-blue-400 rounded-full animate-pulse" />
-                    </span>
-                  ) : (
-                    <span className="flex items-center space-x-2">
-                      <div className="w-4 h-4 border border-gray-500 border-t-transparent rounded-full animate-spin" />
-                      <span>Loading...</span>
-                    </span>
-                  )}
-                </motion.p>
+                </div>
+                {user && (
+                  <p className="text-sm text-black/60 mt-1 uppercase tracking-wider">
+                    Welcome back, {user.displayName || user.email}
+                  </p>
+                )}
               </div>
             </div>
-            
-            <motion.div 
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.3, duration: 0.6 }}
-              className="flex items-center space-x-4"
-            >
+
+            <div className="flex items-center space-x-3">
               {!isOnline && (
-                <motion.div
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  className="flex items-center space-x-3 px-4 py-2 bg-gradient-to-r from-red-500/10 via-red-500/20 to-red-500/10 border border-red-400/30 rounded-2xl backdrop-blur-xl shadow-lg shadow-red-500/5"
-                >
-                  <div className="w-2 h-2 bg-red-400 rounded-full animate-pulse" />
-                  <span className="text-red-300 text-sm font-medium">Offline</span>
-                </motion.div>
-              )}
-              
-              <motion.button
-                whileHover={{ scale: 1.05, y: -1 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={handleNewConversation}
-                className="group relative overflow-hidden px-6 py-3 bg-gradient-to-r from-orange-500/90 to-red-500/90 border border-orange-400/50 rounded-2xl shadow-2xl shadow-orange-500/25 backdrop-blur-xl transition-all duration-300 hover:shadow-orange-500/40 hover:border-orange-400/70"
-              >
-                <div className="absolute inset-0 bg-gradient-to-r from-orange-400/20 to-red-400/20 blur-sm" />
-                <div className="relative flex items-center space-x-3">
-                  <Plus className="w-5 h-5 text-white group-hover:text-orange-100 transition-colors duration-200" />
-                  <span className="text-white group-hover:text-orange-100 font-medium tracking-wide transition-colors duration-200">New Chat</span>
+                <div className="te-pixel-border bg-[#FF6B35] text-white px-4 py-2">
+                  <div className="flex items-center space-x-2">
+                    <div className="w-2 h-2 bg-white animate-pulse" />
+                    <span className="text-xs font-bold uppercase">Offline</span>
+                  </div>
                 </div>
-                <div className="absolute inset-0 rounded-2xl bg-gradient-to-r from-transparent via-white/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-              </motion.button>
-            </motion.div>
+              )}
+
+              <button
+                onClick={handleNewConversation}
+                className="te-button bg-[#FF6B35] text-white px-4 py-2 flex items-center space-x-2"
+              >
+                <Plus className="w-4 h-4" strokeWidth={2.5} />
+                <span className="text-xs font-bold">New Chat</span>
+              </button>
+            </div>
           </div>
         </motion.div>
 
-        {/* Luxury Error Display */}
-        {error && (
-          <motion.div
-            initial={{ opacity: 0, y: -10, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            className="mb-8 relative"
-          >
-            <div className="p-6 bg-gradient-to-r from-red-500/10 via-red-500/20 to-red-500/10 border border-red-400/30 rounded-2xl backdrop-blur-xl shadow-2xl shadow-red-500/10">
-              <div className="absolute inset-0 rounded-2xl bg-gradient-to-r from-red-500/5 via-transparent to-red-500/5" />
-              <div className="relative flex items-start space-x-4">
-                <div className="flex-shrink-0 w-10 h-10 bg-red-500/20 rounded-xl flex items-center justify-center">
-                  <div className="w-5 h-5 border-2 border-red-400 rounded-full flex items-center justify-center">
-                    <div className="w-1 h-1 bg-red-400 rounded-full" />
+        {/* Error Display */}
+        <AnimatePresence>
+          {error && (
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="mb-6"
+            >
+              <div className="te-pixel-border bg-[#FF6B35] text-white p-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-3">
+                    <div className="w-4 h-4 bg-white" />
+                    <p className="text-sm font-bold uppercase">{error}</p>
                   </div>
-                </div>
-                <div className="flex-1">
-                  <p className="text-red-300 font-medium mb-2">{error}</p>
-                  <button 
-                    onClick={loadConversations} 
-                    className="group inline-flex items-center space-x-2 text-sm text-red-200 hover:text-red-100 transition-colors duration-200"
+                  <button
+                    onClick={loadConversations}
+                    className="te-button bg-white text-black px-3 py-1 text-xs font-bold"
                   >
-                    <span className="underline decoration-red-400/50 group-hover:decoration-red-300 transition-colors duration-200">Try again</span>
-                    <div className="w-4 h-4 transform group-hover:translate-x-0.5 transition-transform duration-200">
-                      <ChevronRight className="w-4 h-4" />
-                    </div>
+                    Retry
                   </button>
                 </div>
               </div>
-            </div>
-          </motion.div>
-        )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {/* Premium Search and Filters */}
-        <motion.div 
+        {/* Search and Stats */}
+        <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5, duration: 0.6 }}
-          className="mb-10 space-y-6"
+          transition={{ delay: 0.1, duration: 0.3 }}
+          className="mb-8 space-y-4"
         >
-          {/* Sophisticated Search */}
-          <div className="relative max-w-lg">
-            <div className="absolute inset-0 bg-gradient-to-r from-orange-500/8 via-red-500/10 to-orange-500/8 rounded-2xl blur-xl opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-            <div className="relative group">
-              <div className="absolute left-4 top-1/2 transform -translate-y-1/2 z-10">
-                <Search className="w-5 h-5 text-gray-400 group-focus-within:text-orange-400 transition-colors duration-200" />
+          {/* Search */}
+          <div className="relative max-w-md">
+            <div className="te-pixel-border bg-white">
+              <div className="flex items-center">
+                <Search className="w-5 h-5 ml-4 text-black/50" strokeWidth={2.5} />
+                <input
+                  type="text"
+                  placeholder="SEARCH CONVERSATIONS..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full px-4 py-3 bg-transparent text-sm font-medium placeholder-black/30 focus:outline-none uppercase"
+                />
               </div>
-              <input
-                type="text"
-                placeholder="Search your conversations..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-12 pr-6 py-4 bg-gradient-to-r from-white/5 via-white/10 to-white/5 border border-white/10 rounded-2xl text-white placeholder-gray-400 focus:outline-none focus:border-orange-400/50 focus:shadow-lg focus:shadow-orange-500/10 backdrop-blur-xl transition-all duration-300 group-hover:border-white/20"
-              />
-              <div className="absolute inset-0 rounded-2xl bg-gradient-to-r from-transparent via-orange-500/5 to-transparent opacity-0 group-focus-within:opacity-100 transition-opacity duration-300 pointer-events-none" />
             </div>
           </div>
 
-          {/* Elegant Stats Display */}
-          <div className="flex items-center justify-between">
-            <motion.div
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.6, duration: 0.5 }}
-              className="flex items-center space-x-6"
-            >
-              {/* Total Conversations Badge */}
-              <div className="flex items-center space-x-3 px-4 py-2 bg-gradient-to-r from-orange-500/10 via-red-500/15 to-orange-500/10 border border-orange-400/20 rounded-xl backdrop-blur-xl shadow-lg">
-                <MessageSquare className="w-5 h-5 text-orange-400" />
-                <span className="text-orange-300 text-sm font-medium">
-                  {filteredConversations.length} conversations
-                </span>
-              </div>
-              
-              {/* Apps Generated Badge */}
-              <div className="flex items-center space-x-3 px-4 py-2 bg-gradient-to-r from-green-500/10 via-green-500/15 to-green-500/10 border border-green-400/20 rounded-xl backdrop-blur-xl shadow-lg">
-                <Smartphone className="w-5 h-5 text-green-400" />
-                <span className="text-green-300 text-sm font-medium">
-                  {filteredConversations.filter(conv => conv.hasGeneratedApp).length} apps generated
-                </span>
-              </div>
-            </motion.div>
+          {/* Stats */}
+          <div className="flex items-center space-x-4">
+            <div className="te-pixel-border bg-white px-4 py-2 flex items-center space-x-2">
+              <MessageSquare className="w-4 h-4 text-[#FF6B35]" strokeWidth={2.5} />
+              <span className="text-xs font-bold uppercase">
+                {filteredConversations.length} Conversations
+              </span>
+            </div>
+
+            <div className="te-pixel-border bg-white px-4 py-2 flex items-center space-x-2">
+              <Smartphone className="w-4 h-4 text-[#00D9FF]" strokeWidth={2.5} />
+              <span className="text-xs font-bold uppercase">
+                {filteredConversations.filter(conv => conv.hasGeneratedApp).length} Apps Generated
+              </span>
+            </div>
           </div>
         </motion.div>
 
-        {/* Premium Conversations Showcase */}
+        {/* Conversations Grid */}
         {isLoading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {[1, 2, 3, 4, 5, 6].map(i => (
-              <motion.div 
-                key={i} 
+              <motion.div
+                key={i}
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.1 }}
-                className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-white/5 via-white/10 to-white/5 border border-white/10 backdrop-blur-xl shadow-2xl"
+                transition={{ delay: i * 0.05 }}
+                className="te-card p-6 h-44"
               >
-                <div className="p-8 h-48">
-                  <div className="flex items-center justify-between mb-6">
-                    <div className="flex items-center space-x-3">
-                      <div className="w-10 h-10 bg-gradient-to-br from-gray-600/30 via-gray-500/40 to-gray-600/30 rounded-2xl animate-pulse" />
-                      <div className="space-y-2">
-                        <div className="w-32 h-4 bg-gradient-to-r from-gray-600/40 via-gray-500/50 to-gray-600/40 rounded-lg animate-pulse" />
-                        <div className="w-20 h-3 bg-gradient-to-r from-gray-700/30 via-gray-600/40 to-gray-700/30 rounded animate-pulse" />
-                      </div>
+                <div className="animate-pulse space-y-4">
+                  <div className="flex items-center space-x-3">
+                    <div className="w-10 h-10 bg-black/10 border-2 border-black/20" />
+                    <div className="space-y-2 flex-1">
+                      <div className="h-4 bg-black/10 w-3/4" />
+                      <div className="h-3 bg-black/5 w-1/2" />
                     </div>
-                    <div className="w-6 h-6 bg-gradient-to-br from-gray-600/20 via-gray-500/30 to-gray-600/20 rounded-full animate-pulse" />
                   </div>
-                  <div className="space-y-4">
-                    <div className="flex justify-between">
-                      <div className="w-16 h-3 bg-gradient-to-r from-gray-600/30 via-gray-500/40 to-gray-600/30 rounded animate-pulse" />
-                      <div className="w-12 h-3 bg-gradient-to-r from-gray-600/30 via-gray-500/40 to-gray-600/30 rounded animate-pulse" />
-                    </div>
-                    <div className="w-24 h-6 bg-gradient-to-r from-gray-600/20 via-gray-500/30 to-gray-600/20 rounded-xl animate-pulse" />
-                  </div>
+                  <div className="h-3 bg-black/5 w-full" />
+                  <div className="h-8 bg-black/5 w-1/3" />
                 </div>
-                <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 via-transparent to-purple-500/5 animate-pulse" />
               </motion.div>
             ))}
           </div>
         ) : filteredConversations.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredConversations.map((conversation, index) => (
               <motion.div
                 key={conversation.id}
-                initial={{ opacity: 0, y: 30, scale: 0.95 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ delay: index * 0.1, duration: 0.5, ease: "easeOut" }}
-                whileHover={{ y: -8, scale: 1.02 }}
-                className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-white/5 via-white/10 to-white/5 border border-white/10 hover:border-white/20 backdrop-blur-xl shadow-2xl hover:shadow-3xl cursor-pointer transition-all duration-500"
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: index * 0.05, duration: 0.3 }}
+                className="te-card p-5 cursor-pointer group relative"
                 onClick={() => handleSelectConversation(conversation)}
               >
-                {/* Premium Background Effects */}
-                <div className="absolute inset-0 bg-gradient-to-br from-orange-500/5 via-transparent to-red-500/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-                <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-orange-400/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-                <div className="absolute inset-0 bg-gradient-to-br from-transparent via-orange-500/2 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-700" />
-                
-                {/* Card Content */}
-                <div className="relative p-8 h-52 flex flex-col justify-between">
-                  {/* Header Section */}
-                  <div className="flex items-start justify-between mb-6">
-                    <div className="flex items-center space-x-4 flex-1 min-w-0">
-                      <div className="flex-shrink-0 w-12 h-12 bg-gradient-to-br from-orange-500/20 via-red-500/25 to-orange-500/20 border border-orange-400/30 rounded-2xl flex items-center justify-center shadow-lg group-hover:shadow-orange-500/20 transition-all duration-300">
-                        <MessageSquare className="w-6 h-6 text-orange-400 group-hover:text-orange-300 transition-colors duration-300" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <h3 className="text-lg font-semibold text-white group-hover:text-orange-100 transition-colors duration-300 truncate mb-1">
-                          {conversation.title || 'Untitled Conversation'}
-                        </h3>
-                        <p className="text-sm text-gray-400 group-hover:text-gray-300 transition-colors duration-300">
-                          Created {formatDate(conversation.createdAt)}
-                        </p>
-                      </div>
+                {/* Header */}
+                <div className="flex items-start justify-between mb-4">
+                  <div className="flex items-center space-x-3 flex-1 min-w-0">
+                    <div className="w-10 h-10 bg-[#FF6B35] border-2 border-black flex-shrink-0 flex items-center justify-center">
+                      <MessageSquare className="w-5 h-5 text-white" strokeWidth={2.5} />
                     </div>
-                    <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-white group-hover:translate-x-1 transition-all duration-300" />
+                    <div className="flex-1 min-w-0">
+                      <h3 className="text-sm font-bold uppercase tracking-wide truncate">
+                        {conversation.title || 'Untitled Conversation'}
+                      </h3>
+                      <p className="text-[10px] text-black/50 uppercase tracking-wider mt-0.5">
+                        {formatDate(conversation.createdAt)}
+                      </p>
+                    </div>
                   </div>
-                  
-                  {/* Stats and Features */}
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between text-sm">
-                      <div className="flex items-center space-x-4">
-                        <div className="flex items-center space-x-2 text-gray-400 group-hover:text-gray-300 transition-colors duration-300">
-                          <Calendar className="w-4 h-4" />
-                          <span>{formatDate(conversation.updatedAt)}</span>
-                        </div>
-                        <div className="flex items-center space-x-2 text-gray-400 group-hover:text-gray-300 transition-colors duration-300">
-                          <MessageSquare className="w-4 h-4" />
-                          <span>{conversation.messageCount || 0} messages</span>
-                        </div>
-                      </div>
-                    </div>
-                    
-                    {/* App Generation Badge */}
-                    {conversation.hasGeneratedApp && (
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-3">
-                          <div className="flex items-center space-x-2 px-3 py-2 bg-gradient-to-r from-green-500/20 via-green-500/30 to-green-500/20 border border-green-400/30 rounded-xl backdrop-blur-sm shadow-lg shadow-green-500/10">
-                            <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
-                            <Smartphone className="w-4 h-4 text-green-400" />
-                            <span className="text-green-300 text-sm font-medium">App Ready</span>
-                          </div>
-                        </div>
-                        <motion.button
-                          whileHover={{ scale: 1.05 }}
-                          whileTap={{ scale: 0.95 }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRecreateApp(conversation.id);
-                          }}
-                          className="group/btn px-3 py-2 bg-gradient-to-r from-green-500/20 via-green-500/30 to-green-500/20 border border-green-400/30 rounded-xl text-green-400 hover:text-green-300 hover:border-green-400/50 transition-all duration-300 shadow-lg hover:shadow-green-500/20"
-                        >
-                          <div className="flex items-center space-x-2">
-                            <Eye className="w-4 h-4" />
-                            <span className="text-sm font-medium">View</span>
-                          </div>
-                        </motion.button>
-                      </div>
-                    )}
+                  <ChevronRight className="w-5 h-5 text-black/30 group-hover:text-black group-hover:translate-x-1 transition-all" strokeWidth={2.5} />
+                </div>
+
+                {/* Stats */}
+                <div className="flex items-center space-x-4 text-[10px] uppercase tracking-wider text-black/50 mb-3">
+                  <div className="flex items-center space-x-1">
+                    <Calendar className="w-3 h-3" />
+                    <span>{formatDate(conversation.updatedAt)}</span>
+                  </div>
+                  <div className="flex items-center space-x-1">
+                    <MessageSquare className="w-3 h-3" />
+                    <span>{conversation.messageCount || 0} msgs</span>
                   </div>
                 </div>
 
-                {/* Luxury Action Button */}
-                <div className="absolute top-6 right-6 opacity-0 group-hover:opacity-100 transition-all duration-300">
-                  <motion.button
-                    whileHover={{ scale: 1.1, rotate: 5 }}
-                    whileTap={{ scale: 0.9 }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteConversation(conversation.id);
-                    }}
-                    className="p-2 bg-gradient-to-br from-red-500/20 via-red-500/30 to-red-500/20 border border-red-400/30 rounded-xl text-red-400 hover:text-red-300 hover:border-red-400/50 transition-all duration-300 shadow-lg hover:shadow-red-500/20 backdrop-blur-sm"
-                    title="Delete Conversation"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </motion.button>
-                </div>
-                
-                {/* Premium Glow Effect */}
-                <div className="absolute inset-0 rounded-3xl bg-gradient-to-r from-orange-500/0 via-orange-500/5 to-red-500/0 opacity-0 group-hover:opacity-100 transition-opacity duration-700 pointer-events-none" />
+                {/* App Badge */}
+                {conversation.hasGeneratedApp && (
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2 bg-[#00D9FF] border-2 border-black px-3 py-1.5">
+                      <div className="w-2 h-2 bg-white animate-pulse" />
+                      <Smartphone className="w-3 h-3 text-black" strokeWidth={2.5} />
+                      <span className="text-[10px] font-bold uppercase text-black">App Ready</span>
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRecreateApp(conversation.id);
+                      }}
+                      className="te-button px-3 py-1.5 text-[10px] font-bold flex items-center space-x-1"
+                    >
+                      <Eye className="w-3 h-3" strokeWidth={2.5} />
+                      <span>View</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Delete Button (shows on hover) */}
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDeleteConversation(conversation.id);
+                  }}
+                  className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 transition-opacity te-button bg-[#FF6B35] text-white p-1.5"
+                  title="Delete Conversation"
+                >
+                  <Trash2 className="w-3 h-3" strokeWidth={2.5} />
+                </button>
               </motion.div>
             ))}
           </div>
@@ -553,98 +542,31 @@ export default function History() {
           <motion.div
             initial={{ opacity: 0, y: 40 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease: "easeOut" }}
-            className="text-center py-20 relative"
+            transition={{ duration: 0.3 }}
+            className="text-center py-16"
           >
-            {/* Premium Empty State Background */}
-            <div className="absolute inset-0 flex items-center justify-center overflow-hidden">
-              <div className="w-96 h-96 bg-gradient-to-br from-orange-500/8 via-red-500/12 to-orange-500/8 rounded-full blur-3xl" />
-            </div>
-            
-            <div className="relative z-10">
-              {/* Elegant Icon */}
-              <motion.div
-                initial={{ scale: 0, rotate: -180 }}
-                animate={{ scale: 1, rotate: 0 }}
-                transition={{ delay: 0.2, duration: 0.8, type: "spring", stiffness: 200 }}
-                className="w-24 h-24 mx-auto mb-8 bg-gradient-to-br from-gray-800/50 via-gray-700/60 to-gray-800/50 border border-gray-600/30 rounded-3xl flex items-center justify-center shadow-2xl backdrop-blur-xl"
+            <div className="te-pixel-border bg-white inline-block p-8">
+              <div className="w-16 h-16 bg-[#E0DDD5] border-2 border-black mx-auto mb-6 flex items-center justify-center">
+                <MessageSquare className="w-8 h-8 text-black/30" strokeWidth={2.5} />
+              </div>
+
+              <h3 className="text-lg font-bold uppercase tracking-wider mb-2">
+                {searchTerm ? 'No Matching Conversations' : 'No Conversations Yet'}
+              </h3>
+              <div className="w-16 h-0.5 bg-[#FF6B35] mx-auto mb-4" />
+              <p className="text-sm text-black/50 uppercase tracking-wider mb-6 max-w-xs mx-auto">
+                {searchTerm
+                  ? 'Try adjusting your search terms'
+                  : 'Start a new conversation to build your first app'}
+              </p>
+
+              <button
+                onClick={searchTerm ? () => setSearchTerm('') : handleNewConversation}
+                className="te-button bg-[#FF6B35] text-white px-6 py-3 text-xs font-bold flex items-center space-x-2 mx-auto"
               >
-                <div className="w-20 h-20 bg-gradient-to-br from-orange-500/10 via-red-500/15 to-orange-500/10 rounded-2xl flex items-center justify-center">
-                  <MessageSquare className="w-10 h-10 text-gray-400" />
-                </div>
-              </motion.div>
-              
-              {/* Premium Typography */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.4, duration: 0.6 }}
-              >
-                <h3 className="text-3xl font-bold bg-gradient-to-r from-white via-gray-100 to-gray-200 bg-clip-text text-transparent mb-4">
-                  {searchTerm ? 'No matching conversations' : 'Your conversation journey begins here'}
-                </h3>
-                <div className="w-24 h-px bg-gradient-to-r from-transparent via-orange-500/50 to-transparent mx-auto mb-6" />
-              </motion.div>
-              
-              <motion.p 
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: 0.6, duration: 0.6 }}
-                className="text-gray-400 text-lg font-light mb-8 max-w-md mx-auto leading-relaxed"
-              >
-                {searchTerm 
-                  ? 'Try adjusting your search terms or explore different conversation types' 
-                  : 'Create your first conversation and watch as AI helps you build amazing applications'}
-              </motion.p>
-              
-              {/* Premium CTA Button */}
-              <motion.button
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.8, duration: 0.6 }}
-                whileHover={{ scale: 1.05, y: -2 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={handleNewConversation}
-                className="group relative overflow-hidden px-8 py-4 bg-gradient-to-r from-orange-500/20 via-red-500/25 to-orange-500/20 border border-orange-400/30 rounded-2xl shadow-2xl backdrop-blur-xl transition-all duration-300 hover:shadow-orange-500/25 hover:border-orange-400/50"
-              >
-                <div className="absolute inset-0 bg-gradient-to-r from-orange-500/10 via-red-500/15 to-orange-500/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                <div className="relative flex items-center space-x-3">
-                  <div className="w-6 h-6 bg-gradient-to-br from-orange-400/20 to-red-400/20 rounded-lg flex items-center justify-center">
-                    <Plus className="w-4 h-4 text-orange-400 group-hover:text-orange-300 transition-colors duration-200" />
-                  </div>
-                  <span className="text-orange-400 group-hover:text-orange-300 font-semibold tracking-wide transition-colors duration-200">
-                    {searchTerm ? 'Clear Search' : 'Start Building'}
-                  </span>
-                </div>
-                <div className="absolute inset-0 rounded-2xl bg-gradient-to-r from-transparent via-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-              </motion.button>
-              
-              {/* Subtle Animation Elements */}
-              <motion.div
-                animate={{ 
-                  y: [0, -10, 0],
-                  rotate: [0, 5, -5, 0]
-                }}
-                transition={{ 
-                  duration: 6,
-                  repeat: Infinity,
-                  ease: "easeInOut"
-                }}
-                className="absolute top-10 left-1/4 w-2 h-2 bg-orange-400/30 rounded-full blur-sm"
-              />
-              <motion.div
-                animate={{ 
-                  y: [0, 15, 0],
-                  rotate: [0, -10, 10, 0]
-                }}
-                transition={{ 
-                  duration: 8,
-                  repeat: Infinity,
-                  ease: "easeInOut",
-                  delay: 2
-                }}
-                className="absolute top-20 right-1/3 w-1.5 h-1.5 bg-red-400/30 rounded-full blur-sm"
-              />
+                <Plus className="w-4 h-4" strokeWidth={2.5} />
+                <span>{searchTerm ? 'Clear Search' : 'Start Building'}</span>
+              </button>
             </div>
           </motion.div>
         )}

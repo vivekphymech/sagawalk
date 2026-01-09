@@ -199,9 +199,13 @@ export default function AiAppStudio() {
         
         .te-grid-bg {
           background-image: 
-            linear-gradient(to right, #E0DDD5 1px, transparent 1px),
-            linear-gradient(to bottom, #E0DDD5 1px, transparent 1px);
+            linear-gradient(to right, rgba(224, 221, 213, 0.6) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(224, 221, 213, 0.6) 1px, transparent 1px);
           background-size: 20px 20px;
+        }
+        
+        .te-chat-bg {
+          background: #FAF8F3;
         }
         
         .te-pixel-border {
@@ -248,7 +252,6 @@ export default function AiAppStudio() {
         
         .custom-scrollbar::-webkit-scrollbar-track {
           background: #E0DDD5;
-          border-left: 2px solid #000;
         }
         
         .custom-scrollbar::-webkit-scrollbar-thumb {
@@ -292,20 +295,12 @@ export default function AiAppStudio() {
         </motion.div>
       )}
 
-      {/* TE Style Header - Fixed at Top */}
-      <div className="fixed top-0 left-0 right-0 border-b-3 border-black bg-[#FAF8F3] z-50">
-        <div className="flex items-center justify-between px-4 py-2">
-          {/* Logo Section */}
-          <div className="flex items-center space-x-3">
-            <div className="te-pixel-border bg-[#FF6B35] px-2 py-1.5">
-              <span className="text-white font-black text-sm tracking-tighter">SW</span>
-            </div>
-            <div className="flex items-center space-x-1.5">
-              <div className="w-1.5 h-1.5 bg-[#00D9FF] rounded-full" style={{ boxShadow: '0 0 3px 1px rgba(0, 217, 255, 0.4)' }} />
-              <span className="text-[9px] uppercase tracking-wider opacity-50 font-bold">ONLINE</span>
-            </div>
-          </div>
-
+      {/* Right Header - Fixed at Top, offset by chat width */}
+      <div
+        className="fixed top-0 right-0 bg-[#FAF8F3] z-50"
+        style={{ left: !showCode ? chatWidth : 0 }}
+      >
+        <div className="flex items-center justify-end px-4 h-[50px] border-b-3 border-black">
           {/* Right Side Controls */}
           <div className="flex items-center space-x-2">
             {/* History Button */}
@@ -361,7 +356,7 @@ export default function AiAppStudio() {
         </div>
       </div>
 
-      {/* Chat Sidebar - TE Style */}
+      {/* Chat Sidebar - Merged with Header */}
       <AnimatePresence>
         {!showCode && (
           <motion.div
@@ -374,23 +369,17 @@ export default function AiAppStudio() {
               width: chatWidth,
               transition: isResizing ? 'none' : 'width 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
             }}
-            className={`fixed left-0 top-[53px] bottom-0 flex flex-col bg-[#FAF8F3] border-r-4 border-black z-40 overflow-hidden ${isResizing ? 'select-none' : ''
+            className={`fixed left-0 top-0 bottom-0 flex flex-col bg-[#FAF8F3] border-r-4 border-black z-40 overflow-hidden ${isResizing ? 'select-none' : ''
               }`}
           >
-            {/* Chat Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b-2 border-black bg-[#E0DDD5]">
-              <div className="flex items-center space-x-3">
+            {/* Merged Header Section - SagaWalk Branding */}
+            <div className="flex-shrink-0 flex items-center px-4 border-b-3 border-black h-[50px]">
+              <div className="flex items-center space-x-2">
                 <div className="w-6 h-6 bg-[#FF6B35] border-2 border-black flex items-center justify-center">
-                  <MessageSquare className="w-3 h-3 text-white" strokeWidth={3} />
+                  <span className="text-white font-black text-[10px]">S</span>
                 </div>
-                <span className="text-xs font-bold uppercase tracking-wider">CONVERSATION</span>
+                <span className="text-[11px] font-bold uppercase tracking-widest">SAGAWALK</span>
               </div>
-              <button
-                onClick={toggleMaximize}
-                className="te-button p-1.5"
-              >
-                {isMaximized ? <Minimize2 className="w-3 h-3" strokeWidth={3} /> : <Maximize2 className="w-3 h-3" strokeWidth={3} />}
-              </button>
             </div>
 
             {/* Conversation Loading Overlay */}
@@ -415,9 +404,8 @@ export default function AiAppStudio() {
             {/* Messages Container */}
             <div
               ref={messagesContainerRef}
-              className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar te-grid-bg relative"
+              className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar bg-[#FAF8F3] relative"
             >
-              <div className="absolute inset-0 te-dot-matrix pointer-events-none" />
               {messages.map((msg, index) => (
                 <motion.div
                   key={msg.id}
@@ -427,25 +415,16 @@ export default function AiAppStudio() {
                     duration: 0.2,
                     delay: index * 0.05,
                   }}
-                  className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+                  className="flex justify-end"
                 >
-                  <div className={`relative ${msg.role === "user" ? "max-w-[85%]" : "max-w-[90%]"}`}>
+                  <div className={`relative ${msg.role === "user" ? "max-w-[80%]" : "max-w-[95%]"}`}>
                     {/* Message Container */}
                     <div className={`te-pixel-border p-4 ${msg.role === "user"
-                        ? "bg-[#FF6B35] text-white"
-                        : msg.isError
-                          ? "bg-[#FF6B35]/10 border-[#FF6B35]"
-                          : "bg-white"
+                      ? "bg-[#FF6B35] text-white"
+                      : msg.isError
+                        ? "bg-[#FF6B35]/10 border-[#FF6B35]"
+                        : "bg-white"
                       }`}>
-                      {/* Role Indicator */}
-                      <div className="flex items-center space-x-2 mb-2">
-                        <div className={`w-3 h-3 ${msg.role === "user" ? "bg-white" : "bg-[#00D9FF]"}`} />
-                        <span className={`text-[9px] font-bold uppercase tracking-widest ${msg.role === "user" ? "text-white/70" : "text-black/50"
-                          }`}>
-                          {msg.role === "user" ? "USER" : "AI"}
-                        </span>
-                      </div>
-
                       {msg.statusMessage && (
                         <div className="flex items-center space-x-2 mb-3 pb-2 border-b-2 border-current/20">
                           <div className="w-2 h-2 bg-[#00D9FF] animate-pulse" />
@@ -454,7 +433,7 @@ export default function AiAppStudio() {
                       )}
 
                       {/* Message Content */}
-                      <div className="text-xs leading-relaxed font-medium">
+                      <div className="text-sm leading-relaxed font-medium">
                         {msg.introText && (
                           <div className="mb-3">
                             {msg.introText.split('\n').map((line, lineIndex) => {
@@ -549,9 +528,9 @@ export default function AiAppStudio() {
                                     className="flex items-center space-x-2 bg-white/50 border-2 border-black p-2"
                                   >
                                     <div className={`w-4 h-4 border-2 border-black flex-shrink-0 ${step.type === 'folder' ? 'bg-[#FFD700]' :
-                                        step.type === 'file' ? 'bg-[#00D9FF]' :
-                                          step.type === 'shell' ? 'bg-[#FF6B35]' :
-                                            'bg-white'
+                                      step.type === 'file' ? 'bg-[#00D9FF]' :
+                                        step.type === 'shell' ? 'bg-[#FF6B35]' :
+                                          'bg-white'
                                       }`} />
                                     <div className="flex-1 min-w-0">
                                       <p className="text-[10px] font-bold truncate">
@@ -564,8 +543,8 @@ export default function AiAppStudio() {
                                       </span>
                                     </div>
                                     <div className={`w-2 h-2 flex-shrink-0 ${stepIndex === msg.processingSteps.length - 1 && !msg.isComplete
-                                        ? 'bg-[#FF6B35] animate-pulse'
-                                        : 'bg-[#00D9FF]'
+                                      ? 'bg-[#FF6B35] animate-pulse'
+                                      : 'bg-[#00D9FF]'
                                       }`} />
                                   </motion.div>
                                 ))}
@@ -582,7 +561,7 @@ export default function AiAppStudio() {
                             <div className="w-3 h-3 bg-[#00D9FF]" />
                             <span className="text-[10px] font-bold uppercase tracking-wider">SUMMARY</span>
                           </div>
-                          <div className="text-xs leading-relaxed">
+                          <div className="text-sm leading-relaxed">
                             {msg.conclusionText.split('\n').map((line, lineIndex) => {
                               if (line.trim() === '') return <div key={lineIndex} className="h-2" />;
                               return <div key={lineIndex} className="mb-1">{line}</div>;
@@ -720,15 +699,9 @@ export default function AiAppStudio() {
             <div
               ref={resizeRef}
               onMouseDown={handleMouseDown}
-              className={`absolute top-0 right-0 bottom-0 w-2 bg-black/10 cursor-col-resize hover:bg-[#FF6B35] transition-colors ${isResizing ? 'bg-[#FF6B35]' : ''
+              className={`absolute top-0 right-0 bottom-0 w-1 cursor-col-resize hover:bg-[#FF6B35] transition-colors ${isResizing ? 'bg-[#FF6B35]' : ''
                 }`}
-            >
-              <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2">
-                <div className="space-y-1">
-                  <div className="w-0.5 h-6 bg-black/30" />
-                </div>
-              </div>
-            </div>
+            />
           </motion.div>
         )}
       </AnimatePresence>
@@ -756,36 +729,7 @@ export default function AiAppStudio() {
         <div className="fixed top-[53px] left-0 right-0 bottom-0 flex items-center justify-center te-grid-bg">
           <div className="absolute inset-0 te-dot-matrix pointer-events-none" />
 
-          {/* Compact Info Panel - Left Side */}
-          <div className="absolute left-4 top-4 te-pixel-border bg-white p-3 max-w-[200px] space-y-2">
-            <div className="border-b-2 border-black pb-2">
-              <div className="flex items-center space-x-1.5 mb-1">
-                <div className="w-2 h-2 bg-[#FF6B35]" />
-                <h3 className="text-[10px] font-black uppercase tracking-wider">STATUS</h3>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[9px]">
-                <span className="uppercase tracking-wider opacity-50">MODE</span>
-                <div className="flex items-center space-x-1">
-                  <div className={`w-1.5 h-1.5 ${isGenerating ? 'bg-[#FF6B35] animate-pulse' : 'bg-[#00D9FF]'}`} />
-                  <span className="font-bold uppercase text-[8px]">
-                    {isGenerating ? 'BUILD' : 'READY'}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center justify-between text-[9px]">
-                <span className="uppercase tracking-wider opacity-50">MSG</span>
-                <span className="font-bold font-mono text-[8px]">{messages.length.toString().padStart(2, '0')}</span>
-              </div>
-              <div className="flex items-center justify-between text-[9px]">
-                <span className="uppercase tracking-wider opacity-50">CMP</span>
-                <span className="font-bold font-mono text-[8px]">{cart.length.toString().padStart(2, '0')}</span>
-              </div>
-            </div>
-          </div>
-
+          
           {/* Phone Preview - Center */}
           <div className="relative z-10">
             <PhonePreview

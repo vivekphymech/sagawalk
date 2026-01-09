@@ -28,9 +28,10 @@ export default function PhonePreview({ previewUrl, isGenerating }) {
     // Phone dimensions - optimized to show full content without cutting
     // iPhone 14 Pro resolution: 393 x 852 (logical pixels)
     // We use a scale factor to fit in our display
+    // Height reduced ~7% for breathing space between phone and header/footer
     const PHONE_WIDTH = 300;
-    const PHONE_HEIGHT = 650; // Increased to show bottom tabs properly
-    const SCALE = 0.76; // Adjusted scale for proper fit
+    const PHONE_HEIGHT = 605; // Reduced from 650 for better layout spacing
+    const SCALE = 0.71; // Adjusted scale to maintain proper aspect ratio
     const IFRAME_WIDTH = Math.round(PHONE_WIDTH / SCALE); // ~395px
     const IFRAME_HEIGHT = Math.round(PHONE_HEIGHT / SCALE); // ~855px
 
