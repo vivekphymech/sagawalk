@@ -8,6 +8,7 @@ import CartSidebar from "../components/CartSidebar";
 import { projectService } from "../services/projectService";
 import PhonePreview from "../components/PhonePreview";
 import CodeViewer from "../components/CodeViewer";
+import SagaWalkLogo from "../components/SagaWalkLogo";
 
 // Simple temp ID - crypto.randomUUID() is already cryptographically secure
 const generateTempId = () => `temp_${crypto.randomUUID()}`;
@@ -374,12 +375,7 @@ export default function AiAppStudio() {
           >
             {/* Merged Header Section - SagaWalk Branding */}
             <div className="flex-shrink-0 flex items-center px-4 border-b-3 border-black h-[50px]">
-              <div className="flex items-center space-x-2">
-                <div className="w-6 h-6 bg-[#FF6B35] border-2 border-black flex items-center justify-center">
-                  <span className="text-white font-black text-[10px]">S</span>
-                </div>
-                <span className="text-[11px] font-bold uppercase tracking-widest">SAGAWALK</span>
-              </div>
+              <SagaWalkLogo className="w-6 h-6" textSize="text-[11px]" />
             </div>
 
             {/* Conversation Loading Overlay */}
@@ -729,7 +725,7 @@ export default function AiAppStudio() {
         <div className="fixed top-[53px] left-0 right-0 bottom-0 flex items-center justify-center te-grid-bg">
           <div className="absolute inset-0 te-dot-matrix pointer-events-none" />
 
-          
+
           {/* Phone Preview - Center */}
           <div className="relative z-10">
             <PhonePreview

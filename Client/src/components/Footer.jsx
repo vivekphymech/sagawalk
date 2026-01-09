@@ -1,51 +1,57 @@
 import React from "react";
+import SagaWalkLogo from "./SagaWalkLogo";
 
 const Footer = () => {
   return (
-    <footer className="bg-black border-t border-gray-800/50 py-12">
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-6xl">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
-          <div className="col-span-1 md:col-span-2">
-            <div className="flex items-center space-x-2 mb-4">
-              <div className="w-8 h-8 bg-gradient-to-br from-orange-500 to-red-500 rounded-full flex items-center justify-center">
-                <span className="text-white font-bold text-sm">S</span>
-              </div>
-              <span className="text-gray-200 font-medium text-lg">SagaWalk</span>
+    <footer className="bg-white border-t-2 border-black py-16 te-grid-bg relative">
+      <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-7xl relative z-10">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-12 mb-20">
+          {/* Brand Column - Wider */}
+          <div className="md:col-span-5 flex flex-col items-start text-left">
+            <div className="mb-8 block">
+              <SagaWalkLogo className="w-10 h-10" textSize="text-2xl" />
             </div>
-            <p className="text-gray-400 max-w-md">
-              Build stunning mobile websites with just AI prompts. The future of web development is here.
+            <p className="text-black/70 font-mono text-sm leading-relaxed mb-8 max-w-sm pl-1">
+              AI-driven mobile development platform.
+              <br />
+              Generated 20,482 lines of code today.
             </p>
+
           </div>
-          
-          <div>
-            <h4 className="text-gray-200 font-medium mb-4">Product</h4>
-            <ul className="space-y-2">
-              <li><a href="#" className="text-gray-400 hover:text-orange-500 transition-colors">Features</a></li>
-              <li><a href="#" className="text-gray-400 hover:text-orange-500 transition-colors">Templates</a></li>
-              <li><a href="#" className="text-gray-400 hover:text-orange-500 transition-colors">Pricing</a></li>
-              <li><a href="#" className="text-gray-400 hover:text-orange-500 transition-colors">Documentation</a></li>
+
+          {/* Spacing Column */}
+          <div className="hidden md:block md:col-span-2"></div>
+
+          {/* Links Columns */}
+          <div className="md:col-span-2">
+            <h4 className="text-black font-bold uppercase tracking-widest text-sm mb-6 border-b-2 border-black pb-2 inline-block">Product</h4>
+            <ul className="space-y-4 font-mono text-sm">
+              <li><a href="#" className="text-black/60 hover:text-black hover:underline decoration-2 underline-offset-4 decoration-[#FF6B35] transition-all">Features</a></li>
+              <li><a href="#" className="text-black/60 hover:text-black hover:underline decoration-2 underline-offset-4 decoration-[#FF6B35] transition-all">Templates</a></li>
+              <li><a href="#" className="text-black/60 hover:text-black hover:underline decoration-2 underline-offset-4 decoration-[#FF6B35] transition-all">Pricing</a></li>
+              <li><a href="#" className="text-black/60 hover:text-black hover:underline decoration-2 underline-offset-4 decoration-[#FF6B35] transition-all">Changelog</a></li>
             </ul>
           </div>
-          
-          <div>
-            <h4 className="text-gray-200 font-medium mb-4">Support</h4>
-            <ul className="space-y-2">
-              <li><a href="#" className="text-gray-400 hover:text-orange-500 transition-colors">Help Center</a></li>
-              <li><a href="#" className="text-gray-400 hover:text-orange-500 transition-colors">Community</a></li>
-              <li><a href="#" className="text-gray-400 hover:text-orange-500 transition-colors">Contact</a></li>
-              <li><a href="#" className="text-gray-400 hover:text-orange-500 transition-colors">Status</a></li>
+
+          <div className="md:col-span-3">
+            <h4 className="text-black font-bold uppercase tracking-widest text-sm mb-6 border-b-2 border-black pb-2 inline-block">System</h4>
+            <ul className="space-y-4 font-mono text-sm">
+              <li><a href="#" className="text-black/60 hover:text-black hover:underline decoration-2 underline-offset-4 decoration-[#00D9FF] transition-all">Documentation</a></li>
+              <li><a href="#" className="text-black/60 hover:text-black hover:underline decoration-2 underline-offset-4 decoration-[#00D9FF] transition-all">API Status</a></li>
+              <li><a href="#" className="text-black/60 hover:text-black hover:underline decoration-2 underline-offset-4 decoration-[#00D9FF] transition-all">Security</a></li>
+              <li><a href="#" className="text-black/60 hover:text-black hover:underline decoration-2 underline-offset-4 decoration-[#00D9FF] transition-all">Legal</a></li>
             </ul>
           </div>
         </div>
-        
-        <div className="border-t border-gray-800/50 pt-8 flex flex-col sm:flex-row justify-between items-center">
-          <p className="text-gray-500 text-sm">
-            © 2026 SagaWalk. All rights reserved.
+
+        <div className="border-t-2 border-black pt-8 flex flex-col sm:flex-row justify-between items-center font-mono text-xs text-black/40 uppercase tracking-wider">
+          <p>
+            © 2026 SagaWalk INC.
           </p>
           <div className="flex space-x-6 mt-4 sm:mt-0">
-            <a href="#" className="text-gray-500 hover:text-orange-500 transition-colors text-sm">Privacy</a>
-            <a href="#" className="text-gray-500 hover:text-orange-500 transition-colors text-sm">Terms</a>
-            <a href="#" className="text-gray-500 hover:text-orange-500 transition-colors text-sm">Cookies</a>
+            <a href="#" className="hover:text-black transition-colors">Privacy Protocol</a>
+            <span className="text-black/20">|</span>
+            <a href="#" className="hover:text-black transition-colors">Terms of Service</a>
           </div>
         </div>
       </div>

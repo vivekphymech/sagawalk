@@ -1,53 +1,52 @@
 import React from "react";
-import { Check } from "lucide-react";
+import { Check, Star } from "lucide-react";
 import { Link } from "react-router-dom";
 
-const PricingCard = ({ 
-  title, 
-  price, 
-  period, 
-  description, 
-  features, 
+const PricingCard = ({
+  title,
+  price,
+  period,
+  description,
+  features,
   isPopular = false,
-  buttonText = "Get Started"
+  buttonText = "Get Started",
+  accentColor = "#000"
 }) => {
   return (
-    <div className={`relative p-8 rounded-2xl border transition-all duration-300 hover:transform hover:scale-105 ${
-      isPopular 
-        ? 'bg-gradient-to-br from-orange-500/10 to-red-500/10 border-orange-500/30 shadow-elegant-hover' 
-        : 'bg-gray-800/30 border-gray-700/50 hover:border-orange-500/30'
-    }`}>
+    <div className={`relative p-8 bg-white border-2 border-black transition-all duration-300 hover:translate-y-[-4px] hover:shadow-[8px_8px_0_0_#000] flex flex-col h-full ${isPopular ? 'shadow-[8px_8px_0_0_#000]' : 'shadow-[4px_4px_0_0_#000]'
+      }`}>
       {isPopular && (
-        <div className="absolute -top-4 left-1/2 transform -translate-x-1/2">
-          <span className="bg-gradient-to-r from-orange-500 to-red-500 text-white px-4 py-1 rounded-full text-sm font-medium">
-            Most Popular
+        <div className="absolute -top-4 left-1/2 transform -translate-x-1/2 w-full text-center">
+          <span className="bg-[#FF6B35] border-2 border-black text-white px-4 py-1 text-xs font-bold uppercase tracking-widest shadow-[2px_2px_0_0_#000]">
+            Recommended
           </span>
         </div>
       )}
-      
-      <div className="text-center mb-8">
-        <h3 className="text-2xl font-semibold text-gray-200 mb-2">{title}</h3>
-        <div className="mb-4">
-          <span className="text-4xl font-bold text-gray-200">{price}</span>
-          <span className="text-gray-400 ml-2">{period}</span>
+
+      <div className="text-center mb-8 pt-4">
+        <h3 className="text-lg font-bold text-black uppercase tracking-widest mb-4 border-b-2 border-black pb-2 inline-block">{title}</h3>
+        <div className="mb-4 flex items-center justify-center">
+          <span className="text-4xl font-bold text-black tracking-tighter">{price}</span>
+          {period && <span className="text-black/50 ml-2 font-mono text-xs">{period}</span>}
         </div>
-        <p className="text-gray-400">{description}</p>
+        <p className="text-black/60 text-sm font-mono min-h-[40px]">{description}</p>
       </div>
-      
-      <ul className="space-y-4 mb-8">
+
+      <ul className="space-y-4 mb-8 flex-grow">
         {features.map((feature, index) => (
           <li key={index} className="flex items-start">
-            <Check className="w-5 h-5 text-orange-500 mr-3 mt-0.5 flex-shrink-0" />
-            <span className="text-gray-300">{feature}</span>
+            <div className="mr-3 mt-0.5 flex-shrink-0 w-4 h-4 bg-black flex items-center justify-center text-white">
+              <Check className="w-3 h-3" strokeWidth={3} />
+            </div>
+            <span className="text-black text-sm font-mono">{feature}</span>
           </li>
         ))}
       </ul>
-      
-      <button className={`w-full py-3 px-6 rounded-full font-medium transition-all duration-300 ${
-        isPopular
-          ? 'bg-white text-gray-900 hover:bg-gray-100'
-          : 'bg-transparent border border-gray-500/50 text-gray-200 hover:border-orange-500/50 hover:text-orange-500'
-      }`}>
+
+      <button className={`w-full py-4 border-2 border-black font-bold uppercase tracking-widest text-sm transition-all duration-200 mt-auto ${isPopular
+          ? 'bg-[#00D9FF] text-black hover:bg-[#33E1FF] hover:shadow-[4px_4px_0_0_#000] hover:translate-x-[-2px] hover:translate-y-[-2px]'
+          : 'bg-white text-black hover:bg-gray-100 hover:shadow-[4px_4px_0_0_#000] hover:translate-x-[-2px] hover:translate-y-[-2px]'
+        }`}>
         {buttonText}
       </button>
     </div>
@@ -56,70 +55,79 @@ const PricingCard = ({
 
 const PricingSection = () => {
   return (
-    <section className="py-20 relative bg-gray-900" id="pricing">
-      <div className="absolute top-1/4 left-1/4 w-64 h-64 bg-orange-500/20 rounded-full blur-3xl"></div>
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-red-500/15 rounded-full blur-3xl"></div>
-      
-      <div className="section-container relative z-10">
-        <div className="text-center mb-16">
-          <div className="inline-flex items-center px-4 py-2 rounded-full bg-gray-800/50 border border-gray-700/50 backdrop-blur-sm mb-4">
-            <span className="text-orange-500 text-sm font-medium">Pricing</span>
+    <section className="py-24 relative bg-[#FAF8F3] border-t-2 border-black" id="pricing">
+      {/* Decorative Grid */}
+      <div className="absolute top-0 right-0 w-32 h-32 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHBhdGggZD0iTTAgNDBMNDAgMEgwVjQwWiIgZmlsbD0iIzAwMCIgZmlsbC1vcGFjaXR5PSIwLjA1Ii8+PC9zdmc+')] opacity-50"></div>
+
+      <div className="section-container relative z-10 container mx-auto px-4 lg:px-8 max-w-7xl">
+        <div className="text-center mb-20">
+          <div className="inline-flex items-center px-3 py-1 bg-black text-white mb-6">
+            <span className="text-xs font-bold uppercase tracking-widest">Pricing Modules</span>
           </div>
-          <h2 className="text-4xl md:text-5xl font-light mb-6 text-gray-200">
-            Choose Your <span className="text-orange-500 italic">Plan</span>
+          <h2 className="text-4xl md:text-5xl font-bold mb-6 text-black tracking-tighter uppercase">
+            Select Your <span className="text-[#00D9FF]">Loadout</span>
           </h2>
-          <p className="text-xl text-gray-400 max-w-3xl mx-auto mb-8">
-            Start building for free, upgrade when you need more power
+          <p className="text-lg text-black/60 max-w-2xl mx-auto font-mono mb-8">
+            Transparent pricing. No hidden fees. Cancel anytime.
           </p>
-          <Link 
-            to="/pricing" 
-            className="inline-flex items-center text-orange-500 hover:text-orange-400 transition-colors"
-          >
-            View detailed pricing →
-          </Link>
         </div>
-        
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-6xl mx-auto">
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-6xl mx-auto items-stretch">
           <PricingCard
-            title="Starter"
+            title="Prototype"
             price="Free"
             period=""
-            description="Perfect for testing and small projects"
+            description="Essential tools for hobbyists"
             features={[
-              "3 AI-generated websites",
-              "Basic mobile optimization",
-              "Community support"
+              "3 AI-generated projects",
+              "Basic export options",
+              "Community forums",
+              "720p Preview"
             ]}
-            buttonText="Start Free"
+            buttonText="Initialize"
           />
-          
+
           <PricingCard
-            title="Pro"
+            title="Production"
             price="$29"
-            period="/month"
-            description="For professionals and growing businesses"
+            period="/MO"
+            description="Power user toolset"
             features={[
-              "Unlimited AI websites",
-              "Advanced mobile optimization",
-              "Priority support",
-              "Premium templates"
+              "Unlimited generation",
+              "Full code export (React/Expo)",
+              "Priority processing queue",
+              "Custom component library",
+              "1080p Preview"
             ]}
             isPopular={true}
+            buttonText="Upgrade"
+            accentColor="#00D9FF"
           />
-          
+
           <PricingCard
             title="Enterprise"
             price="$99"
-            period="/month"
-            description="For teams and large organizations"
+            period="/MO"
+            description="Maximum scale operations"
             features={[
-              "Everything in Pro",
-              "White-label solution",
-              "Dedicated support",
-              "Custom integrations"
+              "Everything in Production",
+              "White-label solutions",
+              "Dedicated support lane",
+              "API Access",
+              "Custom model fine-tuning"
             ]}
             buttonText="Contact Sales"
           />
+        </div>
+
+        <div className="text-center mt-12">
+          <Link
+            to="/pricing"
+            className="inline-flex items-center text-black font-bold uppercase tracking-wider hover:text-[#FF6B35] border-b-2 border-black hover:border-[#FF6B35] transition-colors pb-1 text-sm group"
+          >
+            Compare full specifications
+            <span className="ml-2 transform group-hover:translate-x-1 transition-transform">→</span>
+          </Link>
         </div>
       </div>
     </section>

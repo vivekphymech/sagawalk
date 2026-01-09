@@ -19,10 +19,10 @@ const LandingPage = () => {
       },
       { threshold: 0.1 }
     );
-    
+
     const elements = document.querySelectorAll(".animate-on-scroll");
     elements.forEach((el) => observer.observe(el));
-    
+
     return () => {
       elements.forEach((el) => observer.unobserve(el));
     };
@@ -32,15 +32,15 @@ const LandingPage = () => {
     document.querySelectorAll('a[href^="#"]').forEach(anchor => {
       anchor.addEventListener('click', function (e) {
         e.preventDefault();
-        
+
         const targetId = this.getAttribute('href')?.substring(1);
         if (!targetId) return;
-        
+
         const targetElement = document.getElementById(targetId);
         if (!targetElement) return;
-        
+
         const offset = window.innerWidth < 768 ? 100 : 80;
-        
+
         window.scrollTo({
           top: targetElement.offsetTop - offset,
           behavior: 'smooth'
@@ -50,7 +50,78 @@ const LandingPage = () => {
   }, []);
 
   return (
-    <div className="min-h-screen bg-gray-900">
+    <div className="min-h-screen bg-[#FAF8F3] te-landing">
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Mono:wght@300;400;500&display=swap');
+        
+        .te-landing, .te-landing * {
+          font-family: 'DM Mono', 'Space Mono', monospace !important;
+        }
+
+        .te-grid-bg {
+          background-color: #FAF8F3;
+          background-image: 
+            linear-gradient(#E5E5E5 1px, transparent 1px),
+            linear-gradient(90deg, #E5E5E5 1px, transparent 1px);
+          background-size: 20px 20px;
+        }
+
+        .te-dot-matrix {
+          background-image: radial-gradient(#000 1px, transparent 1px);
+          background-size: 4px 4px;
+          opacity: 0.1;
+        }
+
+        .te-border {
+          border: 2px solid #000;
+        }
+
+        .te-border-b {
+          border-bottom: 2px solid #000;
+        }
+
+        .te-shadow-hover {
+          transition: all 0.2s ease;
+        }
+
+        .te-shadow-hover:hover {
+          transform: translate(-2px, -2px);
+          box-shadow: 4px 4px 0 0 #000;
+        }
+
+        .te-button {
+          background-color: #FF6B35;
+          color: white;
+          border: 2px solid #000;
+          text-transform: uppercase;
+          font-weight: bold;
+          letter-spacing: 0.05em;
+          transition: all 0.2s;
+        }
+
+        .te-button:hover {
+          background-color: #FF8F5C;
+          transform: translate(-2px, -2px);
+          box-shadow: 4px 4px 0 0 #000;
+        }
+
+        .te-card {
+           background-color: #FFFFFF;
+           border: 2px solid #000;
+           box-shadow: 4px 4px 0 0 rgba(0,0,0,0.1);
+           transition: all 0.2s;
+        }
+        
+        .te-card:hover {
+           transform: translateY(-2px);
+           box-shadow: 6px 6px 0 0 #000;
+        }
+
+        ::selection {
+          background-color: #FF6B35;
+          color: white;
+        }
+      `}</style>
       <Navbar />
       <main>
         <Hero />

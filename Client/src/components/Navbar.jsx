@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Menu, X } from "lucide-react";
+import SagaWalkLogo from "./SagaWalkLogo";
 
 const Navbar = () => {
   const [isScrolled, setIsScrolled] = useState(false);
@@ -9,7 +10,7 @@ const Navbar = () => {
     const handleScroll = () => {
       setIsScrolled(window.scrollY > 10);
     };
-    
+
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
@@ -24,127 +25,75 @@ const Navbar = () => {
       top: 0,
       behavior: 'smooth'
     });
-    
+
     if (isMenuOpen) {
       setIsMenuOpen(false);
       document.body.style.overflow = '';
     }
   };
 
-  // Simple className concatenation function to replace cn
-  const classNames = (...classes) => {
-    return classes.filter(Boolean).join(' ');
-  };
-
   return (
     <header
-      className={classNames(
-        "fixed top-0 left-0 right-0 z-50 py-4 transition-all duration-300",
-        isScrolled 
-          ? "bg-gray-900/80 backdrop-blur-md border-b border-gray-800/50" 
-          : "bg-transparent"
-      )}
+      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${isScrolled
+        ? "bg-[#FAF8F3]/90 backdrop-blur-md border-b-2 border-black py-3"
+        : "bg-transparent border-b-2 border-transparent py-4"
+        }`}
     >
       <div className="container flex items-center justify-between px-4 sm:px-6 lg:px-8">
-        <a 
-          href="#" 
-          className="flex items-center space-x-2"
+        <a
+          href="#"
+          className="flex items-center group decoration-0"
           onClick={(e) => {
             e.preventDefault();
             scrollToTop();
           }}
           aria-label="SagaWalk"
         >
-          
-          <span className="text-gray-200 font-medium text-lg">SagaWalk</span>
+          <SagaWalkLogo className="w-10 h-10" />
         </a>
 
         {/* Desktop Navigation */}
-        <nav className="hidden md:flex space-x-8">
-          <a 
-            href="#" 
-            className="text-gray-300 hover:text-orange-500 transition-colors duration-300"
-            onClick={(e) => {
-              e.preventDefault();
-              scrollToTop();
-            }}
-          >
-            Getting Started
-          </a>
-          <a href="#features" className="text-gray-300 hover:text-orange-500 transition-colors duration-300">Features</a>
-          <a href="#templates" className="text-gray-300 hover:text-orange-500 transition-colors duration-300">Templates</a>
-          <a href="#pricing" className="text-gray-300 hover:text-orange-500 transition-colors duration-300">Pricing</a>
-          <a href="/project" className="text-gray-300 hover:text-orange-500 transition-colors duration-300">Project</a>
+        <nav className="hidden md:flex items-center space-x-1">
+          {['Features', 'Templates', 'Pricing', 'Project'].map((item) => (
+            <a
+              key={item}
+              href={item === 'Project' ? '/project' : `#${item.toLowerCase()}`}
+              className="px-4 py-2 text-black text-sm uppercase font-bold tracking-wide hover:bg-black hover:text-[#00D9FF] transition-colors border-2 border-transparent hover:border-black rounded-none"
+            >
+              {item}
+            </a>
+          ))}
         </nav>
 
-        {/* Theme toggle and Download button */}
-        <div className="hidden md:flex items-center space-x-4">
-          <button className="w-8 h-8 rounded-full bg-gray-800/50 border border-gray-700/50 flex items-center justify-center text-gray-400 hover:text-gray-200 transition-colors">
-            ☀️
-          </button>
-          <button className="bg-gray-200 hover:bg-white text-gray-900 font-medium px-6 py-2 rounded-full transition-all duration-300 transform hover:scale-105">
-            Download →
-          </button>
-        </div>
+
 
         {/* Mobile menu button */}
-        <button 
-          className="md:hidden text-gray-300 p-3 focus:outline-none" 
+        <button
+          className="md:hidden text-black p-2 border-2 border-black bg-white focus:outline-none hover:bg-black hover:text-white transition-colors"
           onClick={toggleMenu}
           aria-label={isMenuOpen ? "Close menu" : "Open menu"}
         >
-          {isMenuOpen ? <X size={24} /> : <Menu size={24} />}
+          {isMenuOpen ? <X size={24} strokeWidth={2.5} /> : <Menu size={24} strokeWidth={2.5} />}
         </button>
       </div>
 
       {/* Mobile Navigation */}
-      <div className={classNames(
-        "fixed inset-0 z-40 bg-gray-900 flex flex-col pt-20 px-6 md:hidden transition-all duration-300 ease-in-out",
-        isMenuOpen ? "opacity-100 translate-x-0" : "opacity-0 translate-x-full pointer-events-none"
-      )}>
-        <nav className="flex flex-col space-y-8 items-center mt-8">
-          <a 
-            href="#" 
-            className="text-xl font-medium py-3 px-6 w-full text-center rounded-lg hover:bg-gray-800 text-gray-300" 
-            onClick={(e) => {
-              e.preventDefault();
-              scrollToTop();
-              setIsMenuOpen(false);
-              document.body.style.overflow = '';
-            }}
-          >
-            Getting Started
-          </a>
-          <a 
-            href="#features" 
-            className="text-xl font-medium py-3 px-6 w-full text-center rounded-lg hover:bg-gray-800 text-gray-300" 
-            onClick={() => {
-              setIsMenuOpen(false);
-              document.body.style.overflow = '';
-            }}
-          >
-            Features
-          </a>
-          <a 
-            href="#templates" 
-            className="text-xl font-medium py-3 px-6 w-full text-center rounded-lg hover:bg-gray-800 text-gray-300" 
-            onClick={() => {
-              setIsMenuOpen(false);
-              document.body.style.overflow = '';
-            }}
-          >
-            Templates
-          </a>
-          <a 
-            href="#pricing" 
-            className="text-xl font-medium py-3 px-6 w-full text-center rounded-lg hover:bg-gray-800 text-gray-300" 
-            onClick={() => {
-              setIsMenuOpen(false);
-              document.body.style.overflow = '';
-            }}
-          >
-            Pricing
-          </a>
+      <div className={`fixed inset-0 z-40 bg-[#FAF8F3] flex flex-col pt-24 px-6 md:hidden transition-all duration-300 ease-in-out ${isMenuOpen ? "opacity-100 translate-x-0" : "opacity-0 translate-x-full pointer-events-none"
+        }`}>
+        <nav className="flex flex-col space-y-4 items-center mt-8">
+          {['Features', 'Templates', 'Pricing'].map((item) => (
+            <a
+              key={item}
+              href={`#${item.toLowerCase()}`}
+              className="text-xl font-bold uppercase tracking-widest py-4 px-6 w-full text-center border-2 border-black bg-white hover:bg-black hover:text-[#00D9FF] shadow-[4px_4px_0_0_#000] active:shadow-none active:translate-x-[2px] active:translate-y-[2px] transition-all"
+              onClick={() => {
+                setIsMenuOpen(false);
+                document.body.style.overflow = '';
+              }}
+            >
+              {item}
+            </a>
+          ))}
         </nav>
       </div>
     </header>
