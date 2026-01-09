@@ -40,7 +40,7 @@ const Footer = () => {
         
         <div className="border-t border-gray-800/50 pt-8 flex flex-col sm:flex-row justify-between items-center">
           <p className="text-gray-500 text-sm">
-            © 2024 SagaWalk. All rights reserved.
+            © 2026 SagaWalk. All rights reserved.
           </p>
           <div className="flex space-x-6 mt-4 sm:mt-0">
             <a href="#" className="text-gray-500 hover:text-orange-500 transition-colors text-sm">Privacy</a>

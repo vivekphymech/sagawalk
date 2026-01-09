@@ -111,7 +111,22 @@ export default function PhonePreview({ previewUrl, isGenerating }) {
                         />
                     ) : (
                         <div className="flex flex-col items-center justify-center h-full bg-gradient-to-br from-[#0f1116] to-[#1a1d26] text-center p-6">
-                            <div className="w-16 h-16 mb-4 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center shadow-lg">
+                            <style>{`
+                                @keyframes breathe-icon {
+                                    0%, 100% {
+                                        opacity: 0.6;
+                                        transform: scale(1);
+                                    }
+                                    50% {
+                                        opacity: 1;
+                                        transform: scale(1.05);
+                                    }
+                                }
+                                .breathing-icon {
+                                    animation: breathe-icon 3s ease-in-out infinite;
+                                }
+                            `}</style>
+                            <div className="w-16 h-16 mb-4 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center shadow-lg breathing-icon">
                                 {isGenerating ? (
                                     <div className="w-8 h-8 border-2 border-orange-500/50 border-t-orange-500 rounded-full animate-spin" />
                                 ) : (
@@ -124,8 +139,13 @@ export default function PhonePreview({ previewUrl, isGenerating }) {
                             <p className="text-gray-400 text-sm font-light leading-relaxed">
                                 {isGenerating
                                     ? "Your AI-generated app is being compiled."
-                                    : "Describe your idea to generate a new app."}
+                                    : "Waiting for prompt..."}
                             </p>
+                            {!isGenerating && (
+                                <p className="text-gray-500 text-xs mt-2 font-light">
+                                    Your app will appear here
+                                </p>
+                            )}
                         </div>
                     )}
                 </div>

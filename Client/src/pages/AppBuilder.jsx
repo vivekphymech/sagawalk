@@ -188,133 +188,180 @@ export default function AiAppStudio() {
   };
 
   return (
-    <div className="flex flex-col h-screen bg-gradient-to-br from-[#0b0c0f] via-[#12141b] to-[#171b24] text-white relative overflow-hidden">
+    <div className="h-screen bg-[#FAF8F3] text-black overflow-hidden font-mono">
+      {/* TE CUSTOM STYLES */}
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Mono:wght@300;400;500&display=swap');
+        
+        * {
+          font-family: 'DM Mono', 'Space Mono', monospace !important;
+        }
+        
+        .te-grid-bg {
+          background-image: 
+            linear-gradient(to right, #E0DDD5 1px, transparent 1px),
+            linear-gradient(to bottom, #E0DDD5 1px, transparent 1px);
+          background-size: 20px 20px;
+        }
+        
+        .te-pixel-border {
+          border: 3px solid #000;
+          box-shadow: 
+            3px 3px 0 0 #000,
+            6px 6px 0 0 rgba(0,0,0,0.1);
+        }
+        
+        .te-button {
+          position: relative;
+          border: 2px solid #000;
+          background: #FAF8F3;
+          transition: all 0.1s cubic-bezier(0.4, 0, 0.2, 1);
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+        }
+        
+        .te-button:hover:not(:disabled) {
+          transform: translate(-2px, -2px);
+          box-shadow: 4px 4px 0 0 #000;
+        }
+        
+        .te-button:active:not(:disabled) {
+          transform: translate(0, 0);
+          box-shadow: 2px 2px 0 0 #000;
+        }
+        
+        .te-button-active {
+          background: #FF6B35 !important;
+          color: #FAF8F3 !important;
+          box-shadow: 3px 3px 0 0 #000;
+        }
+        
+        .te-display {
+          background: #1A1A1A;
+          border: 3px solid #000;
+          box-shadow: inset 0 0 10px rgba(0,0,0,0.5);
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar {
+          width: 8px;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-track {
+          background: #E0DDD5;
+          border-left: 2px solid #000;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+          background: #000;
+          border-radius: 0;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+          background: #333;
+        }
+        
+        .te-dot-matrix {
+          background-image: radial-gradient(circle, #000 1px, transparent 1px);
+          background-size: 4px 4px;
+          opacity: 0.05;
+        }
+      `}</style>
 
-      {/* Error Display */}
+      {/* Error Display - TE Style */}
       {error && (
         <motion.div
           initial={{ opacity: 0, y: -50 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -50 }}
-          className="absolute top-4 left-1/2 transform -translate-x-1/2 z-50 max-w-md w-full mx-4"
+          className="fixed top-16 left-1/2 transform -translate-x-1/2 z-[60] max-w-md w-full mx-4"
         >
-          <div className="bg-red-500/90 backdrop-blur-sm border border-red-400/50 text-white px-4 py-3 rounded-lg shadow-xl">
+          <div className="te-pixel-border bg-[#FF6B35] text-white px-6 py-4">
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium">{error}</p>
+              <div className="flex items-center space-x-3">
+                <div className="w-4 h-4 bg-white" />
+                <p className="text-sm font-bold uppercase tracking-wider">{error}</p>
+              </div>
               <button
                 onClick={() => setError(null)}
-                className="ml-3 text-red-200 hover:text-white transition-colors"
+                className="ml-3 hover:opacity-70 transition-opacity"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" strokeWidth={3} />
               </button>
             </div>
           </div>
         </motion.div>
       )}
-      {/* Premium Toggle Buttons - Hidden when Code View is active */}
-      {!showCode && (
-        <div className="absolute top-6 right-6 flex space-x-2 z-30">
-          {/* Conversation History Button */}
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={() => navigate('/history')}
-            className="group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white"
-          >
-            <div className="relative flex items-center space-x-2">
-              <History className="h-4 w-4" />
-              <span className="text-sm font-medium tracking-wide">History</span>
-            </div>
-          </motion.button>
-          {/* Component Library Button */}
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={handleOpenComponents}
-            disabled={!user}
-            className="group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <div className="relative flex items-center space-x-2">
-              <Library className="h-4 w-4" />
-              <span className="text-sm font-medium tracking-wide">Components</span>
-            </div>
-          </motion.button>
-          {/* Cart Button */}
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={handleOpenCart}
-            disabled={!user}
-            className="group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <div className="relative flex items-center space-x-2">
-              <ShoppingCart className="h-4 w-4" />
-              <span className="text-sm font-medium tracking-wide">Cart ({cart.length})</span>
-            </div>
-          </motion.button>
-          {/* Chat View Button */}
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={() => setShowCode(false)}
-            className={`group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm ${!showCode
-              ? "bg-gradient-to-r from-orange-500/90 to-red-500/90 border-orange-400/50 text-white shadow-orange-500/25"
-              : "bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white"
-              }`}
-          >
-            {/* Premium glow effect for active state */}
-            {!showCode && (
-              <div className="absolute inset-0 bg-gradient-to-r from-orange-400/20 to-red-400/20 blur-sm" />
-            )}
 
-            <div className="relative flex items-center space-x-2">
-              <MessageSquare className="h-4 w-4" />
-              <span className="text-sm font-medium tracking-wide">Chat</span>
+      {/* TE Style Header - Fixed at Top */}
+      <div className="fixed top-0 left-0 right-0 border-b-3 border-black bg-[#FAF8F3] z-50">
+        <div className="flex items-center justify-between px-4 py-2">
+          {/* Logo Section */}
+          <div className="flex items-center space-x-3">
+            <div className="te-pixel-border bg-[#FF6B35] px-2 py-1.5">
+              <span className="text-white font-black text-sm tracking-tighter">SW</span>
             </div>
-
-            {/* Active indicator */}
-            {!showCode && (
-              <motion.div
-                layoutId="activeTab"
-                className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-orange-300 to-red-300"
-                transition={{ type: "spring", damping: 15, stiffness: 200 }}
-              />
-            )}
-          </motion.button>
-
-          {/* Code View Button */}
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={() => setShowCode(true)}
-            className={`group relative overflow-hidden px-4 py-3 rounded-xl transition-all duration-300 shadow-lg border backdrop-blur-sm ${showCode
-              ? "bg-gradient-to-r from-blue-500/90 to-indigo-500/90 border-blue-400/50 text-white shadow-blue-500/25"
-              : "bg-white/5 border-white/20 text-gray-300 hover:bg-white/10 hover:border-white/30 hover:text-white"
-              }`}
-          >
-            {/* Premium glow effect for active state */}
-            {showCode && (
-              <div className="absolute inset-0 bg-gradient-to-r from-blue-400/20 to-indigo-400/20 blur-sm" />
-            )}
-
-            <div className="relative flex items-center space-x-2">
-              <Code className="h-4 w-4" />
-              <span className="text-sm font-medium tracking-wide">Code</span>
+            <div className="flex items-center space-x-1.5">
+              <div className="w-1.5 h-1.5 bg-[#00D9FF] rounded-full" style={{ boxShadow: '0 0 3px 1px rgba(0, 217, 255, 0.4)' }} />
+              <span className="text-[9px] uppercase tracking-wider opacity-50 font-bold">ONLINE</span>
             </div>
+          </div>
 
-            {/* Active indicator */}
-            {showCode && (
-              <motion.div
-                layoutId="activeTab"
-                className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-blue-300 to-indigo-300"
-                transition={{ type: "spring", damping: 15, stiffness: 200 }}
-              />
-            )}
-          </motion.button>
+          {/* Right Side Controls */}
+          <div className="flex items-center space-x-2">
+            {/* History Button */}
+            <button
+              onClick={() => navigate('/history')}
+              className="te-button px-3 py-2 text-xs font-bold"
+            >
+              <History className="w-4 h-4" strokeWidth={2.5} />
+            </button>
+
+            {/* Components Button */}
+            <button
+              onClick={handleOpenComponents}
+              disabled={!user}
+              className="te-button px-3 py-2 text-xs font-bold disabled:opacity-30"
+            >
+              <Library className="w-4 h-4" strokeWidth={2.5} />
+            </button>
+
+            {/* Cart Button with Count */}
+            <button
+              onClick={handleOpenCart}
+              disabled={!user}
+              className="te-button px-4 py-2 text-xs font-bold disabled:opacity-30 flex items-center space-x-2"
+            >
+              <ShoppingCart className="w-4 h-4" strokeWidth={2.5} />
+              <span className="bg-[#FF6B35] text-white px-2 py-0.5 text-[10px] font-black">
+                {cart.length}
+              </span>
+            </button>
+
+            <div className="w-px h-8 bg-black mx-2" />
+
+            {/* View Toggle */}
+            <div className="flex border-2 border-black">
+              <button
+                onClick={() => setShowCode(false)}
+                className={`px-4 py-2 text-xs font-bold transition-all ${!showCode ? 'te-button-active' : 'bg-[#FAF8F3] hover:bg-[#E0DDD5]'
+                  }`}
+              >
+                <MessageSquare className="w-4 h-4" strokeWidth={2.5} />
+              </button>
+              <div className="w-px bg-black" />
+              <button
+                onClick={() => setShowCode(true)}
+                className={`px-4 py-2 text-xs font-bold transition-all ${showCode ? 'te-button-active' : 'bg-[#FAF8F3] hover:bg-[#E0DDD5]'
+                  }`}
+              >
+                <Code className="w-4 h-4" strokeWidth={2.5} />
+              </button>
+            </div>
+          </div>
         </div>
-      )}
+      </div>
 
-      {/* Chat Sidebar */}
+      {/* Chat Sidebar - TE Style */}
       <AnimatePresence>
         {!showCode && (
           <motion.div
@@ -322,494 +369,293 @@ export default function AiAppStudio() {
             initial={{ x: -320, opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: -320, opacity: 0 }}
-            transition={{ type: "spring", damping: 20 }}
+            transition={{ type: "spring", damping: 25, stiffness: 200 }}
             style={{
               width: chatWidth,
-              transition: isResizing ? 'none' : 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
+              transition: isResizing ? 'none' : 'width 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
             }}
-            className={`absolute left-0 top-0 bottom-0 flex flex-col bg-gradient-to-br from-gray-900/95 via-gray-800/95 to-black/95 backdrop-blur-2xl border-r border-white/10 shadow-2xl z-20 overflow-hidden ${isResizing ? 'select-none' : ''
+            className={`fixed left-0 top-[53px] bottom-0 flex flex-col bg-[#FAF8F3] border-r-4 border-black z-40 overflow-hidden ${isResizing ? 'select-none' : ''
               }`}
           >
-            {/* Clean Chat Header */}
-            <div className="flex items-center justify-between p-6 border-b border-white/5">
+            {/* Chat Header */}
+            <div className="flex items-center justify-between px-4 py-3 border-b-2 border-black bg-[#E0DDD5]">
               <div className="flex items-center space-x-3">
-
-                <span className="text-white/80 text-sm font-medium">Sagawalk</span>
+                <div className="w-6 h-6 bg-[#FF6B35] border-2 border-black flex items-center justify-center">
+                  <MessageSquare className="w-3 h-3 text-white" strokeWidth={3} />
+                </div>
+                <span className="text-xs font-bold uppercase tracking-wider">CONVERSATION</span>
               </div>
               <button
                 onClick={toggleMaximize}
-                className="p-2 rounded-lg hover:bg-white/5 transition-all duration-200 text-gray-400 hover:text-white"
+                className="te-button p-1.5"
               >
-                {isMaximized ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                {isMaximized ? <Minimize2 className="w-3 h-3" strokeWidth={3} /> : <Maximize2 className="w-3 h-3" strokeWidth={3} />}
               </button>
             </div>
 
             {/* Conversation Loading Overlay */}
             {(isLoadingConversation || isRestoring) && (
-              <div className="absolute inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
-                <div className="bg-gray-800/90 border border-gray-700/50 rounded-xl p-6 shadow-2xl">
-                  <div className="flex items-center space-x-3">
-                    <div className="w-6 h-6 border-2 border-blue-400/20 border-t-blue-400 rounded-full animate-spin" />
-                    <span className="text-white text-sm font-medium">
-                      {isLoadingConversation ? 'Loading conversation...' : 'Restoring project state...'}
-                    </span>
+              <div className="absolute inset-0 bg-[#FAF8F3]/95 flex items-center justify-center z-50">
+                <div className="te-pixel-border bg-[#1A1A1A] p-8">
+                  <div className="flex items-center space-x-4">
+                    <div className="w-8 h-8 border-4 border-[#00D9FF] border-t-transparent animate-spin" style={{ borderRadius: 0 }} />
+                    <div>
+                      <span className="text-[#00D9FF] text-xs font-bold uppercase tracking-widest block">
+                        {isLoadingConversation ? 'LOADING...' : 'RESTORING...'}
+                      </span>
+                      <span className="text-[#00D9FF] text-[10px] opacity-50 block mt-1">
+                        PLEASE WAIT
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
             )}
 
-
-
-            {/** Messages Container **/}
+            {/* Messages Container */}
             <div
               ref={messagesContainerRef}
-              className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar"
+              className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar te-grid-bg relative"
             >
+              <div className="absolute inset-0 te-dot-matrix pointer-events-none" />
               {messages.map((msg, index) => (
                 <motion.div
                   key={msg.id}
-                  initial={{ opacity: 0, y: 20, scale: 0.95 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
                   transition={{
-                    duration: 0.4,
-                    delay: index * 0.1,
-                    type: "spring",
-                    stiffness: 200
+                    duration: 0.2,
+                    delay: index * 0.05,
                   }}
-                  className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"} mb-4`}
+                  className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
                 >
-                  <div className={`relative ${msg.role === "user" ? "max-w-[85%]" : "max-w-[90%]"} group`}>
-                    {/* Premium Message Container */}
-                    <div className={`relative transition-all duration-300 ${msg.role === "user"
-                      ? "ml-auto"
-                      : "mr-auto"
+                  <div className={`relative ${msg.role === "user" ? "max-w-[85%]" : "max-w-[90%]"}`}>
+                    {/* Message Container */}
+                    <div className={`te-pixel-border p-4 ${msg.role === "user"
+                        ? "bg-[#FF6B35] text-white"
+                        : msg.isError
+                          ? "bg-[#FF6B35]/10 border-[#FF6B35]"
+                          : "bg-white"
                       }`}>
-                      {/* Premium Message Container with Avatar */}
-                      <div className={`flex items-start space-x-3 ${msg.role === "user" ? "flex-row-reverse space-x-reverse" : ""}`}>
-                        {/* AI Avatar (only for AI messages) */}
-                        {msg.role !== "user" && (
-                          <div className="flex-shrink-0 mt-1">
-                            <div className="w-8 h-8 bg-gradient-to-br from-blue-500/15 to-purple-500/15 border border-blue-400/30 rounded-xl flex items-center justify-center shadow-md">
-                              <div className="w-3 h-3 bg-gradient-to-br from-blue-400/80 to-purple-400/80 rounded-md" />
-                            </div>
+                      {/* Role Indicator */}
+                      <div className="flex items-center space-x-2 mb-2">
+                        <div className={`w-3 h-3 ${msg.role === "user" ? "bg-white" : "bg-[#00D9FF]"}`} />
+                        <span className={`text-[9px] font-bold uppercase tracking-widest ${msg.role === "user" ? "text-white/70" : "text-black/50"
+                          }`}>
+                          {msg.role === "user" ? "USER" : "AI"}
+                        </span>
+                      </div>
+
+                      {msg.statusMessage && (
+                        <div className="flex items-center space-x-2 mb-3 pb-2 border-b-2 border-current/20">
+                          <div className="w-2 h-2 bg-[#00D9FF] animate-pulse" />
+                          <span className="text-[10px] uppercase tracking-wider">{msg.statusMessage}</span>
+                        </div>
+                      )}
+
+                      {/* Message Content */}
+                      <div className="text-xs leading-relaxed font-medium">
+                        {msg.introText && (
+                          <div className="mb-3">
+                            {msg.introText.split('\n').map((line, lineIndex) => {
+                              if (line.trim() === '') return <div key={lineIndex} className="h-2" />;
+                              return (
+                                <div key={lineIndex} className="mb-1">
+                                  {line}
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
 
-                        {/* Professional Message Styling */}
-                        <div className={`relative flex-1 px-5 py-4 shadow-xl transition-all duration-300 group-hover:shadow-2xl ${msg.role === "user"
-                          ? "bg-gradient-to-br from-orange-500/70 to-red-500/70 border border-orange-400/40 text-white rounded-2xl rounded-br-md backdrop-blur-sm"
-                          : msg.isError
-                            ? "bg-gradient-to-br from-red-950/60 via-red-900/40 to-red-950/60 border border-red-500/30 text-red-100 backdrop-blur-xl rounded-2xl rounded-bl-md"
-                            : "bg-gradient-to-br from-gray-900/90 via-slate-800/95 to-gray-900/90 border border-gray-600/30 text-gray-50 backdrop-blur-xl rounded-2xl rounded-bl-md relative overflow-hidden"
-                          }`}>
-                          {/* Subtle gradient overlay for AI messages */}
-                          {msg.role !== "user" && !msg.isError && (
-                            <>
-                              <div className="absolute inset-0 bg-gradient-to-br from-blue-500/3 via-transparent to-purple-500/3 pointer-events-none" />
-                              <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-blue-400/20 to-transparent" />
-                              <div className="absolute bottom-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-purple-400/15 to-transparent" />
-                            </>
-                          )}
+                        {!msg.introText && !msg.conclusionText && msg.text && (
+                          <div>
+                            {msg.text.split('\n').map((line, lineIndex) => {
+                              if (line.trim() === '') return <div key={lineIndex} className="h-2" />;
 
-                          {msg.statusMessage && (
-                            <div className="flex items-center justify-between mb-3">
-                              <div className="flex items-center space-x-2">
-                                <div className="w-1.5 h-1.5 bg-blue-400 rounded-full animate-pulse" />
-                                <span className="text-xs text-blue-300/90">{msg.statusMessage}</span>
-                              </div>
-                            </div>
-                          )}
+                              if (line.trim().startsWith('- ') || line.trim().startsWith('• ')) {
+                                return (
+                                  <div key={lineIndex} className="flex items-start space-x-2 mb-1">
+                                    <span className="mt-1">▪</span>
+                                    <span className="flex-1">{line.replace(/^[\s]*[-•]\s*/, '')}</span>
+                                  </div>
+                                );
+                              }
 
-                          {/* Structured Message Display */}
-                          <div className="structured-message space-y-4">
-                            {/* 1. Intro Text - Always shown first */}
-                            {msg.introText && (
-                              <div className="intro-section">
-                                <div className="text-sm leading-6 font-normal text-gray-100 text-left">
-                                  {msg.introText.split('\n').map((line, lineIndex) => {
-                                    if (line.trim() === '') return <div key={lineIndex} className="h-3" />;
-                                    return (
-                                      <div key={lineIndex} className="mb-1 last:mb-0 text-left">
-                                        {line}
-                                      </div>
-                                    );
-                                  })}
+                              const numberedMatch = line.match(/^\s*(\d+\.)\s*(.*)$/);
+                              if (numberedMatch) {
+                                return (
+                                  <div key={lineIndex} className="flex items-start space-x-2 mb-1">
+                                    <span className="font-black">{numberedMatch[1]}</span>
+                                    <span className="flex-1">{numberedMatch[2]}</span>
+                                  </div>
+                                );
+                              }
+
+                              return (
+                                <div key={lineIndex} className="mb-1">
+                                  {line}
                                 </div>
-                              </div>
-                            )}
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
 
-                            {/* Legacy text fallback for compatibility */}
-                            {!msg.introText && !msg.conclusionText && msg.text && (
-                              <div className="text-sm leading-6 font-normal text-gray-100 text-left">
-                                {msg.text.split('\n').map((line, lineIndex) => {
-                                  // Handle empty lines
-                                  if (line.trim() === '') {
-                                    return <div key={lineIndex} className="h-3" />;
-                                  }
-
-                                  // Handle bullet points and lists
-                                  if (line.trim().startsWith('- ') || line.trim().startsWith('• ')) {
-                                    return (
-                                      <div key={lineIndex} className="flex items-start space-x-2 mb-1 text-left">
-                                        <span className="text-orange-400 mt-1 text-xs">•</span>
-                                        <span className="flex-1 text-left">{line.replace(/^[\s]*[-•]\s*/, '')}</span>
-                                      </div>
-                                    );
-                                  }
-
-                                  // Handle numbered lists
-                                  const numberedMatch = line.match(/^\s*(\d+\.)\s*(.*)$/);
-                                  if (numberedMatch) {
-                                    return (
-                                      <div key={lineIndex} className="flex items-start space-x-2 mb-1 text-left">
-                                        <span className="text-orange-400 font-medium text-sm min-w-[1.5rem]">{numberedMatch[1]}</span>
-                                        <span className="flex-1 text-left">{numberedMatch[2]}</span>
-                                      </div>
-                                    );
-                                  }
-
-                                  // Handle headers (lines that end with :)
-                                  if (line.trim().endsWith(':') && line.trim().length > 1) {
-                                    return (
-                                      <div key={lineIndex} className="font-medium text-gray-50 mb-2 mt-3 first:mt-0 text-left">
-                                        {line}
-                                      </div>
-                                    );
-                                  }
-
-                                  // Regular paragraphs
-                                  return (
-                                    <div key={lineIndex} className="mb-1 last:mb-0 text-left">
-                                      {line}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            )}
+                      {/* Processing Steps */}
+                      {msg.processingSteps && msg.processingSteps.length > 0 && (
+                        <div className="mt-4 pt-3 border-t-2 border-current/20">
+                          <div className="flex items-center justify-between mb-3">
+                            <div className="flex items-center space-x-2">
+                              <div className="w-3 h-3 bg-[#FF6B35]" />
+                              <span className="text-[10px] font-bold uppercase tracking-wider">OPERATIONS</span>
+                            </div>
+                            <button
+                              onClick={() => setExpandedOps(prev => {
+                                const n = new Set(prev);
+                                if (n.has(msg.id)) { n.delete(msg.id); } else { n.add(msg.id); }
+                                return n;
+                              })}
+                              className="text-[10px] font-bold uppercase tracking-wider hover:opacity-70"
+                            >
+                              [{msg.processingSteps.length}] {expandedOps.has(msg.id) ? '▼' : '▶'}
+                            </button>
                           </div>
 
-                          {/* Premium Processing Steps */}
-                          {msg.processingSteps && msg.processingSteps.length > 0 && (
-                            <div className="mt-4">
-                              {/* Professional Progress Header */}
-                              <div className="flex items-center justify-between mb-3">
-                                <div className="flex items-center space-x-2">
-                                  <div className="w-1 h-4 bg-gradient-to-b from-orange-500 to-red-500 rounded-full" />
-                                  <span className="text-xs font-medium text-orange-300">Building Your App</span>
-                                </div>
-                                <button
-                                  onClick={() => setExpandedOps(prev => { const n = new Set(prev); if (n.has(msg.id)) { n.delete(msg.id); } else { n.add(msg.id); } return n; })}
-                                  className="text-xs text-gray-400 hover:text-gray-300 transition-colors inline-flex items-center space-x-1"
-                                  title="Toggle operations"
-                                >
-                                  <span className="font-mono">{msg.processingSteps.length} operations</span>
-                                  <svg className={`w-3 h-3 transform transition-transform ${expandedOps.has(msg.id) ? 'rotate-180' : ''}`} fill="currentColor" viewBox="0 0 20 20">
-                                    <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.19l3.71-3.96a.75.75 0 011.08 1.04l-4.25 4.53a.75.75 0 01-1.08 0L5.21 8.27a.75.75 0 01.02-1.06z" clipRule="evenodd" />
-                                  </svg>
-                                </button>
+                          {expandedOps.has(msg.id) && (
+                            <>
+                              {/* Progress Bar */}
+                              <div className="mb-3 border-2 border-black h-3 bg-white relative overflow-hidden">
+                                <motion.div
+                                  className="h-full bg-[#00D9FF]"
+                                  initial={{ width: '0%' }}
+                                  animate={{
+                                    width: msg.isComplete
+                                      ? '100%'
+                                      : `${(msg.processingSteps.length / (msg.processingSteps.length + 2)) * 100}%`
+                                  }}
+                                  transition={{ duration: 0.3 }}
+                                />
                               </div>
 
-                              {expandedOps.has(msg.id) && (
-                                <>
-                                  {/* Premium Progress Bar */}
-                                  <div className="mb-4">
-                                    <div className="h-1 bg-gray-800 rounded-full overflow-hidden">
-                                      <motion.div
-                                        className="h-full bg-gradient-to-r from-orange-500 via-red-500 to-orange-600 rounded-full"
-                                        initial={{ width: '0%' }}
-                                        animate={{ width: msg.isComplete ? '100%' : `${(msg.processingSteps.length / (msg.processingSteps.length + 2)) * 100}%` }}
-                                        transition={{ duration: 0.5, ease: "easeInOut" }}
-                                      />
+                              {/* Steps List */}
+                              <div className="space-y-2">
+                                {msg.processingSteps.map((step, stepIndex) => (
+                                  <motion.div
+                                    key={step.id}
+                                    initial={{ opacity: 0, x: -10 }}
+                                    animate={{ opacity: 1, x: 0 }}
+                                    transition={{ delay: stepIndex * 0.05 }}
+                                    className="flex items-center space-x-2 bg-white/50 border-2 border-black p-2"
+                                  >
+                                    <div className={`w-4 h-4 border-2 border-black flex-shrink-0 ${step.type === 'folder' ? 'bg-[#FFD700]' :
+                                        step.type === 'file' ? 'bg-[#00D9FF]' :
+                                          step.type === 'shell' ? 'bg-[#FF6B35]' :
+                                            'bg-white'
+                                      }`} />
+                                    <div className="flex-1 min-w-0">
+                                      <p className="text-[10px] font-bold truncate">
+                                        {step.message.replace(/^[📁📄⚡🔧]\s*/, '')}
+                                      </p>
+                                      <span className="text-[8px] opacity-50 uppercase tracking-wider">
+                                        {step.type === 'folder' ? 'DIR' :
+                                          step.type === 'file' ? 'FILE' :
+                                            step.type === 'shell' ? 'CMD' : 'PROC'}
+                                      </span>
                                     </div>
-                                  </div>
-
-                                  {/* Elegant Processing Timeline */}
-                                  <div className="space-y-3">
-                                    {msg.processingSteps.map((step, stepIndex) => (
-                                      <motion.div
-                                        key={step.id}
-                                        initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                                        transition={{
-                                          delay: stepIndex * 0.15,
-                                          duration: 0.4,
-                                          ease: "easeOut"
-                                        }}
-                                        className="group relative"
-                                      >
-                                        {/* Timeline Connector */}
-                                        {stepIndex < msg.processingSteps.length - 1 && (
-                                          <div className="absolute left-4 top-8 w-px h-6 bg-gradient-to-b from-orange-500/50 to-transparent" />
-                                        )}
-
-                                        <div className="flex items-start space-x-3 p-3 rounded-xl bg-gradient-to-br from-white/3 to-white/1 border border-white/5 hover:border-orange-500/20 transition-all duration-300 group-hover:shadow-lg group-hover:shadow-orange-500/5">
-                                          {/* Professional Icons */}
-                                          <div className={`flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center shadow-lg border transition-all duration-300 ${step.type === 'folder'
-                                            ? 'bg-gradient-to-br from-amber-500/20 to-yellow-600/20 border-amber-400/30 group-hover:border-amber-400/50'
-                                            : step.type === 'file'
-                                              ? 'bg-gradient-to-br from-emerald-500/20 to-green-600/20 border-emerald-400/30 group-hover:border-emerald-400/50'
-                                              : step.type === 'shell'
-                                                ? 'bg-gradient-to-br from-violet-500/20 to-purple-600/20 border-violet-400/30 group-hover:border-violet-400/50'
-                                                : 'bg-gradient-to-br from-blue-500/20 to-indigo-600/20 border-blue-400/30 group-hover:border-blue-400/50'
-                                            }`}>
-                                            {step.type === 'folder' && (
-                                              <svg className="w-4 h-4 text-amber-400" fill="currentColor" viewBox="0 0 20 20">
-                                                <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
-                                              </svg>
-                                            )}
-                                            {step.type === 'file' && (
-                                              <svg className="w-4 h-4 text-emerald-400" fill="currentColor" viewBox="0 0 20 20">
-                                                <path fillRule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" clipRule="evenodd" />
-                                              </svg>
-                                            )}
-                                            {step.type === 'shell' && (
-                                              <svg className="w-4 h-4 text-violet-400" fill="currentColor" viewBox="0 0 20 20">
-                                                <path fillRule="evenodd" d="M2 5a2 2 0 012-2h12a2 2 0 012 2v10a2 2 0 01-2 2H4a2 2 0 01-2-2V5zm3.293 1.293a1 1 0 011.414 0l3 3a1 1 0 010 1.414l-3 3a1 1 0 01-1.414-1.414L7.586 10 5.293 7.707a1 1 0 010-1.414zM11 12a1 1 0 100 2h3a1 1 0 100-2h-3z" clipRule="evenodd" />
-                                              </svg>
-                                            )}
-                                            {step.type !== 'folder' && step.type !== 'file' && step.type !== 'shell' && (
-                                              <svg className="w-4 h-4 text-blue-400" fill="currentColor" viewBox="0 0 20 20">
-                                                <path fillRule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clipRule="evenodd" />
-                                              </svg>
-                                            )}
-                                          </div>
-
-                                          {/* Enhanced Content */}
-                                          <div className="flex-1 min-w-0">
-                                            <div className="flex items-center justify-between">
-                                              <p className="text-sm font-medium text-gray-200 group-hover:text-white transition-colors duration-200">
-                                                {step.message.replace(/^[📁📄⚡🔧]\s*/, '')}
-                                              </p>
-                                              <div className="flex items-center space-x-2">
-                                                {/* Pulse Animation for Active Step */}
-                                                <div className={`w-2 h-2 rounded-full ${stepIndex === msg.processingSteps.length - 1 && !msg.isComplete
-                                                  ? 'bg-orange-400 animate-pulse'
-                                                  : 'bg-green-400'
-                                                  }`} />
-                                                <span className="text-xs text-gray-500 font-mono">
-                                                  {new Date(step.timestamp).toLocaleTimeString('en-US', {
-                                                    hour12: false,
-                                                    timeStyle: 'medium'
-                                                  }).split(':').slice(0, 2).join(':')}
-                                                </span>
-                                              </div>
-                                            </div>
-
-                                            {/* Operation Type Badge */}
-                                            <div className="mt-1">
-                                              <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border ${step.type === 'folder'
-                                                ? 'bg-amber-500/10 border-amber-400/20 text-amber-300'
-                                                : step.type === 'file'
-                                                  ? 'bg-emerald-500/10 border-emerald-400/20 text-emerald-300'
-                                                  : step.type === 'shell'
-                                                    ? 'bg-violet-500/10 border-violet-400/20 text-violet-300'
-                                                    : 'bg-blue-500/10 border-blue-400/20 text-blue-300'
-                                                }`}>
-                                                {step.type === 'folder' ? 'Directory' :
-                                                  step.type === 'file' ? 'File Creation' :
-                                                    step.type === 'shell' ? 'Command' : 'Process'}
-                                              </span>
-                                            </div>
-                                          </div>
-                                        </div>
-                                      </motion.div>
-                                    ))}
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          )}
-
-                          {/* 3. Conclusion Text - Shown after operations */}
-                          {msg.conclusionText && (
-                            <div className="conclusion-section mt-4">
-                              <div className="flex items-center space-x-2 mb-3">
-                                <div className="w-1 h-4 bg-gradient-to-b from-green-500 to-emerald-500 rounded-full" />
-                                <span className="text-xs font-medium text-green-300">Summary</span>
+                                    <div className={`w-2 h-2 flex-shrink-0 ${stepIndex === msg.processingSteps.length - 1 && !msg.isComplete
+                                        ? 'bg-[#FF6B35] animate-pulse'
+                                        : 'bg-[#00D9FF]'
+                                      }`} />
+                                  </motion.div>
+                                ))}
                               </div>
-                              <div className="text-sm leading-6 font-normal text-gray-100 text-left bg-gradient-to-br from-green-500/5 to-emerald-500/5 border border-green-500/20 rounded-lg p-3">
-                                {msg.conclusionText.split('\n').map((line, lineIndex) => {
-                                  if (line.trim() === '') return <div key={lineIndex} className="h-3" />;
-
-                                  // Handle bullet points for conclusion
-                                  if (line.trim().startsWith('- ') || line.trim().startsWith('• ')) {
-                                    return (
-                                      <div key={lineIndex} className="flex items-start space-x-2 mb-1 text-left">
-                                        <span className="text-green-400 mt-1 text-xs">•</span>
-                                        <span className="flex-1 text-left">{line.replace(/^[\s]*[-•]\s*/, '')}</span>
-                                      </div>
-                                    );
-                                  }
-
-                                  return (
-                                    <div key={lineIndex} className="mb-1 last:mb-0 text-left">
-                                      {line}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Premium Streaming Indicator */}
-                          {msg.isStreaming && (
-                            <div className="mt-4 pt-4">
-                              <div className="relative">
-                                {/* Animated Background Gradient */}
-                                <div className="absolute inset-0 bg-gradient-to-r from-orange-500/5 via-red-500/10 to-orange-500/5 rounded-lg animate-pulse" />
-
-                                <div className="relative p-3 border border-orange-500/20 rounded-lg backdrop-blur-sm">
-                                  <div className="flex items-center justify-between">
-                                    <div className="flex items-center space-x-3">
-                                      {/* Sophisticated Loading Animation */}
-                                      <div className="relative w-6 h-6">
-                                        <div className="absolute inset-0">
-                                          <div className="w-full h-full border-2 border-orange-500/20 rounded-full" />
-                                          <div className="absolute inset-0 w-full h-full border-2 border-transparent border-t-orange-500 rounded-full animate-spin" />
-                                        </div>
-                                        <div className="absolute inset-1">
-                                          <div className="w-full h-full border border-orange-400/30 rounded-full" />
-                                          <div className="absolute inset-0 w-full h-full border border-transparent border-b-orange-400 rounded-full animate-spin" style={{ animationDirection: 'reverse', animationDuration: '1.5s' }} />
-                                        </div>
-                                      </div>
-
-                                      <div>
-                                        <div className="flex items-center space-x-2 mb-1">
-                                          <span className="text-sm font-medium text-orange-300">AI Processing</span>
-                                          <div className="flex space-x-1">
-                                            <div className="w-1 h-1 bg-orange-400 rounded-full animate-pulse" style={{ animationDelay: '0s' }} />
-                                            <div className="w-1 h-1 bg-orange-400 rounded-full animate-pulse" style={{ animationDelay: '0.3s' }} />
-                                            <div className="w-1 h-1 bg-orange-400 rounded-full animate-pulse" style={{ animationDelay: '0.6s' }} />
-                                          </div>
-                                        </div>
-                                        <p className="text-xs text-gray-400 font-mono">Generating response...</p>
-                                      </div>
-                                    </div>
-
-                                    {/* Neural Network Visualization */}
-                                    <div className="flex items-center space-x-1 opacity-60">
-                                      <svg className="w-4 h-4 text-orange-400" fill="currentColor" viewBox="0 0 20 20">
-                                        <path fillRule="evenodd" d="M12.395 2.553a1 1 0 00-1.45-.385c-.345.23-.614.558-.822.88-.214.33-.403.713-.57 1.116-.334.804-.614 1.768-.84 2.734a31.365 31.365 0 00-.613 3.58 2.64 2.64 0 01-.945-1.067c-.328-.68-.398-1.534-.398-2.654A1 1 0 005.05 6.05 6.981 6.981 0 003 11a7 7 0 1011.95-4.95c-.592-.591-.98-.985-1.348-1.467-.363-.476-.724-1.063-1.207-2.03zM12.12 15.12A3 3 0 017 13s.879.5 2.5.5c0-1 .5-4 1.25-4.5.5 1 .786 1.293 1.371 1.879A2.99 2.99 0 0113 13a2.99 2.99 0 01-.879 2.121z" clipRule="evenodd" />
-                                      </svg>
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Premium Completion Indicator */}
-                          {msg.isComplete && msg.expoUrl && (
-                            <motion.div
-                              initial={{ opacity: 0, scale: 0.95 }}
-                              animate={{ opacity: 1, scale: 1 }}
-                              transition={{ duration: 0.5, ease: "easeOut" }}
-                              className="mt-4 pt-4"
-                            >
-                              <div className="relative">
-                                {/* Success Gradient Background */}
-                                <div className="absolute inset-0 bg-gradient-to-r from-green-500/10 via-emerald-500/15 to-green-500/10 rounded-xl" />
-
-                                <div className="relative p-4 border border-green-400/30 rounded-xl backdrop-blur-sm">
-                                  <div className="flex items-center justify-between">
-                                    <div className="flex items-center space-x-3">
-                                      {/* Success Icon with Animation */}
-                                      <div className="relative">
-                                        <div className="w-8 h-8 bg-gradient-to-br from-green-500/20 to-emerald-600/20 border border-green-400/40 rounded-lg flex items-center justify-center">
-                                          <svg className="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                                          </svg>
-                                        </div>
-                                        <div className="absolute -inset-0.5 bg-green-400 rounded-lg blur opacity-20 animate-pulse" />
-                                      </div>
-
-                                      <div className="flex-1">
-                                        <div className="flex items-center space-x-2 mb-1">
-                                          <span className="text-sm font-semibold text-green-300">App Ready! 🎉</span>
-                                          <div className="px-2 py-0.5 bg-green-500/20 border border-green-400/30 rounded-full text-xs text-green-300 font-medium">
-                                            LIVE
-                                          </div>
-                                        </div>
-                                        <p className="text-xs text-gray-400">Your app is now running and ready to preview</p>
-                                      </div>
-                                    </div>
-
-                                    {/* Launch Button */}
-                                    <motion.a
-                                      href={msg.expoUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      whileHover={{ scale: 1.05 }}
-                                      whileTap={{ scale: 0.95 }}
-                                      className="inline-flex items-center px-3 py-1.5 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white text-xs font-medium rounded-lg shadow-md transition-all duration-200 border border-green-400/20"
-                                    >
-                                      <svg className="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                                      </svg>
-                                      Launch App
-                                    </motion.a>
-                                  </div>
-
-                                  {/* App URL Display */}
-                                  <div className="mt-3 pt-3 border-t border-green-400/20">
-                                    <div className="flex items-center justify-between">
-                                      <div className="flex items-center space-x-2">
-                                        <svg className="w-3 h-3 text-gray-500" fill="currentColor" viewBox="0 0 20 20">
-                                          <path fillRule="evenodd" d="M12.586 4.586a2 2 0 112.828 2.828l-3 3a2 2 0 01-2.828 0 1 1 0 00-1.414 1.414 4 4 0 005.656 0l3-3a4 4 0 00-5.656-5.656l-1.5 1.5a1 1 0 101.414 1.414l1.5-1.5zm-5 5a2 2 0 012.828 0 1 1 0 101.414-1.414 4 4 0 00-5.656 0l-3 3a4 4 0 105.656 5.656l1.5-1.5a1 1 0 10-1.414-1.414l-1.5 1.5a2 2 0 11-2.828-2.828l3-3z" clipRule="evenodd" />
-                                        </svg>
-                                        <span className="text-xs text-gray-400 font-mono break-all">{msg.expoUrl}</span>
-                                      </div>
-                                      <button
-                                        onClick={() => navigator.clipboard.writeText(msg.expoUrl)}
-                                        className="ml-2 p-1 hover:bg-white/10 rounded text-gray-400 hover:text-gray-300 transition-colors"
-                                        title="Copy URL"
-                                      >
-                                        <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                                        </svg>
-                                      </button>
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
-                            </motion.div>
+                            </>
                           )}
                         </div>
-                      </div>
+                      )}
+
+                      {/* Conclusion Text */}
+                      {msg.conclusionText && (
+                        <div className="mt-4 pt-3 border-t-2 border-current/20">
+                          <div className="flex items-center space-x-2 mb-2">
+                            <div className="w-3 h-3 bg-[#00D9FF]" />
+                            <span className="text-[10px] font-bold uppercase tracking-wider">SUMMARY</span>
+                          </div>
+                          <div className="text-xs leading-relaxed">
+                            {msg.conclusionText.split('\n').map((line, lineIndex) => {
+                              if (line.trim() === '') return <div key={lineIndex} className="h-2" />;
+                              return <div key={lineIndex} className="mb-1">{line}</div>;
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Streaming Indicator */}
+                      {msg.isStreaming && (
+                        <div className="mt-4 pt-3 border-t-2 border-current/20">
+                          <div className="flex items-center space-x-3">
+                            <div className="flex space-x-1">
+                              <div className="w-2 h-2 bg-current animate-pulse" style={{ animationDelay: '0s' }} />
+                              <div className="w-2 h-2 bg-current animate-pulse" style={{ animationDelay: '0.2s' }} />
+                              <div className="w-2 h-2 bg-current animate-pulse" style={{ animationDelay: '0.4s' }} />
+                            </div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider">PROCESSING...</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Completion Indicator */}
+                      {msg.isComplete && msg.expoUrl && (
+                        <motion.div
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          className="mt-4 pt-3 border-t-2 border-current/20"
+                        >
+                          <div className="bg-[#00D9FF] border-2 border-black p-3">
+                            <div className="flex items-center justify-between mb-2">
+                              <div className="flex items-center space-x-2">
+                                <div className="w-3 h-3 bg-white" />
+                                <span className="text-[10px] font-black uppercase tracking-wider text-black">
+                                  APP READY
+                                </span>
+                              </div>
+                              <div className="bg-white px-2 py-1 text-[8px] font-black uppercase border border-black">
+                                LIVE
+                              </div>
+                            </div>
+                            <a
+                              href={msg.expoUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="te-button w-full text-center py-2 text-[10px] font-black bg-white hover:bg-[#FAF8F3] block"
+                            >
+                              LAUNCH APP →
+                            </a>
+                          </div>
+                        </motion.div>
+                      )}
                     </div>
                   </div>
                 </motion.div>
               ))}
 
-              {/* Premium Typing Indicator */}
+              {/* Typing Indicator */}
               {isGenerating && (
                 <motion.div
-                  initial={{ opacity: 0, y: 20 }}
+                  initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="flex justify-start mb-4"
+                  className="flex justify-start"
                 >
-                  <div className="relative max-w-[90%] mr-auto">
-                    <div className="bg-gradient-to-br from-gray-900/85 via-slate-800/90 to-gray-900/85 border border-gray-600/25 backdrop-blur-xl p-4 rounded-2xl rounded-bl-md shadow-xl relative overflow-hidden">
-                      {/* Subtle gradient overlay */}
-                      <div className="absolute inset-0 bg-gradient-to-br from-blue-500/3 via-transparent to-purple-500/3 pointer-events-none" />
-                      <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-blue-400/20 to-transparent" />
-                      <div className="absolute bottom-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-purple-400/15 to-transparent" />
-
-                      <div className="relative flex items-center space-x-3">
-                        {/* AI Avatar */}
-                        <div className="w-6 h-6 bg-gradient-to-br from-blue-500/15 to-purple-500/15 border border-blue-400/30 rounded-lg flex items-center justify-center">
-                          <div className="w-2 h-2 bg-blue-400/80 rounded-full animate-pulse" />
-                        </div>
-
-                        {/* Typing animation */}
-                        <div className="flex space-x-1.5">
-                          <div className="w-2 h-2 bg-gradient-to-r from-blue-400 to-purple-400 rounded-full animate-bounce" style={{ animationDelay: '0s' }} />
-                          <div className="w-2 h-2 bg-gradient-to-r from-blue-400 to-purple-400 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
-                          <div className="w-2 h-2 bg-gradient-to-r from-blue-400 to-purple-400 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }} />
-                        </div>
-
-                        <span className="text-xs text-gray-400 font-medium">AI is thinking...</span>
+                  <div className="te-pixel-border bg-white p-4">
+                    <div className="flex items-center space-x-3">
+                      <div className="w-3 h-3 bg-[#00D9FF]" />
+                      <div className="flex space-x-1">
+                        <div className="w-2 h-2 bg-black animate-bounce" style={{ animationDelay: '0s' }} />
+                        <div className="w-2 h-2 bg-black animate-bounce" style={{ animationDelay: '0.2s' }} />
+                        <div className="w-2 h-2 bg-black animate-bounce" style={{ animationDelay: '0.4s' }} />
                       </div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider">AI THINKING</span>
                     </div>
                   </div>
                 </motion.div>
@@ -817,8 +663,8 @@ export default function AiAppStudio() {
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Professional Input Area */}
-            <div className="p-6">
+            {/* Input Area - TE Style */}
+            <div className="p-4 border-t-4 border-black bg-[#E0DDD5]">
               <div className="relative">
                 <textarea
                   value={input}
@@ -829,50 +675,65 @@ export default function AiAppStudio() {
                       handleSend();
                     }
                   }}
-                  placeholder="Describe your app idea..."
-                  rows="4"
-                  className="w-full bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl p-4 pr-16 text-white placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-blue-400/30 focus:border-blue-400/30 resize-none text-sm leading-relaxed transition-all duration-200"
+                  placeholder="DESCRIBE YOUR APP..."
+                  rows="5"
+                  className="w-full bg-white border-2 border-black p-3 pr-14 text-xs font-medium placeholder-black/30 focus:outline-none focus:ring-4 focus:ring-[#00D9FF] resize-none"
                   disabled={isGenerating}
+                  style={{ fontFamily: 'DM Mono, monospace' }}
                 />
 
                 {/* Send Button */}
-                <motion.button
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
+                <button
                   onClick={handleSend}
                   disabled={isGenerating || !input.trim()}
-                  className="absolute bottom-3 right-3 w-10 h-10 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 flex items-center justify-center text-white transition-all duration-300 shadow-lg disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:scale-100"
+                  className="absolute bottom-2 right-2 te-button bg-[#FF6B35] text-white px-4 py-2 disabled:opacity-30 disabled:cursor-not-allowed"
                 >
                   {isGenerating ? (
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <div className="w-4 h-4 border-2 border-white border-t-transparent animate-spin" style={{ borderRadius: 0 }} />
                   ) : (
-                    <Send className="h-4 w-4" />
+                    <Send className="h-4 w-4" strokeWidth={3} />
                   )}
-                </motion.button>
+                </button>
+              </div>
 
-                {/* Subtle Input Enhancement */}
-                <div className="absolute inset-0 rounded-2xl bg-gradient-to-r from-orange-500/5 to-red-500/5 pointer-events-none" />
+              {/* Input Meter */}
+              <div className="flex items-center justify-between mt-2">
+                <div className="flex items-center space-x-2">
+                  <div className={`w-2 h-2 ${input.length > 0 ? 'bg-[#00D9FF]' : 'bg-black/20'}`} />
+                  <span className="text-[9px] uppercase tracking-wider opacity-50">
+                    {input.length} / 1000
+                  </span>
+                </div>
+                <div className="flex space-x-1">
+                  {[...Array(5)].map((_, i) => (
+                    <div
+                      key={i}
+                      className={`w-1.5 h-3 border border-black ${input.length > (i * 200) ? 'bg-[#00D9FF]' : 'bg-white'
+                        }`}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
 
-            {/* Professional Resize Handle */}
+            {/* Resize Handle */}
             <div
               ref={resizeRef}
               onMouseDown={handleMouseDown}
-              className={`absolute top-0 right-0 bottom-0 w-1.5 bg-gradient-to-b from-transparent via-white/10 to-transparent cursor-col-resize hover:bg-gradient-to-b hover:from-transparent hover:via-orange-500/40 hover:to-transparent transition-all duration-300 group ${isResizing ? 'w-2 bg-gradient-to-b from-transparent via-orange-500/60 to-transparent' : ''
+              className={`absolute top-0 right-0 bottom-0 w-2 bg-black/10 cursor-col-resize hover:bg-[#FF6B35] transition-colors ${isResizing ? 'bg-[#FF6B35]' : ''
                 }`}
             >
-              {/* Resize indicator */}
-              <div className={`absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 transition-all duration-200 ${isResizing ? 'opacity-100 scale-110' : 'opacity-0 group-hover:opacity-70'
-                }`}>
-                <div className="w-1 h-8 bg-white/40 rounded-full" />
+              <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2">
+                <div className="space-y-1">
+                  <div className="w-0.5 h-6 bg-black/30" />
+                </div>
               </div>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Code Viewer Overlay - Full screen overlay */}
+      {/* Code Viewer Overlay */}
       <AnimatePresence>
         {showCode && (
           <motion.div
@@ -880,7 +741,7 @@ export default function AiAppStudio() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-[#0b0c0f] z-50"
+            className="fixed top-[53px] left-0 right-0 bottom-0 bg-[#1A1A1A] z-50"
           >
             <CodeViewer
               conversationId={currentConversationId}
@@ -890,24 +751,57 @@ export default function AiAppStudio() {
         )}
       </AnimatePresence>
 
-      {/* Phone Preview - Hidden when Code View is active */}
+      {/* Phone Preview - TE Grid Background */}
       {!showCode && (
-        <div className="flex-1 flex items-center justify-center p-8">
-          <div className="relative group">
+        <div className="fixed top-[53px] left-0 right-0 bottom-0 flex items-center justify-center te-grid-bg">
+          <div className="absolute inset-0 te-dot-matrix pointer-events-none" />
+
+          {/* Compact Info Panel - Left Side */}
+          <div className="absolute left-4 top-4 te-pixel-border bg-white p-3 max-w-[200px] space-y-2">
+            <div className="border-b-2 border-black pb-2">
+              <div className="flex items-center space-x-1.5 mb-1">
+                <div className="w-2 h-2 bg-[#FF6B35]" />
+                <h3 className="text-[10px] font-black uppercase tracking-wider">STATUS</h3>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[9px]">
+                <span className="uppercase tracking-wider opacity-50">MODE</span>
+                <div className="flex items-center space-x-1">
+                  <div className={`w-1.5 h-1.5 ${isGenerating ? 'bg-[#FF6B35] animate-pulse' : 'bg-[#00D9FF]'}`} />
+                  <span className="font-bold uppercase text-[8px]">
+                    {isGenerating ? 'BUILD' : 'READY'}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-[9px]">
+                <span className="uppercase tracking-wider opacity-50">MSG</span>
+                <span className="font-bold font-mono text-[8px]">{messages.length.toString().padStart(2, '0')}</span>
+              </div>
+              <div className="flex items-center justify-between text-[9px]">
+                <span className="uppercase tracking-wider opacity-50">CMP</span>
+                <span className="font-bold font-mono text-[8px]">{cart.length.toString().padStart(2, '0')}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Phone Preview - Center */}
+          <div className="relative z-10">
             <PhonePreview
               previewUrl={previewUrl}
               isGenerating={isGenerating}
             />
-
-            <CartSidebar
-              cart={cart}
-              onRemove={handleRemoveFromCart}
-              onClose={() => setShowCart(false)}
-              isOpen={showCart}
-            />
           </div>
+
+          <CartSidebar
+            cart={cart}
+            onRemove={handleRemoveFromCart}
+            onClose={() => setShowCart(false)}
+            isOpen={showCart}
+          />
         </div>
       )}
-    </div >
+    </div>
   );
 }
