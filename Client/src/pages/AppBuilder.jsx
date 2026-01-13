@@ -333,6 +333,8 @@ export default function AiAppStudio() {
               </span>
             </button>
 
+            
+
             <div className="w-px h-8 bg-black mx-2" />
 
             {/* View Toggle */}
@@ -652,7 +654,7 @@ export default function AiAppStudio() {
                   }}
                   placeholder="DESCRIBE YOUR APP..."
                   rows="5"
-                  className="w-full bg-white border-2 border-black p-3 pr-14 text-xs font-medium placeholder-black/30 focus:outline-none focus:ring-4 focus:ring-[#00D9FF] resize-none"
+                  className="w-full bg-white border-2 border-black p-3 pr-14 text-xs font-medium placeholder-black/30 focus:outline-none focus:ring-1 focus:ring-[#00D9FF] resize-none"
                   disabled={isGenerating}
                   style={{ fontFamily: 'DM Mono, monospace' }}
                 />
