@@ -1,8 +1,9 @@
 import React, { useState, useCallback } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useOutletContext, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Layers, Grid, Square, Lock, Check, Sparkles } from 'lucide-react';
+import { Layers, Grid, Square, Lock, Check, Sparkles, ShoppingCart, ArrowLeft } from 'lucide-react';
 import ComponentShowcase from '../components/ComponentShowcase';
+import CartSidebar from '../components/CartSidebar';
 import { projectService } from '../services/projectService';
 
 const categories = {
@@ -50,11 +51,15 @@ const Toast = ({ message, componentName, isVisible, onHide }) => (
 );
 
 export default function ComponentLibraryUI() {
-  const { currentConversationId, cart: contextCart, setCart: setContextCart } = useOutletContext();
+  const { currentConversationId, cart: contextCart, setCart: setContextCart, showCart, setShowCart, handleRemoveFromCart } = useOutletContext();
+  const navigate = useNavigate();
   const [activeCategory, setActiveCategory] = useState(categoryKeys[0]);
 
   // Toast state
   const [toast, setToast] = useState({ isVisible: false, componentName: '' });
+
+  // Animation trigger for cart button
+  const [cartBounce, setCartBounce] = useState(false);
 
   // Show toast notification instead of opening cart
   const showToast = useCallback((componentName) => {
@@ -73,6 +78,10 @@ export default function ComponentLibraryUI() {
 
       // Show toast instead of opening cart
       showToast(componentName || 'Component');
+
+      // Trigger cart button animation
+      setCartBounce(true);
+      setTimeout(() => setCartBounce(false), 600);
     }
   }, [currentConversationId, showToast, setContextCart]);
 
@@ -150,9 +159,17 @@ export default function ComponentLibraryUI() {
       `}</style>
 
       {/* Category Header */}
-      <header className="px-6 py-4 flex justify-center items-center bg-[#FAF8F3]">
+      <header className="px-6 py-4 flex justify-between items-center bg-[#FAF8F3]">
+        {/* Back to App Button - Left Side (Icon Only) */}
+        <button
+          onClick={() => navigate('/AppBuilder')}
+          className="te-button px-3 py-2 text-xs font-bold"
+          title="Back to App"
+        >
+          <ArrowLeft className="w-4 h-4" strokeWidth={2.5} />
+        </button>
 
-        {/* Category Tabs - TE Style */}
+        {/* Category Tabs - Center */}
         <div className="flex border-2 border-black">
           {categoryKeys.map((key, index) => {
             const isActive = activeCategory === key;
@@ -174,33 +191,66 @@ export default function ComponentLibraryUI() {
           })}
         </div>
 
+        {/* Cart Button - Right Side (Clickable with Animation) */}
+        <motion.button
+          onClick={() => setShowCart(!showCart)}
+          className="te-button flex items-center gap-1.5 px-2.5 py-1.5"
+          title="View Cart"
+          animate={cartBounce ? {
+            scale: [1, 1.15, 1],
+            rotate: [0, -5, 5, 0]
+          } : {}}
+          transition={{ duration: 0.5, ease: "easeInOut" }}
+        >
+          <ShoppingCart className="w-3.5 h-3.5" strokeWidth={2.5} />
+          <motion.span
+            className="text-[10px] font-bold"
+            animate={cartBounce ? {
+              scale: [1, 1.3, 1],
+              color: ['#000000', '#FF6B35', '#000000']
+            } : {}}
+            transition={{ duration: 0.5 }}
+          >
+            {contextCart?.length || 0}
+          </motion.span>
+        </motion.button>
       </header>
 
-      {/* Main Content */}
-      <AnimatePresence mode="wait">
-        <motion.main
-          key={activeCategory}
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -20 }}
-          transition={{ duration: 0.3 }}
-          className="flex-1 overflow-y-auto custom-scrollbar"
-        >
-          <ComponentShowcase
-            projectId={currentConversationId}
-            activeTab={activeCategory}
-            onAddToCart={handleAddToCart}
-          />
-        </motion.main>
-      </AnimatePresence>
+      {/* Main Content - Wrapped in relative container for scoped cart sidebar */}
+      <div className="flex-1 flex flex-col overflow-hidden relative">
+        <AnimatePresence mode="wait">
+          <motion.main
+            key={activeCategory}
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+            transition={{ duration: 0.3 }}
+            className="flex-1 overflow-y-auto custom-scrollbar"
+          >
+            <ComponentShowcase
+              projectId={currentConversationId}
+              activeTab={activeCategory}
+              onAddToCart={handleAddToCart}
+            />
+          </motion.main>
+        </AnimatePresence>
 
-      {/* Toast Notification */}
-      <Toast
-        message="Added to your project"
-        componentName={toast.componentName}
-        isVisible={toast.isVisible}
-        onHide={() => setToast({ isVisible: false, componentName: '' })}
-      />
+        {/* Toast Notification */}
+        <Toast
+          message="Added to your project"
+          componentName={toast.componentName}
+          isVisible={toast.isVisible}
+          onHide={() => setToast({ isVisible: false, componentName: '' })}
+        />
+
+        {/* Cart Sidebar - Scoped within component library */}
+        <CartSidebar
+          cart={contextCart}
+          onRemove={handleRemoveFromCart}
+          onClose={() => setShowCart(false)}
+          isOpen={showCart}
+        />
+      </div>
     </div>
   );
 }

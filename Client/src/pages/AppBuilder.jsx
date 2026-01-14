@@ -321,20 +321,6 @@ export default function AiAppStudio() {
               <Library className="w-4 h-4" strokeWidth={2.5} />
             </button>
 
-            {/* Cart Button with Count */}
-            <button
-              onClick={handleOpenCart}
-              disabled={!user}
-              className="te-button px-4 py-2 text-xs font-bold disabled:opacity-30 flex items-center space-x-2"
-            >
-              <ShoppingCart className="w-4 h-4" strokeWidth={2.5} />
-              <span className="bg-[#FF6B35] text-white px-2 py-0.5 text-[10px] font-black">
-                {cart.length}
-              </span>
-            </button>
-
-            
-
             <div className="w-px h-8 bg-black mx-2" />
 
             {/* View Toggle */}

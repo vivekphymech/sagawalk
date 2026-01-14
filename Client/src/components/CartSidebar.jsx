@@ -120,7 +120,7 @@ export default function CartSidebar({ cart, onRemove, onClose, isOpen }) {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/60 z-40"
+            className="absolute inset-0 bg-black/60 z-40"
           />
 
           {/* TE Sidebar */}
@@ -129,7 +129,7 @@ export default function CartSidebar({ cart, onRemove, onClose, isOpen }) {
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 300, damping: 30 }}
-            className="te-cart-sidebar fixed top-0 right-0 h-full w-[380px] bg-[#FAF8F3] border-l-4 border-black shadow-2xl z-50 flex flex-col"
+            className="te-cart-sidebar absolute top-0 right-0 bottom-0 w-[380px] bg-[#FAF8F3] border-l-4 border-black shadow-2xl z-50 flex flex-col"
           >
             {/* Header */}
             <div className="relative p-5 border-b-3 border-black bg-[#E0DDD5]">
@@ -157,24 +157,7 @@ export default function CartSidebar({ cart, onRemove, onClose, isOpen }) {
                 </button>
               </div>
 
-              {/* Quick stats when items exist */}
-              {totalComponents > 0 && (
-                <motion.div
-                  initial={{ opacity: 0, y: -10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="flex items-center gap-3 mt-4"
-                >
-                  <div className="flex items-center gap-2 px-3 py-1.5 bg-white border-2 border-black">
-                    <span className="text-[10px] text-black font-bold uppercase tracking-wider">
-                      {Object.keys(grouped).length} type{Object.keys(grouped).length !== 1 ? 's' : ''}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 px-3 py-1.5 bg-[#00D9FF] border-2 border-black">
-                    <Check className="w-3 h-3 text-black" strokeWidth={3} />
-                    <span className="text-[10px] text-black font-bold uppercase tracking-wider">Ready</span>
-                  </div>
-                </motion.div>
-              )}
+              
             </div>
 
             {/* Content */}
