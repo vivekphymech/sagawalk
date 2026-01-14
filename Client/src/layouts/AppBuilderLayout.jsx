@@ -1,7 +1,8 @@
 import { useGeneration } from "../context/GenerationContext";
 import { useNavigate, useLocation, Outlet, Link } from "react-router-dom";
 import { useState, useEffect } from "react";
-import { History, Library, ShoppingCart, MessageSquare, Code } from "lucide-react";
+import { History, Library, ShoppingCart, Smartphone, Code, User, LogOut, ChevronDown, Mail, Palette, Sun, Moon } from "lucide-react";
+import { motion } from "framer-motion";
 import { auth } from "../firebase/firebaseconfig";
 import CartSidebar from "../components/CartSidebar";
 import { projectService } from "../services/projectService";
@@ -18,6 +19,7 @@ export default function AppBuilderLayout() {
     const [user, setUser] = useState(null);
     const [showCart, setShowCart] = useState(false);
     const [cart, setCart] = useState([]);
+    const [showProfileDropdown, setShowProfileDropdown] = useState(false);
 
     const {
         messages,
@@ -188,13 +190,31 @@ export default function AppBuilderLayout() {
                         <History className="w-4 h-4" strokeWidth={2.5} />
                     </button>
 
-                    {/* Components Button */}
-                    <Link
-                        to="/AppBuilder/components"
-                        className="te-button px-3 py-2 text-xs font-bold disabled:opacity-30 flex items-center"
+                    {/* Components Button - Attention Grabbing */}
+                    <motion.div
+                        animate={{
+                            boxShadow: [
+                                '0 0 0 0 rgba(0, 0, 0, 0)',
+                                '0 0 0 4px rgba(0, 0, 0, 0.15)',
+                                '0 0 0 0 rgba(0, 0, 0, 0)'
+                            ]
+                        }}
+                        transition={{
+                            duration: 2,
+                            repeat: Infinity,
+                            ease: "easeInOut"
+                        }}
+                        className="relative"
                     >
-                        <Library className="w-4 h-4" strokeWidth={2.5} />
-                    </Link>
+                        <Link
+                            to="/AppBuilder/components"
+                            className="te-button px-3 py-2 text-xs font-bold flex items-center gap-2"
+                            style={{ color: '#000000' }}
+                        >
+                            <Library className="w-4 h-4" strokeWidth={2.5} style={{ color: '#000000' }} />
+                            <span className="hidden sm:inline" style={{ color: '#000000' }}>COMPONENTS</span>
+                        </Link>
+                    </motion.div>
 
                     <div className="w-px h-8 bg-black mx-2" />
 
@@ -205,7 +225,7 @@ export default function AppBuilderLayout() {
                             className={`px-4 py-2 text-xs font-bold transition-all ${isChatView ? 'te-button-active' : 'bg-[#FAF8F3] hover:bg-[#E0DDD5]'
                                 }`}
                         >
-                            <MessageSquare className="w-4 h-4" strokeWidth={2.5} />
+                            <Smartphone className="w-4 h-4" strokeWidth={2.5} />
                         </Link>
                         <div className="w-px bg-black" />
                         <Link
@@ -215,6 +235,119 @@ export default function AppBuilderLayout() {
                         >
                             <Code className="w-4 h-4" strokeWidth={2.5} />
                         </Link>
+                    </div>
+
+                    <div className="w-px h-8 bg-black mx-2" />
+
+                    {/* User Profile */}
+                    <div className="relative">
+                        <button
+                            onClick={() => setShowProfileDropdown(!showProfileDropdown)}
+                            className="te-button px-2 py-2 flex items-center gap-2"
+                        >
+                            {user?.photoURL ? (
+                                <img
+                                    src={user.photoURL}
+                                    alt="Profile"
+                                    className="w-6 h-6 rounded-full border-2 border-black"
+                                />
+                            ) : (
+                                <div className="w-6 h-6 rounded-full border-2 border-black bg-[#FF6B35] flex items-center justify-center">
+                                    <User className="w-4 h-4 text-white" strokeWidth={2.5} />
+                                </div>
+                            )}
+                            <ChevronDown className={`w-3 h-3 transition-transform ${showProfileDropdown ? 'rotate-180' : ''}`} strokeWidth={2.5} />
+                        </button>
+
+                        {/* Dropdown Menu */}
+                        {showProfileDropdown && (
+                            <>
+                                {/* Backdrop */}
+                                <div
+                                    className="fixed inset-0 z-[90]"
+                                    onClick={() => setShowProfileDropdown(false)}
+                                />
+
+                                {/* Dropdown */}
+                                <motion.div
+                                    initial={{ opacity: 0, y: -10 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    className="absolute right-0 top-full mt-2 w-64 bg-[#FAF8F3] border-3 border-black shadow-[4px_4px_0_0_#000] z-[100]"
+                                >
+                                    {/* User Info */}
+                                    <div className="p-4 border-b-2 border-black">
+                                        <div className="flex items-center gap-3 mb-2">
+                                            {user?.photoURL ? (
+                                                <img
+                                                    src={user.photoURL}
+                                                    alt="Profile"
+                                                    className="w-12 h-12 rounded-full border-2 border-black"
+                                                />
+                                            ) : (
+                                                <div className="w-12 h-12 rounded-full border-2 border-black bg-[#FF6B35] flex items-center justify-center">
+                                                    <User className="w-6 h-6 text-white" strokeWidth={2.5} />
+                                                </div>
+                                            )}
+                                            <div className="flex-1 min-w-0">
+                                                <p className="text-sm font-bold uppercase tracking-wide truncate">
+                                                    {user?.displayName || 'User'}
+                                                </p>
+                                                <p className="text-xs text-black/60 truncate">
+                                                    {user?.email}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Help Button */}
+                                    <div className="p-2 border-b-2 border-black">
+                                        <a
+                                            href="mailto:vivekquark24@gmail.com"
+                                            className="w-full te-button px-4 py-2 flex items-center gap-2 text-xs font-bold hover:bg-[#E0DDD5]"
+                                        >
+                                            <Mail className="w-4 h-4" strokeWidth={2.5} />
+                                            <span>HELP & SUPPORT</span>
+                                        </a>
+                                    </div>
+
+                                    {/* Appearance Button */}
+                                    <div className="p-2 border-b-2 border-black">
+                                        <div className="space-y-1">
+                                            <div className="flex items-center gap-2 px-4 py-2 text-xs font-bold">
+                                                <Palette className="w-4 h-4" strokeWidth={2.5} />
+                                                <span>APPEARANCE</span>
+                                            </div>
+                                            <div className="pl-2 space-y-1">
+                                                <button className="w-full te-button px-4 py-2 flex items-center gap-2 text-xs font-bold hover:bg-[#E0DDD5]">
+                                                    <Sun className="w-4 h-4" strokeWidth={2.5} />
+                                                    <span>Light Mode</span>
+                                                </button>
+                                                <button className="w-full te-button px-4 py-2 flex items-center gap-2 text-xs font-bold hover:bg-[#E0DDD5]">
+                                                    <Moon className="w-4 h-4" strokeWidth={2.5} />
+                                                    <span>Dark Mode</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Logout Button */}
+                                    <div className="p-2">
+                                        <button
+                                            onClick={() => {
+                                                auth.signOut();
+                                                setShowProfileDropdown(false);
+                                                navigate('/login');
+                                            }}
+                                            className="w-full te-button bg-[#FF6B35] px-4 py-2 flex items-center justify-center gap-2 text-xs font-bold"
+                                            style={{ color: '#000000' }}
+                                        >
+                                            <LogOut className="w-4 h-4" strokeWidth={2.5} style={{ color: '#000000' }} />
+                                            <span style={{ color: '#000000' }}>LOGOUT</span>
+                                        </button>
+                                    </div>
+                                </motion.div>
+                            </>
+                        )}
                     </div>
                 </div>
             </div>

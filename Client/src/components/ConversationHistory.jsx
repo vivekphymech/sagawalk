@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  MessageSquare, 
-  Clock, 
-  Trash2, 
-  Eye, 
+import {
+  MessageSquare,
+  Clock,
+  Trash2,
+  Eye,
   Search,
   Plus,
   ChevronRight,
@@ -18,11 +18,11 @@ import { createPreviewText, hasCodeOrArtifacts } from '../utils/messageParser';
 import ConversationHistoryView from './ConversationHistoryView';
 import axios from 'axios';
 
-export default function ConversationHistory({ 
-  onSelectConversation, 
-  currentConversationId, 
+export default function ConversationHistory({
+  onSelectConversation,
+  currentConversationId,
   onNewConversation,
-  isVisible 
+  isVisible
 }) {
   const [conversations, setConversations] = useState([]);
   const [appConversations, setAppConversations] = useState([]);
@@ -46,7 +46,7 @@ export default function ConversationHistory({
         cleanupRealtimeListeners();
       }
     });
-    
+
     // Listen for online/offline status
     const handleOnline = () => {
       setIsOnline(true);
@@ -55,15 +55,15 @@ export default function ConversationHistory({
         setupRealtimeListeners(); // Reconnect real-time listeners
       }
     };
-    
+
     const handleOffline = () => {
       setIsOnline(false);
       setError('You are currently offline. Some features may not work.');
     };
-    
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    
+
     return () => {
       authUnsubscribe();
       cleanupRealtimeListeners();
@@ -71,15 +71,15 @@ export default function ConversationHistory({
       window.removeEventListener('offline', handleOffline);
     };
   }, [user]);
-  
+
   // Setup real-time listeners for conversations
   const setupRealtimeListeners = () => {
     if (!user) return;
-    
+
     try {
       // Clean up existing listeners
       cleanupRealtimeListeners();
-      
+
       // Listen to user's conversations in real-time
       const conversationsUnsubscribe = conversationService.listenToUserConversations(
         user.uid,
@@ -89,7 +89,7 @@ export default function ConversationHistory({
         },
         20
       );
-      
+
       // Listen to conversations with apps in real-time
       const appsUnsubscribe = conversationService.listenToUserConversations(
         user.uid,
@@ -99,10 +99,10 @@ export default function ConversationHistory({
         },
         50
       );
-      
+
       setRealtimeUnsubscribes([conversationsUnsubscribe, appsUnsubscribe]);
       setIsLoading(false);
-      
+
     } catch (error) {
       console.error('Error setting up real-time listeners:', error);
       setError(errorHandlers.handleFirestoreError(error));
@@ -110,7 +110,7 @@ export default function ConversationHistory({
       loadConversations();
     }
   };
-  
+
   // Cleanup real-time listeners
   const cleanupRealtimeListeners = () => {
     realtimeUnsubscribes.forEach(unsubscribe => {
@@ -124,27 +124,27 @@ export default function ConversationHistory({
   // Load conversations (fallback when real-time fails)
   const loadConversations = async () => {
     if (!user || !isOnline) return;
-    
+
     setIsLoading(true);
     setError(null);
-    
+
     try {
       const token = await user.getIdToken();
-      
+
       // Load all conversations
       const allResponse = await axios.get('http://localhost:5000/api/conversations', {
         headers: { Authorization: `Bearer ${token}` },
         timeout: 10000 // 10 second timeout
       });
       setConversations(allResponse.data.conversations);
-      
+
       // Load conversations with generated apps
       const appsResponse = await axios.get('http://localhost:5000/api/conversations/with-apps', {
         headers: { Authorization: `Bearer ${token}` },
         timeout: 10000
       });
       setAppConversations(appsResponse.data.conversations);
-      
+
     } catch (error) {
       console.error('Error loading conversations:', error);
       setError(errorHandlers.handleNetworkError(error));
@@ -163,7 +163,7 @@ export default function ConversationHistory({
     setSelectedConversation(conversation);
     setViewMode('detail');
   };
-  
+
   // Handle back to conversation list
   const handleBackToList = () => {
     setSelectedConversation(null);
@@ -174,7 +174,7 @@ export default function ConversationHistory({
   const handleRecreateApp = async (conversationId) => {
     try {
       const token = await user.getIdToken();
-      
+
       // This will trigger the recreation endpoint with streaming
       const response = await fetch(`http://localhost:5000/api/recreate-app/${conversationId}`, {
         method: 'POST',
@@ -195,18 +195,18 @@ export default function ConversationHistory({
 
       while (true) {
         const { done, value } = await reader.read();
-        
+
         if (done) break;
-        
+
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop();
-        
+
         for (const line of lines) {
           if (line.startsWith('data: ')) {
             try {
               const data = JSON.parse(line.slice(6));
-              
+
               if (data.type === 'complete') {
                 // App recreated successfully, you can show the preview
                 console.log('App recreated:', data.expoUrl);
@@ -230,7 +230,7 @@ export default function ConversationHistory({
   // Delete conversation
   const handleDeleteConversation = async (conversationId) => {
     if (!confirm('Are you sure you want to delete this conversation?')) return;
-    
+
     try {
       await conversationService.deleteConversation(conversationId);
       loadConversations(); // Reload the list
@@ -241,14 +241,26 @@ export default function ConversationHistory({
 
   // Format date
   const formatDate = (timestamp) => {
-    if (!timestamp) return 'Unknown';
-    const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
-    return date.toLocaleDateString('en-US', { 
-      month: 'short', 
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
+    if (!timestamp) return 'Recent';
+
+    try {
+      const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
+
+      // Check if date is valid
+      if (isNaN(date.getTime())) {
+        return 'Recent';
+      }
+
+      return date.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    } catch (error) {
+      console.error('Error formatting date:', error);
+      return 'Recent';
+    }
   };
 
   if (!isVisible) return null;
@@ -262,7 +274,7 @@ export default function ConversationHistory({
         exit={{ x: -320, opacity: 0 }}
         className="w-full h-screen bg-gradient-to-br from-gray-900/95 via-gray-800/95 to-black/95 backdrop-blur-2xl border-r border-white/10 shadow-2xl flex flex-col overflow-hidden"
       >
-        <ConversationHistoryView 
+        <ConversationHistoryView
           conversation={selectedConversation}
           onBack={handleBackToList}
           onRecreateApp={handleRecreateApp}
@@ -290,20 +302,22 @@ export default function ConversationHistory({
           </div>
           <button
             onClick={onNewConversation}
-            className="p-2 rounded-lg bg-gradient-to-r from-blue-500/20 to-purple-500/20 border border-blue-400/30 hover:border-blue-400/50 text-blue-400 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-3 py-2 rounded-lg bg-gradient-to-r from-blue-500/20 to-purple-500/20 border border-blue-400/30 hover:border-blue-400/50 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
             disabled={!isOnline}
+            style={{ color: '#000000' }}
           >
             <Plus className="w-4 h-4" />
+            <span className="text-sm font-medium">NEW CHAT</span>
           </button>
         </div>
-        
+
         {/* Error Display */}
         {error && (
           <div className="mb-4 p-3 bg-red-500/10 border border-red-400/30 rounded-lg">
             <p className="text-red-400 text-sm">{error}</p>
             {!isOnline && (
-              <button 
-                onClick={() => window.location.reload()} 
+              <button
+                onClick={() => window.location.reload()}
                 className="mt-2 text-xs text-red-300 hover:text-red-200 underline"
               >
                 Retry when online
@@ -328,21 +342,19 @@ export default function ConversationHistory({
         <div className="flex space-x-1 bg-white/5 rounded-lg p-1">
           <button
             onClick={() => setActiveTab('all')}
-            className={`flex-1 px-3 py-2 rounded-md text-sm transition-all ${
-              activeTab === 'all'
-                ? 'bg-blue-500/20 text-blue-400 border border-blue-400/30'
-                : 'text-gray-400 hover:text-white'
-            }`}
+            className={`flex-1 px-3 py-2 rounded-md text-sm transition-all ${activeTab === 'all'
+              ? 'bg-blue-500/20 text-blue-400 border border-blue-400/30'
+              : 'text-gray-400 hover:text-white'
+              }`}
           >
             All
           </button>
           <button
             onClick={() => setActiveTab('apps')}
-            className={`flex-1 px-3 py-2 rounded-md text-sm transition-all ${
-              activeTab === 'apps'
-                ? 'bg-green-500/20 text-green-400 border border-green-400/30'
-                : 'text-gray-400 hover:text-white'
-            }`}
+            className={`flex-1 px-3 py-2 rounded-md text-sm transition-all ${activeTab === 'apps'
+              ? 'bg-green-500/20 text-green-400 border border-green-400/30'
+              : 'text-gray-400 hover:text-white'
+              }`}
           >
             With Apps
           </button>
@@ -366,11 +378,10 @@ export default function ConversationHistory({
                 key={conversation.id}
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
-                className={`group relative p-4 rounded-lg cursor-pointer transition-all duration-200 ${
-                  currentConversationId === conversation.id
-                    ? 'bg-blue-500/10 border border-blue-400/30'
-                    : 'bg-white/5 border border-transparent hover:bg-white/10 hover:border-white/20'
-                }`}
+                className={`group relative p-4 rounded-lg cursor-pointer transition-all duration-200 ${currentConversationId === conversation.id
+                  ? 'bg-blue-500/10 border border-blue-400/30'
+                  : 'bg-white/5 border border-transparent hover:bg-white/10 hover:border-white/20'
+                  }`}
                 onClick={() => handleSelectConversation(conversation)}
               >
                 <div className="flex items-start justify-between">
@@ -381,7 +392,7 @@ export default function ConversationHistory({
                         {conversation.title}
                       </h3>
                     </div>
-                    
+
                     <div className="flex items-center space-x-3 text-xs text-gray-400">
                       <div className="flex items-center space-x-1">
                         <Calendar className="w-3 h-3" />
@@ -399,10 +410,9 @@ export default function ConversationHistory({
                       )}
                     </div>
                   </div>
-                  
-                  <ChevronRight className={`w-4 h-4 text-gray-400 transition-transform ${
-                    currentConversationId === conversation.id ? 'rotate-90' : ''
-                  }`} />
+
+                  <ChevronRight className={`w-4 h-4 text-gray-400 transition-transform ${currentConversationId === conversation.id ? 'rotate-90' : ''
+                    }`} />
                 </div>
 
                 {/* Action buttons (visible on hover) */}

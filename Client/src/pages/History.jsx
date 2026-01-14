@@ -209,14 +209,26 @@ export default function History() {
 
   // Format date
   const formatDate = (timestamp) => {
-    if (!timestamp) return 'Unknown';
-    const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
-    return date.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
+    if (!timestamp) return 'Recent';
+
+    try {
+      const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
+
+      // Check if date is valid
+      if (isNaN(date.getTime())) {
+        return 'Recent';
+      }
+
+      return date.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    } catch (error) {
+      console.error('Error formatting date:', error);
+      return 'Recent';
+    }
   };
 
   // Handle new conversation (navigate to AppBuilder)
@@ -360,10 +372,11 @@ export default function History() {
 
               <button
                 onClick={handleNewConversation}
-                className="te-button bg-[#FF6B35] text-white px-4 py-2 flex items-center space-x-2"
+                className="te-button bg-[#FF6B35] px-4 py-2 flex items-center space-x-2"
+                style={{ color: '#000000' }}
               >
-                <Plus className="w-4 h-4" strokeWidth={2.5} />
-                <span className="text-xs font-bold">New Chat</span>
+                <Plus className="w-4 h-4" strokeWidth={2.5} style={{ color: '#000000' }} />
+                <span className="text-xs font-bold" style={{ color: '#000000' }}>New Chat</span>
               </button>
             </div>
           </div>
@@ -562,10 +575,11 @@ export default function History() {
 
               <button
                 onClick={searchTerm ? () => setSearchTerm('') : handleNewConversation}
-                className="te-button bg-[#FF6B35] text-white px-6 py-3 text-xs font-bold flex items-center space-x-2 mx-auto"
+                className="te-button bg-[#FF6B35] px-6 py-3 text-xs font-bold flex items-center space-x-2 mx-auto"
+                style={{ color: '#000000' }}
               >
-                <Plus className="w-4 h-4" strokeWidth={2.5} />
-                <span>{searchTerm ? 'Clear Search' : 'Start Building'}</span>
+                <Plus className="w-4 h-4" strokeWidth={2.5} style={{ color: '#000000' }} />
+                <span style={{ color: '#000000' }}>{searchTerm ? 'Clear Search' : 'Start Building'}</span>
               </button>
             </div>
           </motion.div>
