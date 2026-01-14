@@ -176,7 +176,7 @@ export default function AppBuilderLayout() {
             {/* Fixed Header */}
             <div className="fixed top-0 left-0 right-0 bg-[#FAF8F3] z-[100] h-[50px] border-b-3 border-black flex items-center">
                 {/* Left: Logo */}
-                <div className="flex items-center px-4 border-r-3 border-black h-full">
+                <div className="flex items-center px-4 h-full">
                     <SagaWalkLogo className="w-6 h-6" textSize="text-[11px]" />
                 </div>
 
@@ -243,7 +243,7 @@ export default function AppBuilderLayout() {
                     <div className="relative">
                         <button
                             onClick={() => setShowProfileDropdown(!showProfileDropdown)}
-                            className="te-button px-2 py-2 flex items-center gap-2"
+                            className="te-button px-2 py-1 flex items-center gap-2"
                         >
                             {user?.photoURL ? (
                                 <img
@@ -310,25 +310,7 @@ export default function AppBuilderLayout() {
                                         </a>
                                     </div>
 
-                                    {/* Appearance Button */}
-                                    <div className="p-2 border-b-2 border-black">
-                                        <div className="space-y-1">
-                                            <div className="flex items-center gap-2 px-4 py-2 text-xs font-bold">
-                                                <Palette className="w-4 h-4" strokeWidth={2.5} />
-                                                <span>APPEARANCE</span>
-                                            </div>
-                                            <div className="pl-2 space-y-1">
-                                                <button className="w-full te-button px-4 py-2 flex items-center gap-2 text-xs font-bold hover:bg-[#E0DDD5]">
-                                                    <Sun className="w-4 h-4" strokeWidth={2.5} />
-                                                    <span>Light Mode</span>
-                                                </button>
-                                                <button className="w-full te-button px-4 py-2 flex items-center gap-2 text-xs font-bold hover:bg-[#E0DDD5]">
-                                                    <Moon className="w-4 h-4" strokeWidth={2.5} />
-                                                    <span>Dark Mode</span>
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </div>
+
 
                                     {/* Logout Button */}
                                     <div className="p-2">

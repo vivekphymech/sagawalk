@@ -10,6 +10,7 @@ const system_prompt = require('./systemprompt')
 const { generateComponentContext, generateComponentReminder } = require('./componentPrompt')
 const E2BManager = require('../parser/e2binteg')
 const MessageProcessor = require('../parser/messageProcessor')
+const HistorySummarizer = require('./historySummarizer')
 const app = express();
 const fs = require('fs');
 
@@ -25,6 +26,10 @@ const {
 // Store active sandbox instances
 const activeSandboxes = new Map();
 const chatHistories = new Map();
+const conversationComponents = new Map(); // Track components per conversation
+
+// Initialize history summarizer
+const historySummarizer = new HistorySummarizer();
 
 app.use(cors());
 app.use(express.json())
@@ -66,6 +71,23 @@ const authhandler = async (req, res, next) => {
     console.error('Authentication failed:', err);
     res.status(401).send({ error: 'unauthorized' })
   }
+}
+
+// Helper function to detect if components have changed
+function haveComponentsChanged(currentComponents, previousComponents) {
+  if (previousComponents.length === 0) {
+    return { hasNewComponents: false, newComponents: [] };
+  }
+
+  const previousNames = new Set(previousComponents.map(c => c.name));
+  const newComponents = currentComponents
+    .filter(c => !previousNames.has(c.name))
+    .map(c => c.name);
+
+  return {
+    hasNewComponents: newComponents.length > 0,
+    newComponents
+  };
 }
 
 app.post('/api/auth', authhandler, (req, res) => {
@@ -238,6 +260,7 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
     // Retrieve existing sandbox and history if available
     e2bparse = activeSandboxes.get(conversationId);
     const history = chatHistories.get(conversationId) || [];
+    const isFirstMessage = history.length === 0;
     let fileContext = '';
 
     // If we have an active sandbox, get current files to provide context
@@ -260,20 +283,37 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
     }
 
     let finalPrompt = prompt;
+    let componentContext = '';
+
+    // OPTIMIZED: Component context caching with change detection
     if (sanitizedComponents && sanitizedComponents.length > 0) {
-      // Generate rich, type-specific component context using the new system
-      const componentContext = generateComponentContext(sanitizedComponents);
+      // Get previously used components for this conversation
+      const previousComponents = conversationComponents.get(conversationId) || [];
 
-      finalPrompt = `${componentContext}
+      // Detect if components have changed (new additions)
+      const componentsChanged = haveComponentsChanged(sanitizedComponents, previousComponents);
 
----
+      if (isFirstMessage || componentsChanged.hasNewComponents) {
+        // First message OR new components added: Send full context
+        if (componentsChanged.hasNewComponents) {
+          console.log(`[STREAM-${requestId}] 🆕 New components detected: ${componentsChanged.newComponents.join(', ')}`);
+          componentContext = generateComponentContext(sanitizedComponents);
+          console.log(`[STREAM-${requestId}] 🎨 Full component context (${sanitizedComponents.length} components, ${componentsChanged.newComponents.length} new, ~${Math.ceil(componentContext.length / 4)} tokens)`);
+        } else {
+          componentContext = generateComponentContext(sanitizedComponents);
+          console.log(`[STREAM-${requestId}] 🎨 Full component context (${sanitizedComponents.length} components, ~${Math.ceil(componentContext.length / 4)} tokens)`);
+        }
 
-## USER REQUEST
+        // Update tracked components
+        conversationComponents.set(conversationId, sanitizedComponents.map(c => ({ name: c.name, type: c.type })));
+      } else {
+        // Continuation with same components: Send minimal reminder
+        const componentNames = sanitizedComponents.map(c => c.name).join(', ');
+        componentContext = `\n**REMINDER**: Continue using the custom components: ${componentNames}\n`;
+        console.log(`[STREAM-${requestId}] 🔗 Component reminder (saved ~${Math.ceil((generateComponentContext(sanitizedComponents).length - componentContext.length) / 4)} tokens)`);
+      }
 
-${prompt}`;
-
-      console.log(`[STREAM-${requestId}] 🎨 Injected component context for ${sanitizedComponents.length} components`);
-      console.log(`[STREAM-${requestId}] 📝 Component context preview (first 500 chars):\n${componentContext.substring(0, 500)}...`);
+      finalPrompt = `${componentContext}\n---\n## USER REQUEST\n${prompt}`;
     }
 
     // Append file context to the prompt if available
@@ -327,14 +367,46 @@ ${prompt}`;
       res.write(`data: ${JSON.stringify({ type: 'processing', message, processingType: type, filePath, command, requestId })}\n\n`);
     });
 
+    // OPTIMIZED: AI-powered history summarization
+    res.write(`data: ${JSON.stringify({ type: 'status', message: 'Optimizing context...', requestId })}\n\n`);
+
+    const optimizedHistory = await historySummarizer.optimizeHistory(history);
+
+    if (optimizedHistory.optimized) {
+      console.log(`[STREAM-${requestId}] 📊 History optimized: ${optimizedHistory.savedMessages} messages summarized`);
+      console.log(`[STREAM-${requestId}] 💾 Token savings: ~${Math.ceil(optimizedHistory.savedMessages * 15000 / 4)} tokens`);
+    }
+
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Generating your app with AI...', requestId })}\n\n`);
 
-    // Prepare messages for Groq
+    // Prepare messages for Groq with optimized history
     const messages = [
-      { role: "system", content: system_prompt },
-      ...history.map(msg => ({ role: msg.role === 'model' ? 'assistant' : msg.role, content: msg.parts[0].text })),
-      { role: "user", content: finalPrompt }
+      { role: "system", content: system_prompt }
     ];
+
+    // Add summary of old messages if present
+    if (optimizedHistory.summary) {
+      messages.push({
+        role: "system",
+        content: `## Previous Conversation Summary\n\n${optimizedHistory.summary}\n\n---\n`
+      });
+    }
+
+    // Add recent messages in full
+    optimizedHistory.recentMessages.forEach(msg => {
+      messages.push({
+        role: msg.role === 'model' ? 'assistant' : msg.role,
+        content: msg.parts[0].text
+      });
+    });
+
+    // Add current user message
+    messages.push({ role: "user", content: finalPrompt });
+
+    // Log token estimates
+    const totalTokenEstimate = messages.reduce((sum, msg) => sum + historySummarizer.estimateTokens(msg.content), 0);
+    console.log(`[STREAM-${requestId}] 📈 Total context tokens (estimated): ${totalTokenEstimate}`);
+    console.log(`[STREAM-${requestId}] 📋 Message breakdown: System(1) + Summary(${optimizedHistory.summary ? 1 : 0}) + Recent(${optimizedHistory.recentMessages.length}) + Current(1)`);
 
     // Generate content stream using Groq SDK
     const stream = await groq.chat.completions.create({
