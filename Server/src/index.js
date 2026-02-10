@@ -178,11 +178,13 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
   // Set up Server-Sent Events
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache',
+    'Cache-Control': 'no-cache, no-transform',
     'Connection': 'keep-alive',
+    'X-Accel-Buffering': 'no',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Cache-Control'
   });
+  res.flushHeaders(); // Send headers immediately to establish SSE connection
 
   // Rate limiting check
   const rateLimitResult = streamPromptRateLimiter.checkLimit(userId);
