@@ -1,10 +1,10 @@
-I'll create a beautiful to-do app with task management, categories, and completion tracking. This will include features like adding, editing, deleting tasks, and filtering by completion status.
+I'll create a comprehensive to-do app with task management features including adding, editing, completing, and deleting tasks.
 
 <sagawalkArtifact type="file" filePath="app.json">
 {
   "expo": {
-    "name": "TaskFlow",
-    "slug": "taskflow",
+    "name": "TaskMaster",
+    "slug": "taskmaster",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/logo.png",
@@ -39,15 +39,11 @@ I'll create a beautiful to-do app with task management, categories, and completi
 export interface Task {
   id: string;
   title: string;
-  description?: string;
-  category: 'work' | 'personal' | 'shopping' | 'health';
-  priority: 'low' | 'medium' | 'high';
+  description: string;
   completed: boolean;
   createdAt: Date;
-  dueDate?: Date;
+  priority: 'low' | 'medium' | 'high';
 }
-
-export type FilterType = 'all' | 'active' | 'completed';
 </sagawalkArtifact>
 
 <sagawalkArtifact type="folder" filePath="app/context"/>
@@ -61,17 +57,14 @@ interface TaskState {
 }
 
 type TaskAction =
-  | { type: 'ADD_TASK'; payload: Task }
+  | { type: 'ADD_TASK'; payload: Omit<Task, 'id' | 'createdAt'> }
   | { type: 'UPDATE_TASK'; payload: { id: string; updates: Partial<Task> } }
   | { type: 'DELETE_TASK'; payload: string }
-  | { type: 'TOGGLE_TASK'; payload: string };
+  | { type: 'TOGGLE_COMPLETE'; payload: string };
 
 interface TaskContextType {
-  tasks: Task[];
-  addTask: (task: Task) => void;
-  updateTask: (id: string, updates: Partial<Task>) => void;
-  deleteTask: (id: string) => void;
-  toggleTask: (id: string) => void;
+  state: TaskState;
+  dispatch: React.Dispatch<TaskAction>;
 }
 
 const TaskContext = createContext<TaskContextType | undefined>(undefined);
@@ -79,20 +72,39 @@ const TaskContext = createContext<TaskContextType | undefined>(undefined);
 const taskReducer = (state: TaskState, action: TaskAction): TaskState => {
   switch (action.type) {
     case 'ADD_TASK':
-      return { tasks: [...state.tasks, action.payload] };
+      return {
+        ...state,
+        tasks: [
+          ...state.tasks,
+          {
+            ...action.payload,
+            id: Date.now().toString(),
+            createdAt: new Date(),
+          },
+        ],
+      };
     case 'UPDATE_TASK':
       return {
-        tasks: state.tasks.map(task =>
-          task.id === action.payload.id ? { ...task, ...action.payload.updates } : task
-        )
+        ...state,
+        tasks: state.tasks.map((task) =>
+          task.id === action.payload.id
+            ? { ...task, ...action.payload.updates }
+            : task
+        ),
       };
     case 'DELETE_TASK':
-      return { tasks: state.tasks.filter(task => task.id !== action.payload) };
-    case 'TOGGLE_TASK':
       return {
-        tasks: state.tasks.map(task =>
-          task.id === action.payload ? { ...task, completed: !task.completed } : task
-        )
+        ...state,
+        tasks: state.tasks.filter((task) => task.id !== action.payload),
+      };
+    case 'TOGGLE_COMPLETE':
+      return {
+        ...state,
+        tasks: state.tasks.map((task) =>
+          task.id === action.payload
+            ? { ...task, completed: !task.completed }
+            : task
+        ),
       };
     default:
       return state;
@@ -102,23 +114,17 @@ const taskReducer = (state: TaskState, action: TaskAction): TaskState => {
 export const TaskProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [state, dispatch] = useReducer(taskReducer, { tasks: [] });
 
-  const addTask = (task: Task) => dispatch({ type: 'ADD_TASK', payload: task });
-  const updateTask = (id: string, updates: Partial<Task>) =>
-    dispatch({ type: 'UPDATE_TASK', payload: { id, updates } });
-  const deleteTask = (id: string) => dispatch({ type: 'DELETE_TASK', payload: id });
-  const toggleTask = (id: string) => dispatch({ type: 'TOGGLE_TASK', payload: id });
-
   return (
-    <TaskContext.Provider value={{ tasks: state.tasks, addTask, updateTask, deleteTask, toggleTask }}>
+    <TaskContext.Provider value={{ state, dispatch }}>
       {children}
     </TaskContext.Provider>
   );
 };
 
-export const useTasks = () => {
+export const useTaskContext = () => {
   const context = useContext(TaskContext);
-  if (!context) {
-    throw new Error('useTasks must be used within a TaskProvider');
+  if (context === undefined) {
+    throw new Error('useTaskContext must be used within a TaskProvider');
   }
   return context;
 };
@@ -126,335 +132,322 @@ export const useTasks = () => {
 
 <sagawalkArtifact type="folder" filePath="app/components"/>
 
-<sagawalkArtifact type="file" filePath="app/components/TaskCard.tsx">
+<sagawalkArtifact type="file" filePath="app/components/TaskItem.tsx">
 import React from 'react';
-import { View, Text, TouchableOpacity, TouchableWithoutFeedback } from 'react-native';
+import { View, Text, TouchableOpacity, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Task } from '../types/Task';
+import { useTaskContext } from '../context/TaskContext';
 
-interface TaskCardProps {
+interface TaskItemProps {
   task: Task;
-  onToggle: (id: string) => void;
-  onEdit: (task: Task) => void;
-  onDelete: (id: string) => void;
+  onPress: () => void;
 }
 
-const TaskCard: React.FC<TaskCardProps> = ({ task, onToggle, onEdit, onDelete }) => {
-  const getCategoryColor = (category: string) => {
-    const colors = {
-      work: 'bg-blue-100 border-blue-300',
-      personal: 'bg-purple-100 border-purple-300',
-      shopping: 'bg-green-100 border-green-300',
-      health: 'bg-red-100 border-red-300'
-    };
-    return colors[category as keyof typeof colors] || 'bg-gray-100 border-gray-300';
+const TaskItem: React.FC<TaskItemProps> = ({ task, onPress }) => {
+  const { dispatch } = useTaskContext();
+
+  const handleToggleComplete = () => {
+    dispatch({ type: 'TOGGLE_COMPLETE', payload: task.id });
   };
 
-  const getPriorityColor = (priority: string) => {
-    const colors = {
-      low: 'text-green-600',
-      medium: 'text-yellow-600',
-      high: 'text-red-600'
-    };
-    return colors[priority as keyof typeof colors] || 'text-gray-600';
+  const handleDelete = () => {
+    Alert.alert(
+      'Delete Task',
+      'Are you sure you want to delete this task?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => dispatch({ type: 'DELETE_TASK', payload: task.id }),
+        },
+      ]
+    );
+  };
+
+  const getPriorityColor = () => {
+    switch (task.priority) {
+      case 'high':
+        return 'text-red-500';
+      case 'medium':
+        return 'text-yellow-500';
+      case 'low':
+        return 'text-green-500';
+    }
   };
 
   return (
-    <TouchableWithoutFeedback>
-      <View className={`p-4 mb-3 rounded-lg border-l-4 ${getCategoryColor(task.category)} ${task.completed ? 'opacity-60' : ''}`}>
-        <View className="flex-row items-start justify-between">
-          <TouchableOpacity
-            className="flex-1 flex-row items-start"
-            onPress={() => onToggle(task.id)}
+    <TouchableOpacity
+      className={`mx-4 my-2 rounded-lg p-4 shadow-sm ${
+        task.completed ? 'bg-gray-200' : 'bg-white'
+      }`}
+      onPress={onPress}
+    >
+      <View className="flex-row items-center">
+        <TouchableOpacity
+          className="mr-3"
+          onPress={handleToggleComplete}
+        >
+          <Ionicons
+            name={task.completed ? 'checkbox' : 'square-outline'}
+            size={24}
+            color={task.completed ? '#10B981' : '#6B7280'}
+          />
+        </TouchableOpacity>
+
+        <View className="flex-1">
+          <Text
+            className={`text-lg font-semibold ${
+              task.completed ? 'text-gray-500 line-through' : 'text-gray-800'
+            }`}
           >
-            <View className={`w-6 h-6 rounded-full border-2 mr-3 mt-1 justify-center items-center ${
-              task.completed ? 'bg-green-500 border-green-500' : 'border-gray-300'
-            }`}>
-              {task.completed && (
-                <Ionicons name="checkmark" size={16} color="white" />
-              )}
-            </View>
-            <View className="flex-1">
-              <Text className={`text-lg font-semibold ${
-                task.completed ? 'line-through text-gray-500' : 'text-gray-800'
-              }`}>
-                {task.title}
-              </Text>
-              {task.description && (
-                <Text className="text-gray-600 mt-1">{task.description}</Text>
-              )}
-              <View className="flex-row items-center mt-2">
-                <Text className={`text-sm font-medium ${getPriorityColor(task.priority)}`}>
-                  {task.priority.toUpperCase()}
-                </Text>
-                <Text className="text-gray-400 mx-2">•</Text>
-                <Text className="text-sm text-gray-500">
-                  {task.category.charAt(0).toUpperCase() + task.category.slice(1)}
-                </Text>
-              </View>
-              {task.dueDate && (
-                <Text className="text-xs text-gray-400 mt-1">
-                  Due: {task.dueDate.toLocaleDateString()}
-                </Text>
-              )}
-            </View>
-          </TouchableOpacity>
-          <View className="flex-row ml-3">
-            <TouchableOpacity
-              className="p-2 mr-1"
-              onPress={() => onEdit(task)}
+            {task.title}
+          </Text>
+          {task.description ? (
+            <Text
+              className={`text-sm mt-1 ${
+                task.completed ? 'text-gray-400' : 'text-gray-600'
+              }`}
+              numberOfLines={2}
             >
-              <Ionicons name="create-outline" size={20} color="#4A90E2" />
-            </TouchableOpacity>
-            <TouchableOpacity
-              className="p-2"
-              onPress={() => onDelete(task.id)}
-            >
-              <Ionicons name="trash-outline" size={20} color="#EF4444" />
-            </TouchableOpacity>
+              {task.description}
+            </Text>
+          ) : null}
+          <View className="flex-row items-center mt-2">
+            <Ionicons
+              name="flag"
+              size={16}
+              color={task.priority === 'high' ? '#EF4444' : task.priority === 'medium' ? '#F59E0B' : '#10B981'}
+            />
+            <Text className={`text-xs ml-1 ${getPriorityColor()}`}>
+              {task.priority.charAt(0).toUpperCase() + task.priority.slice(1)} Priority
+            </Text>
           </View>
         </View>
+
+        <TouchableOpacity
+          className="ml-3 p-2"
+          onPress={handleDelete}
+        >
+          <Ionicons name="trash" size={20} color="#EF4444" />
+        </TouchableOpacity>
       </View>
-    </TouchableWithoutFeedback>
+    </TouchableOpacity>
   );
 };
 
-export default TaskCard;
+export default TaskItem;
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/components/TaskForm.tsx">
+import React, { useState, useEffect } from 'react';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Task } from '../types/Task';
+import { useTaskContext } from '../context/TaskContext';
+
+interface TaskFormProps {
+  task?: Task;
+  onClose: () => void;
+}
+
+const TaskForm: React.FC<TaskFormProps> = ({ task, onClose }) => {
+  const { dispatch } = useTaskContext();
+  const [title, setTitle] = useState(task?.title || '');
+  const [description, setDescription] = useState(task?.description || '');
+  const [priority, setPriority] = useState<'low' | 'medium' | 'high'>(task?.priority || 'medium');
+
+  useEffect(() => {
+    if (task) {
+      setTitle(task.title);
+      setDescription(task.description);
+      setPriority(task.priority);
+    }
+  }, [task]);
+
+  const handleSubmit = () => {
+    if (!title.trim()) return;
+
+    if (task) {
+      dispatch({
+        type: 'UPDATE_TASK',
+        payload: {
+          id: task.id,
+          updates: { title: title.trim(), description: description.trim(), priority },
+        },
+      });
+    } else {
+      dispatch({
+        type: 'ADD_TASK',
+        payload: {
+          title: title.trim(),
+          description: description.trim(),
+          completed: false,
+          priority,
+        },
+      });
+    }
+    onClose();
+  };
+
+  const getPriorityButtonStyle = (p: 'low' | 'medium' | 'high') => {
+    const baseStyle = 'flex-1 py-3 rounded-lg mx-1 items-center';
+    if (priority === p) {
+      switch (p) {
+        case 'high':
+          return `${baseStyle} bg-red-500`;
+        case 'medium':
+          return `${baseStyle} bg-yellow-500`;
+        case 'low':
+          return `${baseStyle} bg-green-500`;
+      }
+    }
+    return `${baseStyle} bg-gray-200`;
+  };
+
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      className="flex-1"
+    >
+      <ScrollView className="flex-1 bg-white p-5">
+        <View className="flex-row justify-between items-center mb-6">
+          <Text className="text-2xl font-bold text-gray-800">
+            {task ? 'Edit Task' : 'New Task'}
+          </Text>
+          <TouchableOpacity onPress={onClose}>
+            <Ionicons name="close" size={28} color="#6B7280" />
+          </TouchableOpacity>
+        </View>
+
+        <View className="mb-5">
+          <Text className="text-base font-semibold text-gray-700 mb-2">Title</Text>
+          <TextInput
+            className="border border-gray-300 rounded-lg p-3 text-base"
+            placeholder="Enter task title"
+            value={title}
+            onChangeText={setTitle}
+          />
+        </View>
+
+        <View className="mb-5">
+          <Text className="text-base font-semibold text-gray-700 mb-2">Description</Text>
+          <TextInput
+            className="border border-gray-300 rounded-lg p-3 text-base min-h-[100px]"
+            placeholder="Enter task description (optional)"
+            value={description}
+            onChangeText={setDescription}
+            multiline
+            numberOfLines={4}
+          />
+        </View>
+
+        <View className="mb-6">
+          <Text className="text-base font-semibold text-gray-700 mb-3">Priority</Text>
+          <View className="flex-row">
+            <TouchableOpacity
+              className={getPriorityButtonStyle('low')}
+              onPress={() => setPriority('low')}
+            >
+              <Text className={`font-semibold ${priority === 'low' ? 'text-white' : 'text-gray-700'}`}>
+                Low
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              className={getPriorityButtonStyle('medium')}
+              onPress={() => setPriority('medium')}
+            >
+              <Text className={`font-semibold ${priority === 'medium' ? 'text-white' : 'text-gray-700'}`}>
+                Medium
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              className={getPriorityButtonStyle('high')}
+              onPress={() => setPriority('high')}
+            >
+              <Text className={`font-semibold ${priority === 'high' ? 'text-white' : 'text-gray-700'}`}>
+                High
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <TouchableOpacity
+          className="bg-blue-500 rounded-lg py-4 items-center mb-4"
+          onPress={handleSubmit}
+        >
+          <Text className="text-white text-lg font-bold">
+            {task ? 'Update Task' : 'Create Task'}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          className="bg-gray-200 rounded-lg py-4 items-center"
+          onPress={onClose}
+        >
+          <Text className="text-gray-700 text-lg font-semibold">Cancel</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+};
+
+export default TaskForm;
 </sagawalkArtifact>
 
 <sagawalkArtifact type="file" filePath="app/components/TaskFilter.tsx">
 import React from 'react';
-import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
-import { FilterType } from '../types/Task';
+import { View, Text, TouchableOpacity } from 'react-native';
+
+export type FilterType = 'all' | 'pending' | 'completed';
 
 interface TaskFilterProps {
   currentFilter: FilterType;
   onFilterChange: (filter: FilterType) => void;
-  taskCounts: { all: number; active: number; completed: number };
+  taskCounts: { all: number; pending: number; completed: number };
 }
 
 const TaskFilter: React.FC<TaskFilterProps> = ({ currentFilter, onFilterChange, taskCounts }) => {
   const filters: { key: FilterType; label: string }[] = [
     { key: 'all', label: 'All' },
-    { key: 'active', label: 'Active' },
-    { key: 'completed', label: 'Completed' }
+    { key: 'pending', label: 'Pending' },
+    { key: 'completed', label: 'Completed' },
   ];
 
+  const getButtonStyle = (filter: FilterType) => {
+    const baseStyle = 'flex-1 py-3 rounded-lg mx-1 items-center';
+    return currentFilter === filter
+      ? `${baseStyle} bg-blue-500`
+      : `${baseStyle} bg-gray-200`;
+  };
+
+  const getTextStyle = (filter: FilterType) => {
+    return currentFilter === filter
+      ? 'text-white font-semibold text-sm'
+      : 'text-gray-700 font-medium text-sm';
+  };
+
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      className="px-4 mb-4"
-    >
+    <View className="mx-4 mb-4">
       <View className="flex-row">
         {filters.map((filter) => (
           <TouchableOpacity
             key={filter.key}
-            className={`px-4 py-2 rounded-full mr-3 ${
-              currentFilter === filter.key
-                ? 'bg-blue-500'
-                : 'bg-gray-200'
-            }`}
+            className={getButtonStyle(filter.key)}
             onPress={() => onFilterChange(filter.key)}
           >
-            <Text
-              className={`font-medium ${
-                currentFilter === filter.key ? 'text-white' : 'text-gray-700'
-              }`}
-            >
+            <Text className={getTextStyle(filter.key)}>
               {filter.label} ({taskCounts[filter.key]})
             </Text>
           </TouchableOpacity>
         ))}
       </View>
-    </ScrollView>
+    </View>
   );
 };
 
 export default TaskFilter;
-</sagawalkArtifact>
-
-<sagawalkArtifact type="file" filePath="app/components/TaskModal.tsx">
-import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Modal, Platform } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { Task } from '../types/Task';
-import DateTimePicker from '@react-native-community/datetimepicker';
-
-interface TaskModalProps {
-  visible: boolean;
-  task?: Task;
-  onClose: () => void;
-  onSave: (task: Task) => void;
-}
-
-const TaskModal: React.FC<TaskModalProps> = ({ visible, task, onClose, onSave }) => {
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [category, setCategory] = useState<Task['category']>('personal');
-  const [priority, setPriority] = useState<Task['priority']>('medium');
-  const [dueDate, setDueDate] = useState<Date | undefined>(undefined);
-  const [showDatePicker, setShowDatePicker] = useState(false);
-
-  useEffect(() => {
-    if (task) {
-      setTitle(task.title);
-      setDescription(task.description || '');
-      setCategory(task.category);
-      setPriority(task.priority);
-      setDueDate(task.dueDate);
-    } else {
-      setTitle('');
-      setDescription('');
-      setCategory('personal');
-      setPriority('medium');
-      setDueDate(undefined);
-    }
-  }, [task, visible]);
-
-  const handleSave = () => {
-    if (!title.trim()) return;
-
-    const newTask: Task = {
-      id: task?.id || Date.now().toString(),
-      title: title.trim(),
-      description: description.trim() || undefined,
-      category,
-      priority,
-      completed: task?.completed || false,
-      createdAt: task?.createdAt || new Date(),
-      dueDate: dueDate || undefined
-    };
-
-    onSave(newTask);
-    onClose();
-  };
-
-  const onDateChange = (event: any, selectedDate?: Date) => {
-    setShowDatePicker(Platform.OS === 'ios');
-    if (selectedDate) {
-      setDueDate(selectedDate);
-    }
-  };
-
-  return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent={true}
-      onRequestClose={onClose}
-    >
-      <View className="flex-1 bg-black bg-opacity-50 justify-end">
-        <View className="bg-white rounded-t-3xl p-6 max-h-96">
-          <View className="flex-row justify-between items-center mb-4">
-            <Text className="text-xl font-bold text-gray-800">
-              {task ? 'Edit Task' : 'New Task'}
-            </Text>
-            <TouchableOpacity onPress={onClose}>
-              <Ionicons name="close" size={24} color="#6B7280" />
-            </TouchableOpacity>
-          </View>
-
-          <TextInput
-            className="border border-gray-300 rounded-lg p-3 mb-3"
-            placeholder="Task title"
-            value={title}
-            onChangeText={setTitle}
-          />
-
-          <TextInput
-            className="border border-gray-300 rounded-lg p-3 mb-3"
-            placeholder="Description (optional)"
-            value={description}
-            onChangeText={setDescription}
-            multiline
-          />
-
-          <View className="flex-row justify-between mb-3">
-            <View className="flex-1 mr-2">
-              <Text className="text-sm font-medium text-gray-600 mb-2">Category</Text>
-              <View className="flex-row flex-wrap">
-                {(['work', 'personal', 'shopping', 'health'] as const).map((cat) => (
-                  <TouchableOpacity
-                    key={cat}
-                    className={`px-3 py-2 rounded-lg mr-2 mb-2 ${
-                      category === cat ? 'bg-blue-500' : 'bg-gray-200'
-                    }`}
-                    onPress={() => setCategory(cat)}
-                  >
-                    <Text
-                      className={`text-sm ${
-                        category === cat ? 'text-white' : 'text-gray-700'
-                      }`}
-                    >
-                      {cat.charAt(0).toUpperCase() + cat.slice(1)}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          </View>
-
-          <View className="mb-3">
-            <Text className="text-sm font-medium text-gray-600 mb-2">Priority</Text>
-            <View className="flex-row">
-              {(['low', 'medium', 'high'] as const).map((pri) => (
-                <TouchableOpacity
-                  key={pri}
-                  className={`px-4 py-2 rounded-lg mr-2 ${
-                    priority === pri ? 'bg-blue-500' : 'bg-gray-200'
-                  }`}
-                  onPress={() => setPriority(pri)}
-                >
-                  <Text
-                    className={`text-sm ${
-                      priority === pri ? 'text-white' : 'text-gray-700'
-                    }`}
-                  >
-                    {pri.charAt(0).toUpperCase() + pri.slice(1)}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-
-          <View className="mb-6">
-            <Text className="text-sm font-medium text-gray-600 mb-2">Due Date</Text>
-            <TouchableOpacity
-              className="border border-gray-300 rounded-lg p-3"
-              onPress={() => setShowDatePicker(true)}
-            >
-              <Text className="text-gray-700">
-                {dueDate ? dueDate.toLocaleDateString() : 'No due date'}
-              </Text>
-            </TouchableOpacity>
-            {showDatePicker && (
-              <DateTimePicker
-                value={dueDate || new Date()}
-                mode="date"
-                display="default"
-                onChange={onDateChange}
-              />
-            )}
-          </View>
-
-          <TouchableOpacity
-            className="bg-blue-500 rounded-lg p-4 items-center"
-            onPress={handleSave}
-          >
-            <Text className="text-white font-bold">{task ? 'Update' : 'Create'}</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </Modal>
-  );
-};
-
-export default TaskModal;
-</sagawalkArtifact>
-
-<sagawalkArtifact type="shell">
-npm install @react-native-community/datetimepicker
 </sagawalkArtifact>
 
 <sagawalkArtifact type="folder" filePath="app/screens"/>
@@ -463,65 +456,76 @@ npm install @react-native-community/datetimepicker
 import React, { useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, SafeAreaView, Platform, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useTasks } from '../context/TaskContext';
-import { Task, FilterType } from '../types/Task';
-import TaskCard from '../components/TaskCard';
-import TaskFilter from '../components/TaskFilter';
-import TaskModal from '../components/TaskModal';
+import { useTaskContext } from '../context/TaskContext';
+import TaskItem from '../components/TaskItem';
+import TaskForm from '../components/TaskForm';
+import TaskFilter, { FilterType } from '../components/TaskFilter';
 
 const HomeScreen: React.FC = () => {
-  const { tasks, toggleTask, updateTask, deleteTask } = useTasks();
+  const { state } = useTaskContext();
+  const [showForm, setShowForm] = useState(false);
+  const [editingTask, setEditingTask] = useState<Task | undefined>();
   const [filter, setFilter] = useState<FilterType>('all');
-  const [modalVisible, setModalVisible] = useState(false);
-  const [editingTask, setEditingTask] = useState<Task | undefined>(undefined);
 
-  const filteredTasks = tasks.filter(task => {
-    if (filter === 'active') return !task.completed;
-    if (filter === 'completed') return task.completed;
-    return true;
+  const filteredTasks = state.tasks.filter((task) => {
+    switch (filter) {
+      case 'pending':
+        return !task.completed;
+      case 'completed':
+        return task.completed;
+      default:
+        return true;
+    }
   });
 
   const taskCounts = {
-    all: tasks.length,
-    active: tasks.filter(t => !t.completed).length,
-    completed: tasks.filter(t => t.completed).length
-  };
-
-  const handleToggleTask = (id: string) => {
-    toggleTask(id);
-  };
-
-  const handleEditTask = (task: Task) => {
-    setEditingTask(task);
-    setModalVisible(true);
-  };
-
-  const handleDeleteTask = (id: string) => {
-    deleteTask(id);
+    all: state.tasks.length,
+    pending: state.tasks.filter((task) => !task.completed).length,
+    completed: state.tasks.filter((task) => task.completed).length,
   };
 
   const handleAddTask = () => {
     setEditingTask(undefined);
-    setModalVisible(true);
+    setShowForm(true);
   };
 
-  const handleSaveTask = (task: Task) => {
-    if (editingTask) {
-      updateTask(task.id, task);
-    } else {
-      const { addTask } = useTasks();
-      addTask(task);
-    }
+  const handleEditTask = (task: Task) => {
+    setEditingTask(task);
+    setShowForm(true);
   };
+
+  const handleCloseForm = () => {
+    setShowForm(false);
+    setEditingTask(undefined);
+  };
+
+  const renderEmptyState = () => (
+    <View className="flex-1 justify-center items-center px-10">
+      <Ionicons name="checkmark-circle-outline" size={80} color="#D1D5DB" />
+      <Text className="text-xl text-gray-500 text-center mt-4">
+        {filter === 'all' ? 'No tasks yet' : `No ${filter} tasks`}
+      </Text>
+      <Text className="text-base text-gray-400 text-center mt-2">
+        {filter === 'all' ? 'Create your first task to get started!' : ''}
+      </Text>
+    </View>
+  );
+
+  if (showForm) {
+    return <TaskForm task={editingTask} onClose={handleCloseForm} />;
+  }
 
   return (
     <View className="flex-1 bg-gray-100">
       <SafeAreaView style={styles.safeArea} className="flex-1">
-        <View className="px-4 py-4 border-b border-gray-200">
-          <Text className="text-3xl font-bold text-gray-800">My Tasks</Text>
-          <Text className="text-gray-600 mt-1">
-            {taskCounts.active} active, {taskCounts.completed} completed
-          </Text>
+        <View className="flex-row justify-between items-center px-4 py-4">
+          <Text className="text-3xl font-bold text-gray-800">Tasks</Text>
+          <TouchableOpacity
+            className="bg-blue-500 rounded-full p-3"
+            onPress={handleAddTask}
+          >
+            <Ionicons name="add" size={24} color="white" />
+          </TouchableOpacity>
         </View>
 
         <TaskFilter
@@ -534,35 +538,13 @@ const HomeScreen: React.FC = () => {
           data={filteredTasks}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
-            <TaskCard
+            <TaskItem
               task={item}
-              onToggle={handleToggleTask}
-              onEdit={handleEditTask}
-              onDelete={handleDeleteTask}
+              onPress={() => handleEditTask(item)}
             />
           )}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 100 }}
-          ListEmptyComponent={
-            <View className="flex-1 justify-center items-center mt-20">
-              <Ionicons name="checkmark-circle-outline" size={64} color="#D1D5DB" />
-              <Text className="text-gray-500 text-lg mt-4">No tasks yet</Text>
-              <Text className="text-gray-400 text-sm mt-1">Add your first task to get started</Text>
-            </View>
-          }
-        />
-
-        <TouchableOpacity
-          className="absolute bottom-6 right-6 bg-blue-500 rounded-full w-14 h-14 justify-center items-center shadow-lg"
-          onPress={handleAddTask}
-        >
-          <Ionicons name="add" size={28} color="white" />
-        </TouchableOpacity>
-
-        <TaskModal
-          visible={modalVisible}
-          task={editingTask}
-          onClose={() => setModalVisible(false)}
-          onSave={handleSaveTask}
+          contentContainerStyle={{ paddingBottom: 20 }}
+          ListEmptyComponent={renderEmptyState}
         />
       </SafeAreaView>
     </View>
@@ -576,11 +558,14 @@ const styles = StyleSheet.create({
 export default HomeScreen;
 </sagawalkArtifact>
 
+<sagawalkArtifact type="folder" filePath="app/navigation"/>
+
 <sagawalkArtifact type="file" filePath="app/navigation/AppNavigator.tsx">
 import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import HomeScreen from '../screens/HomeScreen';
+import { TaskProvider } from '../context/TaskContext';
 
 export type RootStackParamList = {
   Home: undefined;
@@ -590,16 +575,21 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 
 const AppNavigator: React.FC = () => {
   return (
-    <NavigationContainer>
-      <Stack.Navigator
-        initialRouteName="Home"
-        screenOptions={{
-          headerShown: false,
-        }}
-      >
-        <Stack.Screen name="Home" component={HomeScreen} />
-      </Stack.Navigator>
-    </NavigationContainer>
+    <TaskProvider>
+      <NavigationContainer>
+        <Stack.Navigator
+          initialRouteName="Home"
+          screenOptions={{
+            headerShown: false,
+          }}
+        >
+          <Stack.Screen
+            name="Home"
+            component={HomeScreen}
+          />
+        </Stack.Navigator>
+      </NavigationContainer>
+    </TaskProvider>
   );
 };
 
@@ -609,46 +599,46 @@ export default AppNavigator;
 <sagawalkArtifact type="file" filePath="App.tsx">
 import React from 'react';
 import { StatusBar, View } from 'react-native';
-import { TaskProvider } from './app/context/TaskContext';
 import AppNavigator from './app/navigation/AppNavigator';
-import './global.css';
+import './global.css'; // IMPORTANT: Required for NativeWind/Tailwind to work
 
 export default function App() {
   return (
-    <TaskProvider>
-      <View className="flex-1 bg-gray-100">
-        <StatusBar
-          translucent={true}
-          backgroundColor="transparent"
-          barStyle="dark-content"
-        />
-        <AppNavigator />
-      </View>
-    </TaskProvider>
+    <View className="flex-1 bg-gray-100">
+      <StatusBar
+        translucent={true}
+        backgroundColor="transparent"
+        barStyle="dark-content"
+      />
+      <AppNavigator />
+    </View>
   );
 }
 </sagawalkArtifact>
 
-I've created a comprehensive to-do app called **TaskFlow** with the following features:
+## Architecture Summary
 
-## Key Features:
-1. **Task Management**: Add, edit, delete, and toggle task completion
-2. **Categories**: Work, Personal, Shopping, Health with color coding
-3. **Priority Levels**: Low, Medium, High with visual indicators
-4. **Due Dates**: Optional due dates with date picker
-5. **Filtering**: Filter tasks by All, Active, or Completed
-6. **Modern UI**: Clean, intuitive interface with NativeWind styling
+I've built a comprehensive to-do app called **TaskMaster** with the following features:
 
-## Architecture:
-- **Context API**: Global state management for tasks
-- **Modal System**: For creating/editing tasks
-- **Component-based**: Reusable components (TaskCard, TaskFilter, TaskModal)
-- **TypeScript**: Full type safety throughout the app
+### Core Features:
+- **Task Management**: Add, edit, complete, and delete tasks
+- **Priority System**: Three priority levels (low, medium, high) with color coding
+- **Filtering**: View all, pending, or completed tasks
+- **Persistent State**: Tasks persist during the session using React Context
+- **Responsive Design**: Clean, modern UI using NativeWind/Tailwind
 
-## Key Components:
-- **TaskCard**: Displays individual tasks with category colors and priority badges
-- **TaskFilter**: Horizontal scrollable filter buttons with task counts
-- **TaskModal**: Full-featured modal for creating/editing tasks
-- **TaskContext**: Manages all task state and operations
+### Technical Architecture:
+- **Context API**: Centralized state management for tasks
+- **Component Structure**: Modular components (TaskItem, TaskForm, TaskFilter)
+- **TypeScript**: Full type safety with interfaces
+- **Navigation**: Single-screen app with form overlay
+- **Styling**: NativeWind/Tailwind for consistent, responsive design
 
-The app uses a clean, modern design with color-coded categories and intuitive interactions. Tasks can be marked complete with a tap, and the interface adapts beautifully to show completed tasks with reduced opacity and strikethrough text.
+### Key Components:
+1. **TaskContext**: Manages task state with reducer pattern
+2. **TaskItem**: Displays individual tasks with actions
+3. **TaskForm**: Modal form for creating/editing tasks
+4. **TaskFilter**: Filter tasks by completion status
+5. **HomeScreen**: Main screen with task list and add button
+
+The app provides a complete task management experience with an intuitive interface, priority-based organization, and smooth interactions.

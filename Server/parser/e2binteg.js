@@ -10,8 +10,8 @@ class E2BManager {
             (command) => this.runCommand(command),
             (folderPath) => this.createFolder(folderPath)
         );
-            this.expoUrl = null;
-            this.sandboxCreationTime = null;
+        this.expoUrl = null;
+        this.sandboxCreationTime = null;
         this.operationStartTime = null;
 
         // Configuration options
@@ -184,27 +184,47 @@ class E2BManager {
                     console.log('[E2B] Port cleanup note:', e.message);
                 }
 
-
-
-                // 2️⃣ Start Expo server (don't await - let it run in background)
+                // 1️⃣ Start Expo server (don't await - let it run in background)
                 this.sandbox.commands.run('npx expo start --web --port 8081', {
                     onStdout: data => console.log('stdout:', data),
                     onStderr: data => console.error('stderr:', data),
                     timeoutMs: 0,
                 }).catch(err => console.error('[E2B] Background Expo command failed (ignore if sandbox stopped):', err.message));
 
-                console.log('[E2B] Expo server starting... waiting for 40s before getting host.');
-
-                // 3️⃣ Wait fixed time (adjust if needed)
-                await new Promise(res => setTimeout(res, 40000)); // 40 seconds
-
-                // 4️⃣ After waiting, get host for port 8081
+                // 2️⃣ Get the host URL immediately (this is the tunnel/proxy URL, available right away)
                 const host = this.sandbox.getHost(8081);
-                console.log(`[E2B] Metro bundler assumed ready at: https://${host}`);
+                const url = `https://${host}`;
+                console.log(`[E2B] Expo host URL: ${url}`);
+                console.log('[E2B] Polling until web bundle is ready...');
 
-                this.expoUrl = `https://${host}`;
-                clearTimeout(timeout);
-                resolve(this.expoUrl);
+                // 3️⃣ Poll the URL until the server actually responds with HTTP 200
+                const POLL_INTERVAL = 3000; // Check every 3 seconds
+                const startTime = Date.now();
+
+                while (true) {
+                    try {
+                        const response = await this.sandbox.commands.run(
+                            `curl -s -o /dev/null -w "%{http_code}" --max-time 5 http://localhost:8081`
+                        );
+                        const statusCode = response.stdout?.trim();
+                        const elapsed = Math.round((Date.now() - startTime) / 1000);
+
+                        if (statusCode === '200') {
+                            console.log(`[E2B] ✅ Expo web server ready! (HTTP 200 after ${elapsed}s)`);
+                            this.expoUrl = url;
+                            clearTimeout(timeout);
+                            resolve(this.expoUrl);
+                            return;
+                        }
+
+                        console.log(`[E2B] ⏳ Expo not ready yet (HTTP ${statusCode || 'no response'}, ${elapsed}s elapsed). Retrying in ${POLL_INTERVAL / 1000}s...`);
+                    } catch (pollErr) {
+                        const elapsed = Math.round((Date.now() - startTime) / 1000);
+                        console.log(`[E2B] ⏳ Expo not ready yet (${pollErr.message}, ${elapsed}s elapsed). Retrying in ${POLL_INTERVAL / 1000}s...`);
+                    }
+
+                    await new Promise(res => setTimeout(res, POLL_INTERVAL));
+                }
             } catch (err) {
                 clearTimeout(timeout);
                 console.error('[E2B] Failed to start Expo:', err);
