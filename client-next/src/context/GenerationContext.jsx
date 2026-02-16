@@ -21,6 +21,7 @@ export const GenerationProvider = ({ children }) => {
   const [error, setError] = useState(null);
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [currentConversationId, setCurrentConversationId] = useState(null);
+  const [streamedFiles, setStreamedFiles] = useState([]);
 
 
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
@@ -142,6 +143,7 @@ export const GenerationProvider = ({ children }) => {
     setMessages(prev => [...prev, userMessage]);
     setIsGenerating(true);
     setError(null);
+    setStreamedFiles([]); // Reset streamed files for new generation
 
     let conversationIdToUse = currentConversationId;
 
@@ -306,6 +308,15 @@ export const GenerationProvider = ({ children }) => {
                       : msg
                   ));
                   break;
+                case 'file_created':
+                  if (data.file) {
+                    setStreamedFiles(prev => {
+                      // De-duplicate by path (keep latest version)
+                      const filtered = prev.filter(f => f.path !== data.file.path);
+                      return [...filtered, data.file];
+                    });
+                  }
+                  break;
                 case 'complete':
                   setCurrentRequestId(data.requestId);
                   setPreviewUrl(data.expoUrl);
@@ -391,7 +402,8 @@ export const GenerationProvider = ({ children }) => {
     setCurrentConversationId,
     loadConversationFromHistory,
     isLoadingConversation,
-    isRestoring
+    isRestoring,
+    streamedFiles
   };
 
   return (

@@ -10,7 +10,7 @@ import 'prismjs/components/prism-tsx';
 import 'prismjs/components/prism-json';
 import 'prismjs/components/prism-css';
 
-const CodeViewer = ({ conversationId, onClose }) => {
+const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating = false }) => {
   const [files, setFiles] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
   const [expandedFolders, setExpandedFolders] = useState(new Set());
@@ -19,7 +19,32 @@ const CodeViewer = ({ conversationId, onClose }) => {
   const [fileTree, setFileTree] = useState({});
   const [copied, setCopied] = useState(false);
 
-  // Fetch files from the API
+  // Merge streamed files with fetched files (streamed takes priority)
+  const mergedFiles = React.useMemo(() => {
+    const fileMap = new Map();
+    // Add fetched files first
+    files.forEach(f => fileMap.set(f.path, f));
+    // Overlay streamed files (latest version wins)
+    streamedFiles.forEach(f => fileMap.set(f.path, f));
+    return Array.from(fileMap.values());
+  }, [files, streamedFiles]);
+
+  // Rebuild file tree whenever merged files change
+  useEffect(() => {
+    if (mergedFiles.length > 0) {
+      buildFileTree(mergedFiles);
+    }
+  }, [mergedFiles]);
+
+  // Auto-select latest streamed file as it arrives
+  useEffect(() => {
+    if (streamedFiles.length > 0 && isGenerating) {
+      const latestFile = streamedFiles[streamedFiles.length - 1];
+      setSelectedFile(latestFile);
+    }
+  }, [streamedFiles, isGenerating]);
+
+  // Fetch files from the API (for completed sessions)
   const fetchFiles = async () => {
     if (!conversationId) return;
 
@@ -30,7 +55,6 @@ const CodeViewer = ({ conversationId, onClose }) => {
 
       if (data.files) {
         setFiles(data.files);
-        buildFileTree(data.files);
         // Auto-select first file if none selected
         if (!selectedFile && data.files.length > 0) {
           setSelectedFile(data.files[0]);
@@ -104,7 +128,7 @@ const CodeViewer = ({ conversationId, onClose }) => {
   };
 
   // Filter files based on search term
-  const filteredFiles = files.filter(file =>
+  const filteredFiles = mergedFiles.filter(file =>
     file.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
     file.path.toLowerCase().includes(searchTerm.toLowerCase())
   );
@@ -309,11 +333,25 @@ const CodeViewer = ({ conversationId, onClose }) => {
           </div>
 
           {/* File Counter Badge */}
-          <div className="mt-3 flex items-center">
+          <div className="mt-3 flex items-center gap-2">
             <div className="px-3 py-1.5 bg-[#00D9FF] border-2 border-black inline-flex items-center">
               <FileCode2 className="h-3 w-3 mr-1.5 text-black" strokeWidth={2.5} />
-              <span className="font-bold text-black text-[10px] uppercase tracking-wider">{files.length} Files</span>
+              <span className="font-bold text-black text-[10px] uppercase tracking-wider">{mergedFiles.length} Files</span>
             </div>
+            {isGenerating && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.8 }}
+                animate={{ opacity: 1, scale: 1 }}
+                className="px-3 py-1.5 bg-[#FF6B35] border-2 border-black inline-flex items-center gap-1.5"
+              >
+                <motion.div
+                  animate={{ opacity: [1, 0.3, 1] }}
+                  transition={{ duration: 1, repeat: Infinity }}
+                  className="w-2 h-2 bg-white"
+                />
+                <span className="font-bold text-white text-[10px] uppercase tracking-wider">STREAMING</span>
+              </motion.div>
+            )}
           </div>
         </div>
 
@@ -357,7 +395,7 @@ const CodeViewer = ({ conversationId, onClose }) => {
           )}
 
           {/* Empty State */}
-          {!loading && files.length === 0 && (
+          {!loading && mergedFiles.length === 0 && (
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -366,8 +404,8 @@ const CodeViewer = ({ conversationId, onClose }) => {
               <div className="w-16 h-16 bg-[#FAF8F3] border-3 border-black mx-auto mb-4 flex items-center justify-center">
                 <FileCode2 className="h-8 w-8 text-black/30" strokeWidth={2.5} />
               </div>
-              <p className="text-black font-bold text-xs uppercase tracking-widest mb-1">No files yet</p>
-              <p className="text-black/50 text-[10px] uppercase tracking-wider">Files will appear after AI generation</p>
+              <p className="text-black font-bold text-xs uppercase tracking-widest mb-1">{isGenerating ? 'Waiting for files...' : 'No files yet'}</p>
+              <p className="text-black/50 text-[10px] uppercase tracking-wider">{isGenerating ? 'Files will appear here as they are generated' : 'Files will appear after AI generation'}</p>
             </motion.div>
           )}
         </div>

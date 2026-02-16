@@ -365,8 +365,22 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
     });
 
     // Listen for processing events from the artifact processor
-    e2bparse.parser.on('processing', ({ type, message, filePath, command }) => {
+    e2bparse.parser.on('processing', ({ type, message, filePath, command, content }) => {
       res.write(`data: ${JSON.stringify({ type: 'processing', message, processingType: type, filePath, command, requestId })}\n\n`);
+
+      // Stream file content to client when a file is created
+      if (type === 'file' && filePath && content) {
+        const safeContent = content.length > 50000
+          ? content.substring(0, 50000) + '\n// ... truncated ...'
+          : content;
+        const fileData = {
+          path: filePath,
+          name: filePath.split('/').pop(),
+          content: safeContent,
+          size: content.length
+        };
+        res.write(`data: ${JSON.stringify({ type: 'file_created', file: fileData, requestId })}\n\n`);
+      }
     });
 
     // OPTIMIZED: AI-powered history summarization

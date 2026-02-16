@@ -285,7 +285,7 @@ const ComponentShowcase = ({ activeTab, projectId, onAddToCart }) => {
   return (
     <div className="min-h-screen bg-gradient-to-br from-zinc-50 to-zinc-100">
       <div className="max-w-4xl mx-auto px-4 py-8">
-        <div className="mb-6">
+        <div className="mb-6 text-center">
           <h2 className="text-3xl font-bold text-zinc-900 mb-2">
             {sections[activeTab]?.title}
           </h2>

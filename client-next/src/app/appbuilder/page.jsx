@@ -3,18 +3,28 @@
 // Force dynamic rendering to prevent SSR prerender issues with Firebase auth
 export const dynamic = 'force-dynamic';
 
-import { Suspense } from "react";
+import React, { Suspense } from "react";
 import { useGeneration } from "@/context/GenerationContext";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, History, Library, ShoppingCart, MessageSquare, Code, Minimize2, Maximize2, Send } from "lucide-react";
+import { X, History, Library, ShoppingCart, Smartphone, Code, Minimize2, Maximize2, Send, Layers, Grid, Square, Lock, Check, Sparkles, ArrowLeft } from "lucide-react";
 import { auth } from "@/firebase/firebaseconfig";
 import CartSidebar from "@/components/CartSidebar";
 import { projectService } from "@/services/projectService";
 import PhonePreview from "@/components/PhonePreview";
 import CodeViewer from "@/components/CodeViewer";
+import ComponentShowcase from "@/components/ComponentShowcase";
 import SagaWalkLogo from "@/components/SagaWalkLogo";
+
+// Component Library categories
+const categories = {
+    buttons: { title: 'Buttons', icon: <Square size={16} strokeWidth={2.5} /> },
+    cards: { title: 'Cards', icon: <Layers size={16} strokeWidth={2.5} /> },
+    tabbar: { title: 'Tab Bars', icon: <Grid size={16} strokeWidth={2.5} /> },
+    auth: { title: 'Auth', icon: <Lock size={16} strokeWidth={2.5} /> },
+};
+const categoryKeys = Object.keys(categories);
 
 // Simple temp ID - crypto.randomUUID() is already cryptographically secure
 const generateTempId = () => `temp_${crypto.randomUUID()}`;
@@ -24,7 +34,11 @@ function AiAppStudioInner() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const [input, setInput] = useState("");
-    const [showCode, setShowCode] = useState(false)
+    // viewMode: 'phone' | 'components' | 'code'
+    const [viewMode, setViewMode] = useState('phone');
+    const [activeCategory, setActiveCategory] = useState(categoryKeys[0]);
+    const [toast, setToast] = useState({ isVisible: false, componentName: '' });
+    const [cartBounce, setCartBounce] = useState(false);
     const [user, setUser] = useState(null);
     const [showCart, setShowCart] = useState(false);
     const [cart, setCart] = useState([]);
@@ -42,7 +56,8 @@ function AiAppStudioInner() {
         setCurrentConversationId,
         loadConversationFromHistory,
         isLoadingConversation,
-        isRestoring
+        isRestoring,
+        streamedFiles
     } = useGeneration();
 
     // Resize functionality state
@@ -175,14 +190,25 @@ function AiAppStudioInner() {
     };
 
     const handleOpenComponents = () => {
-        let id = currentConversationId;
-        if (!id) {
-            id = sessionStorage.getItem('tempProjectId') || generateTempId();
-            sessionStorage.setItem('tempProjectId', id);
-            setCurrentConversationId(id);
-        }
-        router.push(`/project/${id}/components`);
+        setViewMode(viewMode === 'components' ? 'phone' : 'components');
     };
+
+    const showToast = useCallback((componentName) => {
+        setToast({ isVisible: true, componentName });
+        setTimeout(() => {
+            setToast({ isVisible: false, componentName: '' });
+        }, 2500);
+    }, []);
+
+    const handleAddToCart = useCallback((componentName) => {
+        if (currentConversationId) {
+            const updatedProject = projectService.getProject(currentConversationId);
+            setCart(updatedProject);
+            showToast(componentName || 'Component');
+            setCartBounce(true);
+            setTimeout(() => setCartBounce(false), 600);
+        }
+    }, [currentConversationId, showToast]);
 
     const handleOpenCart = () => {
         let id = currentConversationId;
@@ -305,7 +331,7 @@ function AiAppStudioInner() {
             {/* Right Header - Fixed at Top, offset by chat width */}
             <div
                 className="fixed top-0 right-0 bg-[#FAF8F3] z-50"
-                style={{ left: !showCode ? chatWidth : 0 }}
+                style={{ left: chatWidth }}
             >
                 <div className="flex items-center justify-end px-4 h-[50px] border-b-3 border-black">
                     {/* Right Side Controls */}
@@ -318,31 +344,34 @@ function AiAppStudioInner() {
                             <History className="w-4 h-4" strokeWidth={2.5} />
                         </button>
 
-                        {/* Components Button */}
-                        <button
-                            onClick={handleOpenComponents}
-                            disabled={!user}
-                            className="te-button px-3 py-2 text-xs font-bold disabled:opacity-30"
-                        >
-                            <Library className="w-4 h-4" strokeWidth={2.5} />
-                        </button>
-
                         <div className="w-px h-8 bg-black mx-2" />
 
                         {/* View Toggle */}
-                        <div className="flex border-2 border-black">
+                        <div className="flex items-center gap-2">
+                            {/* Preview - icon only, compact */}
                             <button
-                                onClick={() => setShowCode(false)}
-                                className={`px-4 py-2 text-xs font-bold transition-all ${!showCode ? 'te-button-active' : 'bg-[#FAF8F3] hover:bg-[#E0DDD5]'
-                                    }`}
+                                onClick={() => setViewMode('phone')}
+                                className="te-button px-3 py-2 text-xs font-bold"
+                                style={viewMode === 'phone' ? { background: '#FF6B35', color: '#fff', boxShadow: '3px 3px 0 0 #000' } : {}}
                             >
-                                <MessageSquare className="w-4 h-4" strokeWidth={2.5} />
+                                <Smartphone className="w-4 h-4" strokeWidth={2.5} />
                             </button>
-                            <div className="w-px bg-black" />
+
+                            {/* Components - bigger, with label to stand out */}
                             <button
-                                onClick={() => setShowCode(true)}
-                                className={`px-4 py-2 text-xs font-bold transition-all ${showCode ? 'te-button-active' : 'bg-[#FAF8F3] hover:bg-[#E0DDD5]'
-                                    }`}
+                                onClick={() => setViewMode('components')}
+                                className="te-button px-5 py-2 text-xs font-bold flex items-center gap-2"
+                                style={viewMode === 'components' ? { background: '#FF6B35', color: '#fff', boxShadow: '3px 3px 0 0 #000' } : {}}
+                            >
+                                <Library className="w-4 h-4" strokeWidth={2.5} />
+                                <span>COMPONENTS</span>
+                            </button>
+
+                            {/* Code - icon only, compact */}
+                            <button
+                                onClick={() => setViewMode('code')}
+                                className="te-button px-3 py-2 text-xs font-bold"
+                                style={viewMode === 'code' ? { background: '#FF6B35', color: '#fff', boxShadow: '3px 3px 0 0 #000' } : {}}
                             >
                                 <Code className="w-4 h-4" strokeWidth={2.5} />
                             </button>
@@ -353,7 +382,7 @@ function AiAppStudioInner() {
 
             {/* Chat Sidebar - Merged with Header */}
             <AnimatePresence>
-                {!showCode && (
+                {true && (
                     <motion.div
                         ref={chatRef}
                         initial={{ x: -320, opacity: 0 }}
@@ -696,29 +725,142 @@ function AiAppStudioInner() {
                 )}
             </AnimatePresence>
 
-            {/* Code Viewer Overlay */}
+            {/* Code Viewer - Right of sidebar */}
             <AnimatePresence>
-                {showCode && (
+                {viewMode === 'code' && (
                     <motion.div
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         transition={{ duration: 0.2 }}
-                        className="fixed top-[53px] left-0 right-0 bottom-0 bg-[#1A1A1A] z-50"
+                        className="fixed top-[53px] right-0 bottom-0 bg-[#1A1A1A] z-30"
+                        style={{ left: chatWidth }}
                     >
                         <CodeViewer
                             conversationId={currentConversationId}
-                            onClose={() => setShowCode(false)}
+                            onClose={() => setViewMode('phone')}
+                            streamedFiles={streamedFiles}
+                            isGenerating={isGenerating}
                         />
                     </motion.div>
                 )}
             </AnimatePresence>
 
-            {/* Phone Preview - TE Grid Background */}
-            {!showCode && (
-                <div className="fixed top-[53px] left-0 right-0 bottom-0 flex items-center justify-center te-grid-bg">
-                    <div className="absolute inset-0 te-dot-matrix pointer-events-none" />
+            {/* Components View */}
+            {viewMode === 'components' && (
+                <div className="fixed top-[53px] right-0 bottom-0 flex flex-col bg-[#FAF8F3] overflow-hidden z-20" style={{ left: chatWidth }}>
+                    {/* Category Header */}
+                    <header className="px-6 py-4 flex justify-between items-center bg-[#FAF8F3]">
+                        {/* Back to Phone View */}
+                        <button
+                            onClick={() => setViewMode('phone')}
+                            className="te-button px-3 py-2 text-xs font-bold"
+                            title="Back to App"
+                        >
+                            <ArrowLeft className="w-4 h-4" strokeWidth={2.5} />
+                        </button>
 
+                        {/* Category Tabs */}
+                        <div className="flex border-2 border-black">
+                            {categoryKeys.map((key, index) => {
+                                const isActive = activeCategory === key;
+                                return (
+                                    <React.Fragment key={key}>
+                                        {index > 0 && <div className="w-px bg-black" />}
+                                        <button
+                                            onClick={() => setActiveCategory(key)}
+                                            className={`relative px-4 py-2.5 flex items-center gap-2 text-xs font-bold transition-all uppercase tracking-wider ${isActive
+                                                ? 'bg-[#FF6B35] text-white'
+                                                : 'bg-[#FAF8F3] hover:bg-[#E0DDD5] text-black'
+                                                }`}
+                                        >
+                                            {categories[key].icon}
+                                            {categories[key].title}
+                                        </button>
+                                    </React.Fragment>
+                                );
+                            })}
+                        </div>
+
+                        {/* Cart Button */}
+                        <motion.button
+                            onClick={() => setShowCart(!showCart)}
+                            className="te-button flex items-center gap-1.5 px-2.5 py-1.5"
+                            title="View Cart"
+                            animate={cartBounce ? { scale: [1, 1.15, 1], rotate: [0, -5, 5, 0] } : {}}
+                            transition={{ duration: 0.5, ease: "easeInOut" }}
+                        >
+                            <ShoppingCart className="w-3.5 h-3.5" strokeWidth={2.5} />
+                            <motion.span
+                                className="text-[10px] font-bold"
+                                animate={cartBounce ? { scale: [1, 1.3, 1], color: ['#000000', '#FF6B35', '#000000'] } : {}}
+                                transition={{ duration: 0.5 }}
+                            >
+                                {cart?.length || 0}
+                            </motion.span>
+                        </motion.button>
+                    </header>
+
+                    {/* Component Showcase Content */}
+                    <div className="flex-1 flex flex-col overflow-hidden relative">
+                        <AnimatePresence mode="wait">
+                            <motion.main
+                                key={activeCategory}
+                                initial={{ opacity: 0, y: 20 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -20 }}
+                                transition={{ duration: 0.3 }}
+                                className="flex-1 overflow-y-auto custom-scrollbar"
+                            >
+                                <ComponentShowcase
+                                    projectId={currentConversationId}
+                                    activeTab={activeCategory}
+                                    onAddToCart={handleAddToCart}
+                                />
+                            </motion.main>
+                        </AnimatePresence>
+
+                        {/* Toast Notification */}
+                        <AnimatePresence>
+                            {toast.isVisible && (
+                                <motion.div
+                                    initial={{ opacity: 0, y: 50, scale: 0.9 }}
+                                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                                    exit={{ opacity: 0, y: 20, scale: 0.9 }}
+                                    transition={{ type: "spring", stiffness: 400, damping: 25 }}
+                                    className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[100]"
+                                >
+                                    <div className="te-pixel-border bg-[#00D9FF] flex items-center gap-3 px-5 py-3">
+                                        <div className="w-6 h-6 bg-white border-2 border-black flex items-center justify-center">
+                                            <Check className="w-3 h-3 text-black" strokeWidth={3} />
+                                        </div>
+                                        <div className="flex flex-col">
+                                            <span className="text-black font-bold text-xs uppercase tracking-wider">{toast.componentName}</span>
+                                            <span className="text-black/60 text-[10px] uppercase">Added to your project</span>
+                                        </div>
+                                        <motion.div animate={{ rotate: [0, 15, -15, 0], scale: [1, 1.2, 1] }} transition={{ duration: 0.5, delay: 0.2 }}>
+                                            <Sparkles className="w-4 h-4 text-[#FF6B35]" />
+                                        </motion.div>
+                                    </div>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+
+                        {/* Cart Sidebar in Components View */}
+                        <CartSidebar
+                            cart={cart}
+                            onRemove={handleRemoveFromCart}
+                            onClose={() => setShowCart(false)}
+                            isOpen={showCart}
+                        />
+                    </div>
+                </div>
+            )}
+
+            {/* Phone Preview - TE Grid Background */}
+            {viewMode === 'phone' && (
+                <div className="fixed top-[53px] right-0 bottom-0 flex items-center justify-center te-grid-bg" style={{ left: chatWidth }}>
+                    <div className="absolute inset-0 te-dot-matrix pointer-events-none" />
 
                     {/* Phone Preview - Center */}
                     <div className="relative z-10">
