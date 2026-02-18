@@ -168,15 +168,15 @@ const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating 
           initial={{ opacity: 0, x: -10 }}
           animate={{ opacity: 1, x: 0 }}
           whileHover={{ x: 4 }}
-          className={`flex items-center px-3 py-2 text-xs cursor-pointer transition-all duration-100 border-2 mb-1 ${isSelected
-            ? 'bg-[#00D9FF] border-black text-black font-bold'
-            : 'bg-[#FAF8F3] border-transparent hover:border-black text-black/70'
+          className={`flex items-center px-3 py-1.5 text-xs cursor-pointer transition-all duration-100 mb-0.5 rounded-sm ${isSelected
+            ? 'bg-[#2A2A2A] text-white font-bold border-l-[3px] border-l-[#FF6B35] border-y-0 border-r-0'
+            : 'bg-transparent text-black/70 hover:bg-[#FAF8F3] border-l-[3px] border-l-transparent'
             }`}
           style={{ paddingLeft: `${depth * 16 + 12}px` }}
           onClick={() => setSelectedFile(item.data)}
         >
-          <FileCode2 className={`h-4 w-4 mr-2.5 flex-shrink-0 ${isSelected ? 'text-black' : 'text-[#FF6B35]'}`} strokeWidth={2.5} />
-          <span className="truncate uppercase tracking-wider">{name}</span>
+          <FileCode2 className={`h-3.5 w-3.5 mr-2 flex-shrink-0 ${isSelected ? 'text-[#FF6B35]' : 'text-[#FF6B35]/60'}`} strokeWidth={2} />
+          <span className="truncate text-[11px] tracking-wide">{name}</span>
           {item.data.error && (
             <span className="ml-2 px-1.5 py-0.5 bg-[#FF6B35] border border-black text-white text-[10px] font-bold">!</span>
           )}
@@ -189,9 +189,9 @@ const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating 
             initial={{ opacity: 0, x: -10 }}
             animate={{ opacity: 1, x: 0 }}
             whileHover={{ x: 2 }}
-            className={`flex items-center px-3 py-2 text-xs cursor-pointer transition-all duration-100 border-2 mb-1 ${isExpanded
-              ? 'bg-[#FFD700] border-black text-black font-bold'
-              : 'bg-[#FAF8F3] border-transparent hover:border-black text-black/70'
+            className={`flex items-center px-3 py-1.5 text-xs cursor-pointer transition-all duration-100 mb-0.5 rounded-sm ${isExpanded
+              ? 'bg-[#FAF8F3] text-black font-bold'
+              : 'bg-transparent text-black/70 hover:bg-[#FAF8F3]'
               }`}
             style={{ paddingLeft: `${depth * 16 + 12}px` }}
             onClick={() => toggleFolder(fullPath)}
@@ -200,10 +200,10 @@ const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating 
               animate={{ rotate: isExpanded ? 90 : 0 }}
               transition={{ duration: 0.15 }}
             >
-              <ChevronRight className="h-4 w-4 mr-1 text-black" strokeWidth={2.5} />
+              <ChevronRight className="h-3.5 w-3.5 mr-1 text-black/50" strokeWidth={2} />
             </motion.div>
-            <Folder className={`h-4 w-4 mr-2.5 ${isExpanded ? 'text-black' : 'text-[#FFD700]'}`} strokeWidth={2.5} />
-            <span className="uppercase tracking-wider">{name}</span>
+            <Folder className={`h-3.5 w-3.5 mr-2 ${isExpanded ? 'text-[#FFD700]' : 'text-[#FFD700]/60'}`} strokeWidth={2} />
+            <span className="tracking-wide text-[11px] font-semibold">{name}</span>
           </motion.div>
           <AnimatePresence>
             {isExpanded && (
@@ -286,7 +286,7 @@ const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating 
         initial={{ x: -20, opacity: 0 }}
         animate={{ x: 0, opacity: 1 }}
         transition={{ duration: 0.2 }}
-        className="relative w-80 min-w-[280px] max-w-[320px] flex flex-col bg-[#FAF8F3] border-r-4 border-black z-10"
+        className="relative w-80 min-w-[280px] max-w-[320px] flex flex-col bg-[#FAF8F3] border-r-2 border-black/20 z-10"
       >
         {/* Sidebar Header */}
         <div className="p-4 border-b-3 border-black">
@@ -422,7 +422,7 @@ const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating 
             <motion.div
               initial={{ y: -10, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
-              className="flex items-center justify-between px-6 py-4 bg-[#2A2A2A] border-b-3 border-[#FF6B35]"
+              className="flex items-center justify-between px-5 py-2.5 bg-[#1A1A1A]"
             >
               <div className="flex items-center space-x-3">
                 <div className="w-10 h-10 bg-[#FF6B35] border-2 border-[#FF6B35] flex items-center justify-center">
@@ -473,7 +473,7 @@ const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating 
 
             {/* Code Content with TE Styling */}
             <div className="flex-1 overflow-auto te-code-scrollbar bg-[#1A1A1A] relative">
-              <pre className="p-6 text-sm leading-relaxed">
+              <pre className="px-4 pb-4 pt-2 text-sm leading-relaxed">
                 <code className={`language-${getLanguage(selectedFile.name)}`}>
                   {selectedFile.content}
                 </code>

@@ -733,7 +733,7 @@ function AiAppStudioInner() {
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         transition={{ duration: 0.2 }}
-                        className="fixed top-[53px] right-0 bottom-0 bg-[#1A1A1A] z-30"
+                        className="fixed top-[50px] right-0 bottom-0 bg-[#1A1A1A] z-30"
                         style={{ left: chatWidth }}
                     >
                         <CodeViewer
