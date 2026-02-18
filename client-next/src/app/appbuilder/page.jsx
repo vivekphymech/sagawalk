@@ -8,8 +8,9 @@ import { useGeneration } from "@/context/GenerationContext";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, History, Library, ShoppingCart, Smartphone, Code, Minimize2, Maximize2, Send, Layers, Grid, Square, Lock, Check, Sparkles, ArrowLeft } from "lucide-react";
+import { X, History, Library, ShoppingCart, Smartphone, Code, Minimize2, Maximize2, Send, Layers, Grid, Square, Lock, Check, Sparkles, ArrowLeft, Database, Zap } from "lucide-react";
 import { auth } from "@/firebase/firebaseconfig";
+import { convexService } from "@/services/convexService";
 import CartSidebar from "@/components/CartSidebar";
 import { projectService } from "@/services/projectService";
 import PhonePreview from "@/components/PhonePreview";
@@ -57,8 +58,14 @@ function AiAppStudioInner() {
         loadConversationFromHistory,
         isLoadingConversation,
         isRestoring,
-        streamedFiles
+        streamedFiles,
+        convexEnabled,
+        setConvexEnabled
     } = useGeneration();
+
+    // Convex connection state
+    const [convexConnected, setConvexConnected] = useState(false);
+    const [convexLoading, setConvexLoading] = useState(false);
 
     // Resize functionality state
     const [chatWidth, setChatWidth] = useState(450);
@@ -169,6 +176,42 @@ function AiAppStudioInner() {
             unsubscribe();
         };
     }, [searchParams]); // Re-run when URL params change
+
+    // Check Convex connection status on mount
+    useEffect(() => {
+        const checkConvex = async () => {
+            if (user) {
+                try {
+                    const status = await convexService.getStatus();
+                    setConvexConnected(status.connected);
+                } catch (err) {
+                    console.log('Convex status check:', err.message);
+                }
+            }
+        };
+        checkConvex();
+    }, [user]);
+
+    const handleConvexToggle = async () => {
+        if (!convexConnected) {
+            // Start OAuth flow if not connected
+            setConvexLoading(true);
+            try {
+                const success = await convexService.connect();
+                if (success) {
+                    setConvexConnected(true);
+                    setConvexEnabled(true);
+                }
+            } catch (err) {
+                console.error('Convex connect error:', err.message);
+            } finally {
+                setConvexLoading(false);
+            }
+        } else {
+            // Toggle on/off if already connected
+            setConvexEnabled(!convexEnabled);
+        }
+    };
 
     useEffect(() => {
         if (currentConversationId) {
@@ -702,6 +745,37 @@ function AiAppStudioInner() {
                                         {input.length} / 1000
                                     </span>
                                 </div>
+
+                                {/* Convex Toggle */}
+                                <button
+                                    onClick={handleConvexToggle}
+                                    disabled={convexLoading || isGenerating}
+                                    className={`te-button flex items-center gap-1.5 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider transition-all ${convexEnabled && convexConnected
+                                            ? 'bg-[#FF6B35] text-white border-[#FF6B35]'
+                                            : convexConnected
+                                                ? 'bg-white hover:bg-[#FFF5F0]'
+                                                : 'bg-white opacity-80'
+                                        }`}
+                                    title={convexConnected ? (convexEnabled ? 'Convex Backend Active' : 'Click to enable Convex') : 'Connect your Convex account'}
+                                >
+                                    {convexLoading ? (
+                                        <div className="w-3 h-3 border-2 border-current border-t-transparent animate-spin" style={{ borderRadius: 0 }} />
+                                    ) : (
+                                        <Database className="w-3 h-3" strokeWidth={2.5} />
+                                    )}
+                                    <span>
+                                        {convexLoading
+                                            ? 'CONNECTING'
+                                            : convexConnected
+                                                ? (convexEnabled ? 'CONVEX ON' : 'CONVEX')
+                                                : 'CONNECT CONVEX'
+                                        }
+                                    </span>
+                                    {convexConnected && (
+                                        <div className={`w-1.5 h-1.5 ${convexEnabled ? 'bg-white' : 'bg-[#00D9FF]'}`} />
+                                    )}
+                                </button>
+
                                 <div className="flex space-x-1">
                                     {[...Array(5)].map((_, i) => (
                                         <div

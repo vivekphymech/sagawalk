@@ -22,6 +22,7 @@ export const GenerationProvider = ({ children }) => {
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [currentConversationId, setCurrentConversationId] = useState(null);
   const [streamedFiles, setStreamedFiles] = useState([]);
+  const [convexEnabled, setConvexEnabled] = useState(false);
 
 
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
@@ -200,7 +201,7 @@ export const GenerationProvider = ({ children }) => {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
         },
-        body: JSON.stringify({ prompt: input, components: project, conversationId: conversationIdToUse })
+        body: JSON.stringify({ prompt: input, components: project, conversationId: conversationIdToUse, convexEnabled })
       });
 
       if (!response.ok) {
@@ -403,7 +404,9 @@ export const GenerationProvider = ({ children }) => {
     loadConversationFromHistory,
     isLoadingConversation,
     isRestoring,
-    streamedFiles
+    streamedFiles,
+    convexEnabled,
+    setConvexEnabled
   };
 
   return (

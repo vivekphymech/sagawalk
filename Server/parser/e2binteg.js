@@ -237,6 +237,62 @@ class E2BManager {
 
 
 
+    /**
+     * Setup and deploy Convex backend in the sandbox
+     * @param {string} deployKey - Convex deploy key (NEVER logged)
+     * @param {string} convexUrl - Convex deployment URL
+     * @returns {Object} - { success: boolean, convexUrl: string }
+     */
+    async setupConvex(deployKey, convexUrl) {
+        if (!this.sandbox) {
+            throw new Error('Sandbox not running. Cannot setup Convex.');
+        }
+
+        console.log('[E2B] Setting up Convex backend...');
+        const startTime = Date.now();
+
+        try {
+            // 1. Install Convex packages if not pre-installed in template
+            console.log('[E2B] Installing Convex packages...');
+            await this.sandbox.commands.run(
+                'npm install convex @convex-dev/auth @auth/core@0.37.0 --save',
+                { timeoutMs: 60000 }
+            );
+            console.log('[E2B] Convex packages installed');
+
+            // 2. Set the Convex URL as an environment variable for the Expo app
+            console.log('[E2B] Setting EXPO_PUBLIC_CONVEX_URL...');
+            await this.sandbox.commands.run(
+                `echo "EXPO_PUBLIC_CONVEX_URL=${convexUrl}" >> .env.local`
+            );
+
+            // 3. Deploy Convex functions using the deploy key
+            // The deploy key is passed as an env var, NEVER logged or stored
+            console.log('[E2B] Deploying Convex functions...');
+            const deployResult = await this.sandbox.commands.run(
+                `CONVEX_DEPLOY_KEY="${deployKey}" npx convex deploy --cmd 'echo deploy_complete'`,
+                { timeoutMs: 120000 } // 2 minutes for deploy
+            );
+
+            if (deployResult.stderr && deployResult.stderr.includes('Error')) {
+                console.error('[E2B] Convex deploy had errors (stderr present)');
+            }
+
+            const duration = Date.now() - startTime;
+            console.log(`[E2B] Convex setup completed in ${duration}ms`);
+
+            return {
+                success: true,
+                convexUrl: convexUrl,
+                duration
+            };
+        } catch (error) {
+            const duration = Date.now() - startTime;
+            console.error(`[E2B] Convex setup failed after ${duration}ms:`, error.message);
+            throw error;
+        }
+    }
+
     getExpoUrl() {
         return this.expoUrl;
     }

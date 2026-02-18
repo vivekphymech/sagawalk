@@ -8,9 +8,11 @@ const axios = require('axios')
 const Groq = require('groq-sdk');
 const system_prompt = require('./systemprompt')
 const { generateComponentContext, generateComponentReminder } = require('./componentPrompt')
+const { generateConvexContext } = require('./convexPrompt')
 const E2BManager = require('../parser/e2binteg')
 const MessageProcessor = require('../parser/messageProcessor')
 const HistorySummarizer = require('./historySummarizer')
+const { convexService } = require('../services/convexService')
 const app = express();
 const fs = require('fs');
 
@@ -20,13 +22,15 @@ const {
   sanitizeComponentCode,
   validateConversationId,
   validatePrompt,
-  streamPromptRateLimiter
+  streamPromptRateLimiter,
+  convexRateLimiter
 } = require('../utils/securityUtils');
 
 // Store active sandbox instances
 const activeSandboxes = new Map();
 const chatHistories = new Map();
 const conversationComponents = new Map(); // Track components per conversation
+const pendingOAuthFlows = new Map(); // Track OAuth state + code_verifier per user
 
 // Initialize history summarizer
 const historySummarizer = new HistorySummarizer();
@@ -94,6 +98,128 @@ app.post('/api/auth', authhandler, (req, res) => {
   console.log(`Responding to auth request for user: ${req.user.name}`);
   res.status(200).json({ message: `Welcome to sagawalk ${req.user.name}` })
 })
+
+// ==========================================
+// Convex OAuth Endpoints
+// ==========================================
+
+/**
+ * GET /api/convex/auth-url - Generate Convex OAuth authorization URL
+ * Returns the URL for the user to authorize SagaWalk to access their Convex account.
+ */
+app.get('/api/convex/auth-url', authhandler, async (req, res) => {
+  const userId = req.user.uid;
+
+  // Rate limit Convex operations
+  const rateCheck = convexRateLimiter.checkLimit(userId);
+  if (!rateCheck.allowed) {
+    return res.status(429).json({ error: 'Too many requests', resetIn: rateCheck.resetIn });
+  }
+
+  if (!convexService.isConfigured()) {
+    return res.status(503).json({ error: 'Convex integration is not configured on this server' });
+  }
+
+  try {
+    const { authUrl, state, codeVerifier } = convexService.generateAuthorizationUrl(userId);
+
+    // Store state + codeVerifier temporarily (expires in 10 min)
+    pendingOAuthFlows.set(userId, {
+      state,
+      codeVerifier,
+      expiresAt: Date.now() + 10 * 60 * 1000
+    });
+
+    console.log(`[Convex] Generated OAuth URL for user ${userId}`);
+    res.json({ authUrl });
+  } catch (error) {
+    console.error('[Convex] Error generating auth URL:', error.message);
+    res.status(500).json({ error: 'Failed to generate authorization URL' });
+  }
+});
+
+/**
+ * POST /api/convex/callback - Handle OAuth callback with authorization code
+ * Exchanges the code for tokens and stores them encrypted in Firestore.
+ */
+app.post('/api/convex/callback', authhandler, async (req, res) => {
+  const userId = req.user.uid;
+  const { code, state } = req.body;
+
+  if (!code || !state) {
+    return res.status(400).json({ error: 'Missing code or state parameter' });
+  }
+
+  // Retrieve pending OAuth flow
+  const pending = pendingOAuthFlows.get(userId);
+  if (!pending) {
+    return res.status(400).json({ error: 'No pending OAuth flow found. Please try connecting again.' });
+  }
+
+  // Validate state (anti-CSRF)
+  const stateValidation = convexService.validateOAuthState(state, userId);
+  if (!stateValidation.isValid) {
+    pendingOAuthFlows.delete(userId);
+    return res.status(400).json({ error: `Invalid OAuth state: ${stateValidation.error}` });
+  }
+
+  // Check if the state matches
+  if (state !== pending.state) {
+    pendingOAuthFlows.delete(userId);
+    return res.status(400).json({ error: 'OAuth state mismatch' });
+  }
+
+  // Check expiry
+  if (Date.now() > pending.expiresAt) {
+    pendingOAuthFlows.delete(userId);
+    return res.status(400).json({ error: 'OAuth flow expired. Please try again.' });
+  }
+
+  try {
+    // Exchange code for tokens
+    const tokens = await convexService.exchangeCodeForTokens(code, pending.codeVerifier);
+
+    // Store encrypted tokens
+    await convexService.storeUserTokens(userId, tokens);
+
+    // Clean up pending flow
+    pendingOAuthFlows.delete(userId);
+
+    console.log(`[Convex] Successfully connected Convex for user ${userId}`);
+    res.json({ success: true, teamId: tokens.teamId });
+  } catch (error) {
+    pendingOAuthFlows.delete(userId);
+    console.error('[Convex] OAuth callback error:', error.message);
+    res.status(500).json({ error: 'Failed to connect Convex account' });
+  }
+});
+
+/**
+ * GET /api/convex/status - Check if user has connected Convex
+ */
+app.get('/api/convex/status', authhandler, async (req, res) => {
+  try {
+    const status = await convexService.getConnectionStatus(req.user.uid);
+    res.json(status);
+  } catch (error) {
+    console.error('[Convex] Status check error:', error.message);
+    res.status(500).json({ error: 'Failed to check Convex status' });
+  }
+});
+
+/**
+ * POST /api/convex/disconnect - Disconnect Convex account
+ */
+app.post('/api/convex/disconnect', authhandler, async (req, res) => {
+  try {
+    await convexService.disconnect(req.user.uid);
+    console.log(`[Convex] Disconnected Convex for user ${req.user.uid}`);
+    res.json({ success: true });
+  } catch (error) {
+    console.error('[Convex] Disconnect error:', error.message);
+    res.status(500).json({ error: 'Failed to disconnect Convex' });
+  }
+});
 
 // Helper function to get files from sandbox
 async function getSandboxFiles(e2bManager) {
@@ -169,7 +295,7 @@ app.get('/api/files/:conversationId', async (req, res) => {
 
 // New streaming endpoint with security validation
 app.post('/api/stream-prompt', authhandler, async (req, res) => {
-  const { prompt, conversationId, components } = req.body;
+  const { prompt, conversationId, components, convexEnabled } = req.body;
   const userId = req.user.uid;
   const requestId = `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
   const startTime = Date.now();
@@ -318,9 +444,31 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
       finalPrompt = `${componentContext}\n---\n## USER REQUEST\n${prompt}`;
     }
 
+    // Add Convex context to system prompt if enabled
+    let convexSystemPromptAddition = '';
+    if (convexEnabled) {
+      console.log(`[STREAM-${requestId}] 🔥 Convex backend enabled`);
+      try {
+        const convexStatus = await convexService.getConnectionStatus(userId);
+        if (!convexStatus.connected) {
+          res.write(`data: ${JSON.stringify({
+            type: 'error',
+            message: 'Please connect your Convex account first (Settings → Connect Convex)',
+            requestId
+          })}\n\n`);
+          res.end();
+          return;
+        }
+        convexSystemPromptAddition = generateConvexContext({ enabled: true });
+        console.log(`[STREAM-${requestId}] ✅ Convex context added to system prompt (${convexSystemPromptAddition.length} chars)`);
+      } catch (convexErr) {
+        console.error(`[STREAM-${requestId}] Failed to check Convex status:`, convexErr.message);
+      }
+    }
+
     // Append file context to the prompt if available
     if (fileContext) {
-      finalPrompt = `${finalPrompt}\n${fileContext}\n\nIMPORTANT: Based on the user's request, modify the existing files or create new ones. If you modify a file, you MUST output the COMPLETE file content. Only output files that need to be changed.`;
+      finalPrompt = `${finalPrompt}\n---\n## CURRENT APP FILES (for context):\n${fileContext}\n\nIMPORTANT: Based on the user's request, modify the existing files or create new ones. If you modify a file, you MUST output the COMPLETE file content. Only output files that need to be changed.`;
     }
 
     // Initialize Groq SDK
@@ -396,8 +544,12 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Generating your app with AI...', requestId })}\n\n`);
 
     // Prepare messages for Groq with optimized history
+    const systemContent = convexSystemPromptAddition
+      ? `${system_prompt}\n\n${convexSystemPromptAddition}`
+      : system_prompt;
+
     const messages = [
-      { role: "system", content: system_prompt }
+      { role: "system", content: systemContent }
     ];
 
     // Add summary of old messages if present

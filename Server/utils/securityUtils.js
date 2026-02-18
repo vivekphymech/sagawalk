@@ -2,6 +2,119 @@
  * Server-side security utilities for validation and sanitization
  */
 
+const crypto = require('crypto');
+
+// ==========================================
+// Token Encryption (AES-256-GCM)
+// ==========================================
+
+/**
+ * Encrypt a token using AES-256-GCM
+ * @param {string} token - The plaintext token to encrypt
+ * @param {string} encryptionKey - 32-byte hex key
+ * @returns {string} - Encrypted token (iv:authTag:ciphertext, all hex-encoded)
+ */
+const encryptToken = (token, encryptionKey) => {
+    if (!token || !encryptionKey) {
+        throw new Error('Token and encryption key are required');
+    }
+
+    const keyBuffer = Buffer.from(encryptionKey, 'hex');
+    if (keyBuffer.length !== 32) {
+        throw new Error('Encryption key must be 32 bytes (64 hex characters)');
+    }
+
+    const iv = crypto.randomBytes(12); // 96-bit IV for GCM
+    const cipher = crypto.createCipheriv('aes-256-gcm', keyBuffer, iv);
+
+    let encrypted = cipher.update(token, 'utf8', 'hex');
+    encrypted += cipher.final('hex');
+
+    const authTag = cipher.getAuthTag().toString('hex');
+
+    // Format: iv:authTag:ciphertext
+    return `${iv.toString('hex')}:${authTag}:${encrypted}`;
+};
+
+/**
+ * Decrypt a token encrypted with AES-256-GCM
+ * @param {string} encryptedToken - The encrypted token (iv:authTag:ciphertext)
+ * @param {string} encryptionKey - 32-byte hex key
+ * @returns {string} - Decrypted plaintext token
+ */
+const decryptToken = (encryptedToken, encryptionKey) => {
+    if (!encryptedToken || !encryptionKey) {
+        throw new Error('Encrypted token and encryption key are required');
+    }
+
+    const keyBuffer = Buffer.from(encryptionKey, 'hex');
+    if (keyBuffer.length !== 32) {
+        throw new Error('Encryption key must be 32 bytes (64 hex characters)');
+    }
+
+    const parts = encryptedToken.split(':');
+    if (parts.length !== 3) {
+        throw new Error('Invalid encrypted token format');
+    }
+
+    const [ivHex, authTagHex, ciphertext] = parts;
+    const iv = Buffer.from(ivHex, 'hex');
+    const authTag = Buffer.from(authTagHex, 'hex');
+
+    const decipher = crypto.createDecipheriv('aes-256-gcm', keyBuffer, iv);
+    decipher.setAuthTag(authTag);
+
+    let decrypted = decipher.update(ciphertext, 'hex', 'utf8');
+    decrypted += decipher.final('utf8');
+
+    return decrypted;
+};
+
+// ==========================================
+// Convex-Specific Validation
+// ==========================================
+
+/**
+ * Sanitize AI-generated Convex function code for dangerous patterns
+ * @param {string} code - The Convex function code to validate
+ * @returns {Object} - { isValid: boolean, errors: string[], sanitized: string }
+ */
+const sanitizeConvexFunctionCode = (code) => {
+    if (typeof code !== 'string') {
+        return { isValid: false, errors: ['Code must be a string'], sanitized: '' };
+    }
+
+    const errors = [];
+
+    const dangerousPatterns = [
+        { pattern: /\beval\s*\(/gi, name: 'eval()' },
+        { pattern: /\bnew\s+Function\s*\(/gi, name: 'Function constructor' },
+        { pattern: /require\s*\(\s*['"]child_process['"]\)/gi, name: 'child_process' },
+        { pattern: /require\s*\(\s*['"]fs['"]\)/gi, name: 'filesystem access' },
+        { pattern: /require\s*\(\s*['"]os['"]\)/gi, name: 'os access' },
+        { pattern: /require\s*\(\s*['"]net['"]\)/gi, name: 'net access' },
+        { pattern: /\bexec\s*\(/gi, name: 'exec()' },
+        { pattern: /\bspawn\s*\(/gi, name: 'spawn()' },
+        { pattern: /process\.exit/gi, name: 'process.exit' },
+        { pattern: /\.\.\//g, name: 'directory traversal (..)' },
+        { pattern: /globalThis/gi, name: 'globalThis access' },
+        { pattern: /Deno\./gi, name: 'Deno runtime access' },
+    ];
+
+    for (const { pattern, name } of dangerousPatterns) {
+        if (pattern.test(code)) {
+            errors.push(`Dangerous pattern in Convex function: ${name}`);
+        }
+    }
+
+    return {
+        isValid: errors.length === 0,
+        errors,
+        sanitized: code // We flag but don't modify — reject if dangerous
+    };
+};
+
+
 /**
  * Validate component structure to prevent injection attacks
  * @param {Object} component - The component object to validate
@@ -238,14 +351,19 @@ class RateLimiter {
 // Create rate limiters for different endpoints
 const streamPromptRateLimiter = new RateLimiter(20, 60000); // 20 requests per minute
 const componentRateLimiter = new RateLimiter(50, 60000); // 50 requests per minute
+const convexRateLimiter = new RateLimiter(10, 60000); // 10 Convex operations per minute
 
 // Cleanup every 5 minutes
 setInterval(() => {
     streamPromptRateLimiter.cleanup();
     componentRateLimiter.cleanup();
+    convexRateLimiter.cleanup();
 }, 5 * 60 * 1000);
 
 module.exports = {
+    encryptToken,
+    decryptToken,
+    sanitizeConvexFunctionCode,
     validateComponent,
     validateComponents,
     sanitizeComponentCode,
@@ -253,5 +371,6 @@ module.exports = {
     validatePrompt,
     RateLimiter,
     streamPromptRateLimiter,
-    componentRateLimiter
+    componentRateLimiter,
+    convexRateLimiter
 };
