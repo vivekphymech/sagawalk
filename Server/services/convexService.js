@@ -13,8 +13,9 @@ const crypto = require('crypto');
 const admin = require('firebase-admin');
 const { encryptToken, decryptToken } = require('../utils/securityUtils');
 
-// Convex OAuth endpoints
-const CONVEX_AUTH_BASE = 'https://auth.convex.dev';
+// Convex OAuth endpoints (from https://docs.convex.dev/platform-apis/oauth-applications)
+const CONVEX_AUTH_URL = 'https://dashboard.convex.dev/oauth/authorize/team';
+const CONVEX_TOKEN_URL = 'https://api.convex.dev/oauth/token';
 const CONVEX_API_BASE = 'https://api.convex.dev';
 
 class ConvexService {
@@ -42,15 +43,6 @@ class ConvexService {
      * @returns {Object} - { authUrl, state, codeVerifier }
      */
     generateAuthorizationUrl(userId) {
-        // Generate PKCE code verifier (43-128 characters, URL-safe)
-        const codeVerifier = crypto.randomBytes(32).toString('base64url');
-
-        // Generate code challenge (SHA256 hash of verifier, base64url encoded)
-        const codeChallenge = crypto
-            .createHash('sha256')
-            .update(codeVerifier)
-            .digest('base64url');
-
         // Generate anti-CSRF state token (includes userId for validation)
         const statePayload = JSON.stringify({
             userId,
@@ -59,24 +51,19 @@ class ConvexService {
         });
         const state = Buffer.from(statePayload).toString('base64url');
 
-        // Build authorization URL
+        // Build authorization URL (per Convex docs)
         const params = new URLSearchParams({
             client_id: this.clientId,
             redirect_uri: this.redirectUri,
             response_type: 'code',
-            code_challenge: codeChallenge,
-            code_challenge_method: 'S256',
-            state: state,
-            // Request team-scoped access (create projects, deploy, read/write data)
-            scope: 'team:manage'
+            state: state
         });
 
-        const authUrl = `${CONVEX_AUTH_BASE}/authorize?${params.toString()}`;
+        const authUrl = `${CONVEX_AUTH_URL}?${params.toString()}`;
 
         return {
             authUrl,
-            state,
-            codeVerifier
+            state
         };
     }
 
@@ -108,22 +95,22 @@ class ConvexService {
     }
 
     /**
-     * Exchange the authorization code for access + refresh tokens
+     * Exchange the authorization code for an access token
+     * Per Convex docs: returns { access_token, token_type: "bearer" }
+     * Note: Convex does NOT return refresh tokens
      * @param {string} code - Authorization code from callback
-     * @param {string} codeVerifier - PKCE code verifier from initial request
-     * @returns {Object} - { accessToken, refreshToken, expiresIn, teamId }
+     * @returns {Object} - { accessToken, tokenType }
      */
-    async exchangeCodeForTokens(code, codeVerifier) {
-        const response = await fetch(`${CONVEX_AUTH_BASE}/token`, {
+    async exchangeCodeForTokens(code) {
+        const response = await fetch(CONVEX_TOKEN_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: new URLSearchParams({
                 grant_type: 'authorization_code',
                 client_id: this.clientId,
                 client_secret: this.clientSecret,
-                code: code,
                 redirect_uri: this.redirectUri,
-                code_verifier: codeVerifier
+                code: code
             }).toString()
         });
 
@@ -135,43 +122,13 @@ class ConvexService {
 
         const data = await response.json();
 
-        return {
-            accessToken: data.access_token,
-            refreshToken: data.refresh_token,
-            expiresIn: data.expires_in,
-            teamId: data.team_id || null
-        };
-    }
-
-    /**
-     * Refresh an expired access token
-     * @param {string} refreshToken - The refresh token
-     * @returns {Object} - { accessToken, refreshToken, expiresIn }
-     */
-    async refreshAccessToken(refreshToken) {
-        const response = await fetch(`${CONVEX_AUTH_BASE}/token`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({
-                grant_type: 'refresh_token',
-                client_id: this.clientId,
-                client_secret: this.clientSecret,
-                refresh_token: refreshToken
-            }).toString()
-        });
-
-        if (!response.ok) {
-            const errorBody = await response.text();
-            console.error('[ConvexService] Token refresh failed:', response.status, errorBody);
-            throw new Error(`Token refresh failed: ${response.status}`);
-        }
-
-        const data = await response.json();
+        // access_token format is "team:team-slug|TOKEN" — extract team info
+        const teamId = data.access_token?.split('|')[0] || null;
 
         return {
             accessToken: data.access_token,
-            refreshToken: data.refresh_token || refreshToken,
-            expiresIn: data.expires_in
+            tokenType: data.token_type,
+            teamId
         };
     }
 
@@ -180,9 +137,9 @@ class ConvexService {
     // ==========================================
 
     /**
-     * Store encrypted OAuth tokens in Firestore
+     * Store encrypted OAuth token in Firestore
      * @param {string} userId - Firebase user ID
-     * @param {Object} tokens - { accessToken, refreshToken, expiresIn, teamId }
+     * @param {Object} tokens - { accessToken, tokenType, teamId }
      */
     async storeUserTokens(userId, tokens) {
         const db = admin.firestore();
@@ -194,21 +151,19 @@ class ConvexService {
 
         const encryptedData = {
             accessToken: encryptToken(tokens.accessToken, encryptionKey),
-            refreshToken: encryptToken(tokens.refreshToken, encryptionKey),
-            expiresAt: Date.now() + (tokens.expiresIn * 1000),
             teamId: tokens.teamId,
             connectedAt: admin.firestore.FieldValue.serverTimestamp(),
             updatedAt: admin.firestore.FieldValue.serverTimestamp()
         };
 
         await db.collection('users').doc(userId).collection('integrations').doc('convex').set(encryptedData);
-        console.log(`[ConvexService] Stored encrypted tokens for user ${userId}`);
+        console.log(`[ConvexService] Stored encrypted token for user ${userId}`);
     }
 
     /**
-     * Retrieve and decrypt OAuth tokens from Firestore
+     * Retrieve and decrypt OAuth token from Firestore
      * @param {string} userId - Firebase user ID
-     * @returns {Object|null} - Decrypted tokens or null if not connected
+     * @returns {Object|null} - Decrypted token or null if not connected
      */
     async getUserTokens(userId) {
         const db = admin.firestore();
@@ -227,32 +182,13 @@ class ConvexService {
         const data = doc.data();
 
         try {
-            const tokens = {
+            return {
                 accessToken: decryptToken(data.accessToken, encryptionKey),
-                refreshToken: decryptToken(data.refreshToken, encryptionKey),
-                expiresAt: data.expiresAt,
                 teamId: data.teamId,
-                connectedAt: data.connectedAt,
-                isExpired: Date.now() > data.expiresAt
+                connectedAt: data.connectedAt
             };
-
-            // Auto-refresh if expired
-            if (tokens.isExpired && tokens.refreshToken) {
-                console.log(`[ConvexService] Token expired for user ${userId}, refreshing...`);
-                const refreshed = await this.refreshAccessToken(tokens.refreshToken);
-                await this.storeUserTokens(userId, { ...refreshed, teamId: tokens.teamId });
-                return {
-                    ...tokens,
-                    accessToken: refreshed.accessToken,
-                    refreshToken: refreshed.refreshToken || tokens.refreshToken,
-                    expiresAt: Date.now() + (refreshed.expiresIn * 1000),
-                    isExpired: false
-                };
-            }
-
-            return tokens;
         } catch (err) {
-            console.error(`[ConvexService] Failed to decrypt tokens for user ${userId}:`, err.message);
+            console.error(`[ConvexService] Failed to decrypt token for user ${userId}:`, err.message);
             return null;
         }
     }
@@ -278,31 +214,11 @@ class ConvexService {
     }
 
     /**
-     * Disconnect Convex - revoke tokens and remove from Firestore
+     * Disconnect Convex - remove token from Firestore
      * @param {string} userId - Firebase user ID
      */
     async disconnect(userId) {
         const db = admin.firestore();
-
-        // Try to revoke the token first (best effort)
-        try {
-            const tokens = await this.getUserTokens(userId);
-            if (tokens && tokens.accessToken) {
-                await fetch(`${CONVEX_AUTH_BASE}/revoke`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: new URLSearchParams({
-                        token: tokens.accessToken,
-                        client_id: this.clientId,
-                        client_secret: this.clientSecret
-                    }).toString()
-                });
-            }
-        } catch (err) {
-            console.warn(`[ConvexService] Token revocation failed (continuing cleanup):`, err.message);
-        }
-
-        // Delete from Firestore
         await db.collection('users').doc(userId).collection('integrations').doc('convex').delete();
         console.log(`[ConvexService] Disconnected Convex for user ${userId}`);
     }

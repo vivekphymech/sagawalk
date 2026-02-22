@@ -121,12 +121,11 @@ app.get('/api/convex/auth-url', authhandler, async (req, res) => {
   }
 
   try {
-    const { authUrl, state, codeVerifier } = convexService.generateAuthorizationUrl(userId);
+    const { authUrl, state } = convexService.generateAuthorizationUrl(userId);
 
-    // Store state + codeVerifier temporarily (expires in 10 min)
+    // Store state temporarily (expires in 10 min)
     pendingOAuthFlows.set(userId, {
       state,
-      codeVerifier,
       expiresAt: Date.now() + 10 * 60 * 1000
     });
 
@@ -177,7 +176,7 @@ app.post('/api/convex/callback', authhandler, async (req, res) => {
 
   try {
     // Exchange code for tokens
-    const tokens = await convexService.exchangeCodeForTokens(code, pending.codeVerifier);
+    const tokens = await convexService.exchangeCodeForTokens(code);
 
     // Store encrypted tokens
     await convexService.storeUserTokens(userId, tokens);
