@@ -195,8 +195,9 @@ export default function App() {
 import React from 'react';
 import { View, Text, SafeAreaView, Platform, StyleSheet } from 'react-native';
 
-// IMPORTANT: paddingTop of 50 is required for web preview compatibility
-// SafeAreaView works on native iOS/Android, paddingTop handles web preview
+// IMPORTANT: paddingTop of 59 is required for web preview (notch/Dynamic Island area)
+// IMPORTANT: paddingBottom of 34 is required for web preview (home indicator area)
+// SafeAreaView works on native iOS/Android, these paddings handle web preview
 
 const MyScreen: React.FC = () => {
   return (
@@ -216,10 +217,11 @@ const MyScreen: React.FC = () => {
   );
 };
 
-// For web preview compatibility, we still need StyleSheet for paddingTop
+// For web preview compatibility - BOTH top and bottom padding are required
 const styles = StyleSheet.create({
   safeArea: {
-    paddingTop: Platform.OS === 'web' ? 50 : 0, // Extra padding for web preview
+    paddingTop: Platform.OS === 'web' ? 59 : 0, // Space for notch/Dynamic Island in web preview
+    paddingBottom: Platform.OS === 'web' ? 34 : 0, // Space for home indicator in web preview
   },
 });
 
@@ -241,13 +243,17 @@ export default MyScreen;
 2. **StatusBar MUST be translucent** with transparent backgroundColor in App.tsx
 3. **Container View** has the background color - this extends BEHIND the status bar notch
 4. **SafeAreaView** goes INSIDE the container View to push content below the notch
-5. **ADD paddingTop: Platform.OS === 'web' ? 50 : 0** to SafeAreaView style for web preview compatibility
+5. **ADD paddingTop: Platform.OS === 'web' ? 59 : 0** AND **paddingBottom: Platform.OS === 'web' ? 34 : 0** to SafeAreaView style for web preview compatibility
 6. **Navigation screens**: Set \`headerShown: false\` and use SafeAreaView with custom headers
 7. **barStyle**: Use "light-content" for dark backgrounds, "dark-content" for light backgrounds
+8. **NEVER use absolute positioning for back buttons or headers at top: 0** - They will overlap the notch. Always place back buttons INSIDE the SafeAreaView so they respect the safe area padding
+9. **Detail screens with hero images**: If an image covers the full screen, the back button MUST still be inside SafeAreaView or use marginTop/top of at least 59px on web. The image can extend behind the status bar, but interactive elements (back button, etc.) MUST be below the notch area
+10. **Bottom content**: Buttons, tab bars, and content at the bottom MUST be inside SafeAreaView to avoid being clipped by the home indicator area. The paddingBottom: 34 handles this on web
 
 ### WHAT GOES WRONG WITHOUT THIS:
-- Headers will overlap with the device notch/Dynamic Island
+- Headers and back buttons will overlap with the device notch/Dynamic Island
 - Text will be cut off or hidden behind the status bar
+- Bottom buttons, owner info, CTAs will be cut off by the home indicator area
 - App will look unprofessional and broken in preview
 
 
@@ -405,7 +411,10 @@ I'll create a weather app with navigation between home and details screens, incl
     };
 
     const styles = StyleSheet.create({
-      safeArea: { paddingTop: Platform.OS === 'web' ? 50 : 0 },
+      safeArea: {
+        paddingTop: Platform.OS === 'web' ? 59 : 0,
+        paddingBottom: Platform.OS === 'web' ? 34 : 0,
+      },
     });
 
     export default HomeScreen;
@@ -466,7 +475,10 @@ I'll create a weather app with navigation between home and details screens, incl
     };
 
     const styles = StyleSheet.create({
-      safeArea: { paddingTop: Platform.OS === 'web' ? 50 : 0 },
+      safeArea: {
+        paddingTop: Platform.OS === 'web' ? 59 : 0,
+        paddingBottom: Platform.OS === 'web' ? 34 : 0,
+      },
     });
 
     export default DetailsScreen;

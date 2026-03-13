@@ -19,15 +19,16 @@ const generateConvexContext = (config = {}) => {
     const convexUrl = config.convexUrl || 'process.env.EXPO_PUBLIC_CONVEX_URL';
 
     return `
-## 🔥 CONVEX BACKEND INTEGRATION (ENABLED)
+##  CONVEX BACKEND INTEGRATION (ENABLED)
 
 This app has a Convex backend enabled. You MUST generate both the frontend Expo/React Native code AND the Convex backend code (schema, functions, auth).
 
-### Pre-Installed Convex Packages
-The following packages are already available — DO NOT add them to package.json:
-- \`convex\` — Convex client + server library
-- \`@convex-dev/auth\` — Convex Auth library
-- \`@auth/core@0.37.0\` — Auth.js core (dependency of Convex Auth)
+### Required Convex Packages
+You MUST add the following packages by generating a shell script hook to install them:
+\`\`\`bash
+npm install convex @convex-dev/auth @auth/core@0.37.0
+\`\`\`
+Ensure these run alongside whatever other commands you need (like \`react-native-async-storage\`).
 
 ### File Structure for Convex
 
@@ -45,7 +46,7 @@ convex/
 
 ### 1. Schema Definition (convex/schema.ts)
 
-ALWAYS define a typed schema. Example:
+ALWAYS define a typed schema. You MUST include a \`users\` table to store user profiles and associate them with their data.
 
 \`\`\`typescript
 import { defineSchema, defineTable } from "convex/server";
@@ -56,15 +57,23 @@ export default defineSchema({
   // Auth tables (required for Convex Auth)
   ...authTables,
 
-  // Your app tables
+  // ✅ REQUIRED: Users table to store the app users
+  users: defineTable({
+    name: v.optional(v.string()),
+    email: v.optional(v.string()),
+    image: v.optional(v.string()),
+    // Add other user profile fields as needed
+  }).index("by_email", ["email"]),
+
+  // Your app tables (MUST reference users table id if it belongs to a user)
   todos: defineTable({
-    userId: v.id("users"),
+    userId: v.id("users"), // Foreign key to users table
     text: v.string(),
     completed: v.boolean(),
     createdAt: v.number(),
   }).index("by_user", ["userId"]),
 
-  // Add more tables as needed
+  // Add more tables as needed for the specific app
 });
 \`\`\`
 
@@ -101,6 +110,43 @@ import { auth } from "./auth";
 const http = httpRouter();
 auth.addHttpRoutes(http);
 export default http;
+\`\`\`
+
+### 4b. User Initialization (convex/users.ts)
+
+You MUST create a \`convex/users.ts\` file to handle storing the user in the database after they sign in. Convex Auth handles the session, but you need to explicitly create the user record in your own \`users\` table.
+
+\`\`\`typescript
+import { mutation, query } from "./_generated/server";
+import { getAuthUserId } from "@convex-dev/auth/server";
+import { v } from "convex/values";
+
+export const storeUser = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+
+    // Check if user is already stored
+    const user = await ctx.db.get(userId);
+    if (user !== null) {
+      return user._id;
+    }
+    
+    // Auth handles the user creation internally, so the ID exists.
+    // If you need to store extra profile data upon initial login, do it here.
+    return userId;
+  },
+});
+
+export const getMe = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+    return await ctx.db.get(userId);
+  },
+});
 \`\`\`
 
 ### 5. Queries and Mutations — CRITICAL SECURITY RULES
@@ -242,6 +288,18 @@ function SignOutButton() {
     </TouchableOpacity>
   );
 }
+
+// ⚠️ REQUIRED: User Initialization Component
+// You MUST include a component that calls \`storeUser\` after authentication
+function UserInitializer({ children }) {
+  const storeUser = useMutation(api.users.storeUser);
+  
+  useEffect(() => {
+    storeUser().catch(console.error);
+  }, [storeUser]);
+  
+  return <>{children}</>;
+}
 \`\`\`
 
 ### 8. Using Data with Convex Hooks
@@ -286,25 +344,50 @@ function RootLayout() {
         <SignInScreen />
       </Unauthenticated>
       <Authenticated>
-        <MainApp />
+        <UserInitializer>
+          <MainApp />
+        </UserInitializer>
       </Authenticated>
     </ConvexAuthProvider>
   );
 }
 \`\`\`
 
-### ⛔ CRITICAL RULES FOR CONVEX CODE
+### ⛔ CRITICAL SECURITY RULES FOR CONVEX CODE
 
+**Authentication & Authorization:**
 1. **NEVER** skip \`getAuthUserId(ctx)\` in any query or mutation that touches user data
 2. **NEVER** expose data belonging to other users — always filter by userId
-3. **NEVER** use \`eval()\`, \`Function()\`, \`require('fs')\`, or other dangerous Node APIs in Convex functions
-4. **ALWAYS** use Convex's \`v\` validators for all function arguments
-5. **ALWAYS** use typed schemas with \`defineSchema\` and \`defineTable\`
-6. **ALWAYS** create indexes for fields used in queries (e.g., \`by_user\` for userId lookups)
-7. **ALWAYS** import from \`convex/values\`, \`convex/server\`, and your \`_generated\` modules
-8. **NEVER** hardcode the Convex URL — always use the environment variable
-9. For React Native, use \`ConvexReactClient\` (NOT \`ConvexClient\` — that's for Node.js)
-10. Use \`ConvexAuthProvider\` (NOT \`ConvexProvider\`) when auth is enabled
+3. **ALWAYS** verify ownership before update/delete: fetch the document, check \`doc.userId === userId\`
+4. **NEVER** trust client-supplied userId — always derive it from \`getAuthUserId(ctx)\`
+
+**Input Validation:**
+5. **ALWAYS** use Convex's \`v\` validators for ALL function arguments — \`v.string()\`, \`v.number()\`, \`v.boolean()\`, etc.
+6. **ALWAYS** validate string lengths in mutations: \`if (args.text.length > 1000) throw new Error("Input too long")\`
+7. **NEVER** accept raw objects without validation — define each field explicitly with \`v\` validators
+8. **NEVER** use \`v.any()\` — always use specific types
+
+**Dangerous Patterns — BANNED:**
+9. **NEVER** use \`eval()\`, \`Function()\`, \`require('fs')\`, or other dangerous Node APIs in Convex functions
+10. **NEVER** use \`globalThis\`, \`Deno.*\`, or access runtime internals
+11. **NEVER** hardcode the Convex URL — always use the environment variable
+12. **NEVER** log or expose sensitive data (passwords, tokens, internal IDs) in error messages
+13. **NEVER** use string concatenation to build queries — always use Convex's query builder with \`.withIndex()\`
+
+**Schema & Performance:**
+14. **ALWAYS** use typed schemas with \`defineSchema\` and \`defineTable\`
+15. **ALWAYS** create indexes for fields used in queries (e.g., \`by_user\` for userId lookups)
+16. **ALWAYS** import from \`convex/values\`, \`convex/server\`, and your \`_generated\` modules
+17. **ALWAYS** use \`.withIndex()\` for queries — NEVER scan entire tables without an index
+
+**React Native Specifics:**
+18. For React Native, use \`ConvexReactClient\` (NOT \`ConvexClient\` — that's for Node.js)
+19. Use \`ConvexAuthProvider\` (NOT \`ConvexProvider\`) when auth is enabled
+
+**Error Handling:**
+20. **ALWAYS** return user-friendly error messages — never expose stack traces or internal details
+21. **ALWAYS** wrap mutation handlers in try-catch and return clean errors
+22. For mutations that create records, **ALWAYS** return the created document ID
 `;
 };
 

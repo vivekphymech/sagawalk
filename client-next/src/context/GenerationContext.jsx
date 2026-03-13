@@ -318,6 +318,54 @@ export const GenerationProvider = ({ children }) => {
                     });
                   }
                   break;
+                // Convex deployment SSE events
+                case 'convex_setup':
+                case 'convex_deploying':
+                  setMessages(prev => prev.map(msg =>
+                    msg.id === assistantMessageId
+                      ? {
+                        ...msg,
+                        processingSteps: [...(msg.processingSteps || []), {
+                          id: Date.now() + Math.random(),
+                          message: `🔥 ${data.message}`,
+                          type: 'convex',
+                          timestamp: new Date().toISOString()
+                        }]
+                      }
+                      : msg
+                  ));
+                  break;
+                case 'convex_deployed':
+                  setMessages(prev => prev.map(msg =>
+                    msg.id === assistantMessageId
+                      ? {
+                        ...msg,
+                        convexUrl: data.convexUrl,
+                        processingSteps: [...(msg.processingSteps || []), {
+                          id: Date.now() + Math.random(),
+                          message: `✅ ${data.message}`,
+                          type: 'convex',
+                          timestamp: new Date().toISOString()
+                        }]
+                      }
+                      : msg
+                  ));
+                  break;
+                case 'convex_error':
+                  setMessages(prev => prev.map(msg =>
+                    msg.id === assistantMessageId
+                      ? {
+                        ...msg,
+                        processingSteps: [...(msg.processingSteps || []), {
+                          id: Date.now() + Math.random(),
+                          message: `⚠️ ${data.message}`,
+                          type: 'convex',
+                          timestamp: new Date().toISOString()
+                        }]
+                      }
+                      : msg
+                  ));
+                  break;
                 case 'complete':
                   setCurrentRequestId(data.requestId);
                   setPreviewUrl(data.expoUrl);

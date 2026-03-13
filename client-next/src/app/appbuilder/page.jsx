@@ -16,6 +16,7 @@ import { projectService } from "@/services/projectService";
 import PhonePreview from "@/components/PhonePreview";
 import CodeViewer from "@/components/CodeViewer";
 import ComponentShowcase from "@/components/ComponentShowcase";
+import ConvexDatabaseViewer from "@/components/ConvexDatabaseViewer";
 import SagaWalkLogo from "@/components/SagaWalkLogo";
 
 // Component Library categories
@@ -418,6 +419,18 @@ function AiAppStudioInner() {
                             >
                                 <Code className="w-4 h-4" strokeWidth={2.5} />
                             </button>
+
+                            {/* Database - visible when Convex is connected */}
+                            {convexConnected && (
+                                <button
+                                    onClick={() => setViewMode('database')}
+                                    className="te-button px-3 py-2 text-xs font-bold flex items-center gap-1.5"
+                                    style={viewMode === 'database' ? { background: '#FF6B35', color: '#fff', boxShadow: '3px 3px 0 0 #000' } : {}}
+                                >
+                                    <Database className="w-4 h-4" strokeWidth={2.5} />
+                                    <span className="text-[9px]">DB</span>
+                                </button>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -928,6 +941,16 @@ function AiAppStudioInner() {
                             isOpen={showCart}
                         />
                     </div>
+                </div>
+            )}
+
+            {/* Database Viewer */}
+            {viewMode === 'database' && convexConnected && (
+                <div className="fixed top-[53px] right-0 bottom-0 flex flex-col bg-[#FAF8F3] overflow-hidden z-20" style={{ left: chatWidth }}>
+                    <ConvexDatabaseViewer
+                        conversationId={currentConversationId}
+                        onClose={() => setViewMode('phone')}
+                    />
                 </div>
             )}
 

@@ -239,56 +239,117 @@ class E2BManager {
 
     /**
      * Setup and deploy Convex backend in the sandbox
+     * ⚠️ SECURITY: Deploy key is written to a temp env file, used by the CLI,
+     * then immediately deleted. It never appears in command strings or logs.
      * @param {string} deployKey - Convex deploy key (NEVER logged)
      * @param {string} convexUrl - Convex deployment URL
-     * @returns {Object} - { success: boolean, convexUrl: string }
+     * @returns {Object} - { success: boolean, convexUrl: string, duration: number }
      */
-    async setupConvex(deployKey, convexUrl) {
+    async deployConvexBackend(deployKey, convexUrl) {
         if (!this.sandbox) {
-            throw new Error('Sandbox not running. Cannot setup Convex.');
+            throw new Error('Sandbox not running. Cannot deploy Convex.');
         }
 
-        console.log('[E2B] Setting up Convex backend...');
+        if (!deployKey || !convexUrl) {
+            throw new Error('Deploy key and Convex URL are required');
+        }
+
+        console.log('[E2B] Starting Convex backend deployment...');
         const startTime = Date.now();
 
         try {
-            // 1. Install Convex packages if not pre-installed in template
-            console.log('[E2B] Installing Convex packages...');
+            // 1. Install Convex packages if not already in template
+            console.log('[E2B] [Convex] Installing packages...');
             await this.sandbox.commands.run(
-                'npm install convex @convex-dev/auth @auth/core@0.37.0 --save',
-                { timeoutMs: 60000 }
+                'cd /home/user && npm install convex @convex-dev/auth @auth/core@0.37.0 --save 2>&1 || true',
+                { timeoutMs: 90000 }
             );
-            console.log('[E2B] Convex packages installed');
+            console.log('[E2B] [Convex] Packages installed');
 
-            // 2. Set the Convex URL as an environment variable for the Expo app
-            console.log('[E2B] Setting EXPO_PUBLIC_CONVEX_URL...');
-            await this.sandbox.commands.run(
-                `echo "EXPO_PUBLIC_CONVEX_URL=${convexUrl}" >> .env.local`
+            // 2. Set the Convex URL for the Expo app (client-side env var)
+            console.log('[E2B] [Convex] Setting EXPO_PUBLIC_CONVEX_URL...');
+            await this.sandbox.files.write(
+                '/home/user/.env.local',
+                `EXPO_PUBLIC_CONVEX_URL=${convexUrl}\n`
             );
 
-            // 3. Deploy Convex functions using the deploy key
-            // The deploy key is passed as an env var, NEVER logged or stored
-            console.log('[E2B] Deploying Convex functions...');
+            // 3. Write deploy key to a temporary file — never in command string
+            // This prevents the key from appearing in shell history or process lists
+            await this.sandbox.files.write(
+                '/home/user/.convex_deploy_key',
+                deployKey
+            );
+
+            // 4. Deploy using the deploy key from the file
+            console.log('[E2B] [Convex] Deploying functions to Convex...');
             const deployResult = await this.sandbox.commands.run(
-                `CONVEX_DEPLOY_KEY="${deployKey}" npx convex deploy --cmd 'echo deploy_complete'`,
-                { timeoutMs: 120000 } // 2 minutes for deploy
+                'cd /home/user && CONVEX_DEPLOY_KEY=$(cat .convex_deploy_key) npx convex deploy --cmd "echo CONVEX_DEPLOY_SUCCESS" 2>&1',
+                { timeoutMs: 120000 }
             );
 
-            if (deployResult.stderr && deployResult.stderr.includes('Error')) {
-                console.error('[E2B] Convex deploy had errors (stderr present)');
+            // 5. Set Convex Auth environment variables (required for @convex-dev/auth)
+            console.log('[E2B] [Convex] Setting auth environment variables...');
+
+            // Generate a cryptographically random AUTH_SECRET
+            const authSecretResult = await this.sandbox.commands.run(
+                'openssl rand -hex 32',
+                { timeoutMs: 10000 }
+            );
+            const authSecret = (authSecretResult.stdout || '').trim();
+
+            if (authSecret && authSecret.length >= 32) {
+                // Set AUTH_SECRET on the Convex deployment
+                await this.sandbox.commands.run(
+                    `cd /home/user && CONVEX_DEPLOY_KEY=$(cat .convex_deploy_key) npx convex env set AUTH_SECRET "${authSecret}" 2>&1`,
+                    { timeoutMs: 30000 }
+                );
+                console.log('[E2B] [Convex] AUTH_SECRET set successfully');
+
+                // Set SITE_URL (use the Convex URL itself as fallback)
+                const siteUrl = convexUrl.replace('.convex.cloud', '.convex.site');
+                await this.sandbox.commands.run(
+                    `cd /home/user && CONVEX_DEPLOY_KEY=$(cat .convex_deploy_key) npx convex env set SITE_URL "${siteUrl}" 2>&1`,
+                    { timeoutMs: 30000 }
+                );
+                console.log(`[E2B] [Convex] SITE_URL set to ${siteUrl}`);
+            } else {
+                console.warn('[E2B] [Convex] Could not generate AUTH_SECRET, auth may not work');
+            }
+
+            // 6. Immediately delete the deploy key file
+            await this.sandbox.commands.run('rm -f /home/user/.convex_deploy_key');
+            console.log('[E2B] [Convex] Deploy key file cleaned up');
+
+            // 6. Check if deploy was successful
+            const output = (deployResult.stdout || '') + (deployResult.stderr || '');
+            const success = output.includes('CONVEX_DEPLOY_SUCCESS') || 
+                           output.includes('Successfully deployed') ||
+                           !output.includes('Error:');
+
+            if (!success) {
+                console.error('[E2B] [Convex] Deploy may have failed. Output (truncated):', 
+                    output.substring(0, 500));
             }
 
             const duration = Date.now() - startTime;
-            console.log(`[E2B] Convex setup completed in ${duration}ms`);
+            console.log(`[E2B] [Convex] Deployment ${success ? 'completed' : 'completed with warnings'} in ${duration}ms`);
 
             return {
-                success: true,
+                success,
                 convexUrl: convexUrl,
-                duration
+                duration,
+                output: output.substring(0, 1000) // Truncated for safety
             };
         } catch (error) {
+            // Clean up deploy key file on error
+            try {
+                await this.sandbox.commands.run('rm -f /home/user/.convex_deploy_key');
+            } catch (cleanupErr) {
+                // Ignore cleanup errors
+            }
+
             const duration = Date.now() - startTime;
-            console.error(`[E2B] Convex setup failed after ${duration}ms:`, error.message);
+            console.error(`[E2B] [Convex] Deploy failed after ${duration}ms:`, error.message);
             throw error;
         }
     }

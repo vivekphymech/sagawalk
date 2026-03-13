@@ -5,7 +5,7 @@ const cors = require('cors')
 const admin = require('firebase-admin')
 const key = require('../config/firebase-service-key.json')
 const axios = require('axios')
-const Groq = require('groq-sdk');
+const { GoogleGenAI } = require('@google/genai');
 const system_prompt = require('./systemprompt')
 const { generateComponentContext, generateComponentReminder } = require('./componentPrompt')
 const { generateConvexContext } = require('./convexPrompt')
@@ -217,6 +217,158 @@ app.post('/api/convex/disconnect', authhandler, async (req, res) => {
   } catch (error) {
     console.error('[Convex] Disconnect error:', error.message);
     res.status(500).json({ error: 'Failed to disconnect Convex' });
+  }
+});
+
+/**
+ * POST /api/convex/setup-project - Manually trigger Convex project setup for an app
+ */
+app.post('/api/convex/setup-project', authhandler, async (req, res) => {
+  const userId = req.user.uid;
+  const { conversationId, appName } = req.body;
+
+  const rateCheck = convexRateLimiter.checkLimit(userId);
+  if (!rateCheck.allowed) {
+    return res.status(429).json({ error: 'Too many requests', resetIn: rateCheck.resetIn });
+  }
+
+  if (!conversationId || !appName) {
+    return res.status(400).json({ error: 'conversationId and appName are required' });
+  }
+
+  try {
+    const result = await convexService.setupProjectForApp(userId, appName, conversationId);
+    console.log(`[Convex] Project setup complete for user ${userId}, app: ${appName}`);
+    // Return project info WITHOUT the deploy key
+    res.json({
+      success: true,
+      projectId: result.projectId,
+      projectSlug: result.projectSlug,
+      convexUrl: result.convexUrl,
+      deploymentId: result.deploymentId
+    });
+  } catch (error) {
+    console.error('[Convex] Setup project error:', error.message);
+    res.status(500).json({ error: 'Failed to setup Convex project' });
+  }
+});
+
+/**
+ * GET /api/convex/projects - List user's Convex projects (no secrets)
+ */
+app.get('/api/convex/projects', authhandler, async (req, res) => {
+  try {
+    const projects = await convexService.listUserConvexProjects(req.user.uid);
+    res.json({ projects });
+  } catch (error) {
+    console.error('[Convex] List projects error:', error.message);
+    res.status(500).json({ error: 'Failed to list projects' });
+  }
+});
+
+/**
+ * GET /api/convex/projects/:conversationId/tables - Proxy to view Convex database tables
+ * Uses stored deploy key to query the deployment — deploy key never exposed to client
+ */
+app.get('/api/convex/projects/:conversationId/tables', authhandler, async (req, res) => {
+  const userId = req.user.uid;
+  const { conversationId } = req.params;
+
+  const rateCheck = convexRateLimiter.checkLimit(userId);
+  if (!rateCheck.allowed) {
+    return res.status(429).json({ error: 'Too many requests', resetIn: rateCheck.resetIn });
+  }
+
+  try {
+    // Get the encrypted deploy key from Firestore, verify ownership
+    const deploymentInfo = await convexService.getProjectDeploymentInfo(userId, conversationId);
+
+    // Query the Convex deployment for table list
+    // Using the Convex system tables API
+    const response = await fetch(`${deploymentInfo.deploymentUrl}/api/list_tables`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Convex ${deploymentInfo.deployKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({})
+    });
+
+    if (!response.ok) {
+      throw new Error(`Convex API returned ${response.status}`);
+    }
+
+    const tables = await response.json();
+    res.json({ tables, convexUrl: deploymentInfo.convexUrl });
+  } catch (error) {
+    console.error('[Convex] Tables query error:', error.message);
+    res.status(500).json({ error: 'Failed to fetch tables' });
+  }
+});
+
+/**
+ * GET /api/convex/projects/:conversationId/tables/:tableName - Get data from a specific table
+ */
+app.get('/api/convex/projects/:conversationId/tables/:tableName', authhandler, async (req, res) => {
+  const userId = req.user.uid;
+  const { conversationId, tableName } = req.params;
+  const limit = Math.min(parseInt(req.query.limit) || 50, 200); // Max 200 rows
+
+  const rateCheck = convexRateLimiter.checkLimit(userId);
+  if (!rateCheck.allowed) {
+    return res.status(429).json({ error: 'Too many requests', resetIn: rateCheck.resetIn });
+  }
+
+  // Validate table name (prevent injection)
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(tableName)) {
+    return res.status(400).json({ error: 'Invalid table name' });
+  }
+
+  try {
+    const deploymentInfo = await convexService.getProjectDeploymentInfo(userId, conversationId);
+
+    // Query documents from the table
+    const response = await fetch(`${deploymentInfo.deploymentUrl}/api/query`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Convex ${deploymentInfo.deployKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        path: `${tableName}:list`,
+        args: {},
+        format: 'json'
+      })
+    });
+
+    if (!response.ok) {
+      // If the specific query doesn't exist, try a generic approach
+      const fallbackResponse = await fetch(`${deploymentInfo.deploymentUrl}/api/query`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Convex ${deploymentInfo.deployKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          path: `_system:list_documents`,
+          args: { table: tableName, limit },
+          format: 'json'
+        })
+      });
+
+      if (!fallbackResponse.ok) {
+        throw new Error(`Failed to query table ${tableName}`);
+      }
+
+      const data = await fallbackResponse.json();
+      return res.json({ data, tableName });
+    }
+
+    const data = await response.json();
+    res.json({ data, tableName });
+  } catch (error) {
+    console.error(`[Convex] Table query error for ${tableName}:`, error.message);
+    res.status(500).json({ error: `Failed to fetch data from table ${tableName}` });
   }
 });
 
@@ -470,10 +622,8 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
       finalPrompt = `${finalPrompt}\n---\n## CURRENT APP FILES (for context):\n${fileContext}\n\nIMPORTANT: Based on the user's request, modify the existing files or create new ones. If you modify a file, you MUST output the COMPLETE file content. Only output files that need to be changed.`;
     }
 
-    // Initialize Groq SDK
-    const groq = new Groq({
-      apiKey: process.env.GROQ_API_KEY
-    });
+    // Initialize Gemini AI
+    const genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
     // Initialize E2B Manager if not already active
     if (!e2bparse) {
@@ -489,7 +639,7 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
 
     // Listen for intro text from message processor
     messageProcessor.on('introText', (text) => {
-      console.log(`[STREAM-${requestId}] Sending intro text:`, text.substring(0, 100) + '...');
+      console.log(`[STREAM-${requestId}] Sending intro text (${text.length} chars):`, text.substring(0, 100));
       res.write(`data: ${JSON.stringify({ type: 'intro', content: text, requestId })}\n\n`);
     });
 
@@ -542,44 +692,43 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Generating your app with AI...', requestId })}\n\n`);
 
-    // Prepare messages for Groq with optimized history
-    const systemContent = convexSystemPromptAddition
+    // Prepare messages for Gemini with optimized history
+    let systemContent = convexSystemPromptAddition
       ? `${system_prompt}\n\n${convexSystemPromptAddition}`
       : system_prompt;
 
-    const messages = [
-      { role: "system", content: systemContent }
-    ];
-
-    // Add summary of old messages if present
+    // Add summary of old messages to system instruction if present
     if (optimizedHistory.summary) {
-      messages.push({
-        role: "system",
-        content: `## Previous Conversation Summary\n\n${optimizedHistory.summary}\n\n---\n`
-      });
+      systemContent += `\n\n## Previous Conversation Summary\n\n${optimizedHistory.summary}\n\n---\n`;
     }
 
-    // Add recent messages in full
+    // Build Gemini contents array (history + current message)
+    const geminiContents = [];
+
+    // Add recent messages in full (Gemini uses 'user' and 'model' roles)
     optimizedHistory.recentMessages.forEach(msg => {
-      messages.push({
-        role: msg.role === 'model' ? 'assistant' : msg.role,
-        content: msg.parts[0].text
+      geminiContents.push({
+        role: msg.role === 'model' ? 'model' : 'user',
+        parts: [{ text: msg.parts[0].text }]
       });
     });
 
     // Add current user message
-    messages.push({ role: "user", content: finalPrompt });
+    geminiContents.push({ role: 'user', parts: [{ text: finalPrompt }] });
 
     // Log token estimates
-    const totalTokenEstimate = messages.reduce((sum, msg) => sum + historySummarizer.estimateTokens(msg.content), 0);
+    const allText = systemContent + geminiContents.map(m => m.parts[0].text).join('');
+    const totalTokenEstimate = historySummarizer.estimateTokens(allText);
     console.log(`[STREAM-${requestId}] 📈 Total context tokens (estimated): ${totalTokenEstimate}`);
-    console.log(`[STREAM-${requestId}] 📋 Message breakdown: System(1) + Summary(${optimizedHistory.summary ? 1 : 0}) + Recent(${optimizedHistory.recentMessages.length}) + Current(1)`);
+    console.log(`[STREAM-${requestId}] 📋 Message breakdown: System(1+summary) + Recent(${optimizedHistory.recentMessages.length}) + Current(1)`);
 
-    // Generate content stream using Groq SDK
-    const stream = await groq.chat.completions.create({
-      model: "moonshotai/kimi-k2-instruct",
-      messages: messages,
-      stream: true,
+    // Generate content stream using Gemini API
+    const stream = await genAI.models.generateContentStream({
+      model: 'gemini-3-flash-preview',
+      contents: geminiContents,
+      config: {
+        systemInstruction: systemContent,
+      }
     });
 
     // Process stream
@@ -587,7 +736,7 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
     let modelResponse = '';
 
     for await (const chunk of stream) {
-      const content = chunk.choices[0]?.delta?.content;
+      const content = chunk.text;
 
       if (content) {
         modelResponse += content;
@@ -599,11 +748,6 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
         // Also process through E2B for actual file operations
         await e2bparse.processChunk(content);
       }
-
-      // Log usage if available
-      if (chunk.usage) {
-        console.log(`[STREAM-${requestId}] Token usage:`, chunk.usage);
-      }
     }
     fs.writeFileSync(`./ex.md`, modelResponse);
 
@@ -613,6 +757,59 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
     // Update chat history
     const newHistory = [...history, { role: "user", parts: [{ text: finalPrompt }] }, { role: "model", parts: [{ text: modelResponse }] }];
     chatHistories.set(conversationId, newHistory);
+
+    // ==========================================
+    // Convex Backend Deploy (if enabled)
+    // ==========================================
+    let convexDeployResult = null;
+    if (convexEnabled) {
+      try {
+        res.write(`data: ${JSON.stringify({ type: 'convex_setup', message: 'Creating Convex project...', requestId })}\n\n`);
+        console.log(`[STREAM-${requestId}] 🔥 Setting up Convex project...`);
+
+        // Derive a clean app name from the prompt
+        const appName = prompt.split(' ').slice(0, 4).join('-')
+          .toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 30) || 'app';
+
+        // Create project + deployment + deploy key via Management API
+        const convexProject = await convexService.setupProjectForApp(userId, appName, conversationId);
+
+        res.write(`data: ${JSON.stringify({ type: 'convex_deploying', message: 'Deploying Convex backend...', requestId })}\n\n`);
+        console.log(`[STREAM-${requestId}] 🔥 Deploying Convex backend to ${convexProject.convexUrl}`);
+
+        // Deploy the AI-generated convex/ files from the sandbox
+        convexDeployResult = await e2bparse.deployConvexBackend(
+          convexProject.deployKey,
+          convexProject.convexUrl
+        );
+
+        if (convexDeployResult.success) {
+          res.write(`data: ${JSON.stringify({
+            type: 'convex_deployed',
+            message: 'Convex backend deployed successfully! ✅',
+            convexUrl: convexProject.convexUrl,
+            requestId
+          })}\n\n`);
+          console.log(`[STREAM-${requestId}] ✅ Convex deployed in ${convexDeployResult.duration}ms`);
+        } else {
+          res.write(`data: ${JSON.stringify({
+            type: 'convex_error',
+            message: 'Convex deployed with warnings — your app may still work',
+            requestId
+          })}\n\n`);
+          console.warn(`[STREAM-${requestId}] ⚠️ Convex deploy had warnings`);
+        }
+      } catch (convexErr) {
+        console.error(`[STREAM-${requestId}] ❌ Convex deploy failed:`, convexErr.message);
+        res.write(`data: ${JSON.stringify({
+          type: 'convex_error',
+          message: 'Convex backend deploy failed — app will work without backend',
+          details: convexErr.message,
+          requestId
+        })}\n\n`);
+        // Don't throw — let the app still start without backend
+      }
+    }
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Starting your app...', requestId })}\n\n`);
 
@@ -626,8 +823,9 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
       type: 'complete',
       expoUrl: thexpourl,
       requestId,
-      message: 'Your app is ready! 🎉',
-      fullResponse: modelResponse // Send the complete AI response for storage
+      message: convexDeployResult?.success ? 'Your app with Convex backend is ready! 🎉🔥' : 'Your app is ready! 🎉',
+      fullResponse: modelResponse,
+      convexUrl: convexDeployResult?.convexUrl || null
     })}\n\n`);
 
     // Store the sandbox instance for later file access

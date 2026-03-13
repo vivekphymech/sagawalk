@@ -1,11 +1,13 @@
 /**
- * Convex API Service — Frontend client for Convex OAuth endpoints
+ * Convex API Service — Frontend client for Convex OAuth + Project endpoints
  * 
  * Handles:
  * - Initiating OAuth flow (opens popup)
  * - Handling callback (exchanges code for tokens)
  * - Checking connection status
  * - Disconnecting Convex
+ * - Project management (setup, list)
+ * - Database table viewing (proxy through server)
  */
 
 import { auth } from '@/firebase/firebaseconfig';
@@ -41,6 +43,10 @@ class ConvexService {
 
         return response.json();
     }
+
+    // ==========================================
+    // OAuth Flow
+    // ==========================================
 
     /**
      * Check if user has connected their Convex account
@@ -90,6 +96,11 @@ class ConvexService {
                     window.removeEventListener('message', handleMessage);
                     clearInterval(pollTimer);
 
+                    if (event.data.error) {
+                        reject(new Error(`OAuth error: ${event.data.error}`));
+                        return;
+                    }
+
                     const { code, state } = event.data;
 
                     try {
@@ -133,6 +144,62 @@ class ConvexService {
      */
     async disconnect() {
         return this._request('/api/convex/disconnect', { method: 'POST' });
+    }
+
+    // ==========================================
+    // Project Management
+    // ==========================================
+
+    /**
+     * Manually trigger Convex project setup for an app
+     * @param {string} conversationId - Conversation/app ID
+     * @param {string} appName - Name of the app
+     * @returns {Promise<Object>} - Project info (no deploy key)
+     */
+    async setupProject(conversationId, appName) {
+        return this._request('/api/convex/setup-project', {
+            method: 'POST',
+            body: JSON.stringify({ conversationId, appName })
+        });
+    }
+
+    /**
+     * List user's Convex projects (no secrets included)
+     * @returns {Promise<{projects: Array}>}
+     */
+    async listProjects() {
+        try {
+            return await this._request('/api/convex/projects');
+        } catch (err) {
+            console.error('[ConvexService] List projects failed:', err.message);
+            return { projects: [] };
+        }
+    }
+
+    // ==========================================
+    // Database Viewer (read-only proxy)
+    // ==========================================
+
+    /**
+     * Get list of tables in a Convex deployment
+     * @param {string} conversationId - Conversation/app ID
+     * @returns {Promise<{tables: Array, convexUrl: string}>}
+     */
+    async getTables(conversationId) {
+        return this._request(`/api/convex/projects/${conversationId}/tables`);
+    }
+
+    /**
+     * Get data from a specific table
+     * @param {string} conversationId - Conversation/app ID
+     * @param {string} tableName - Table name
+     * @param {number} [limit=50] - Max rows to return
+     * @returns {Promise<{data: Array, tableName: string}>}
+     */
+    async getTableData(conversationId, tableName, limit = 50) {
+        return this._request(
+            `/api/convex/projects/${conversationId}/tables/${encodeURIComponent(tableName)}?limit=${limit}`
+        );
     }
 }
 

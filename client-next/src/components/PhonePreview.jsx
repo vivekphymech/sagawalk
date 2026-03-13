@@ -27,13 +27,12 @@ export default function PhonePreview({ previewUrl, isGenerating }) {
 
     // Phone dimensions - optimized to show full content without cutting
     // iPhone 14 Pro resolution: 393 x 852 (logical pixels)
-    // We use a scale factor to fit in our display
-    // Height reduced ~7% for breathing space between phone and header/footer
-    const PHONE_WIDTH = 300;
-    const PHONE_HEIGHT = 605; // Reduced from 650 for better layout spacing
-    const SCALE = 0.71; // Adjusted scale to maintain proper aspect ratio
-    const IFRAME_WIDTH = Math.round(PHONE_WIDTH / SCALE); // ~395px
-    const IFRAME_HEIGHT = Math.round(PHONE_HEIGHT / SCALE); // ~855px
+    // Scale so that the iframe exactly fills the phone frame with no overflow
+    const IFRAME_WIDTH = 393;  // iPhone 14 Pro logical width
+    const IFRAME_HEIGHT = 852; // iPhone 14 Pro logical height
+    const SCALE = 0.705;       // 852 × 0.705 ≈ 600px, 393 × 0.705 ≈ 277px
+    const PHONE_WIDTH = Math.round(IFRAME_WIDTH * SCALE);   // ~277px
+    const PHONE_HEIGHT = Math.round(IFRAME_HEIGHT * SCALE); // ~600px
 
     return (
         <div className="relative group">
@@ -51,7 +50,7 @@ export default function PhonePreview({ previewUrl, isGenerating }) {
             {/* Phone Frame Container */}
             <div
                 className="relative bg-[#1a1a1a] rounded-[3rem] shadow-[0_0_0_4px_#3a3a3a,0_0_0_8px_#1a1a1a,0_25px_50px_-12px_rgba(0,0,0,0.5)] border-[6px] border-[#2a2a2a]"
-                style={{ width: `${PHONE_WIDTH}px`, height: `${PHONE_HEIGHT}px` }}
+                style={{ width: `${PHONE_WIDTH}px`, height: `${PHONE_HEIGHT}px`, boxSizing: 'content-box' }}
             >
 
                 {/* Premium Side Buttons */}
@@ -103,8 +102,7 @@ export default function PhonePreview({ previewUrl, isGenerating }) {
                                 transform: `scale(${SCALE})`,
                                 transformOrigin: 'top left',
                                 backgroundColor: '#000000',
-                                borderRadius: '2.5rem',
-                                overflow: 'hidden',
+                                display: 'block',
                             }}
                             onError={(e) => {
                                 console.error('Iframe failed to load:', e);

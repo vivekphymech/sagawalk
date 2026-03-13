@@ -241,6 +241,46 @@ class ConvexService {
     }
 
     /**
+     * Get the numeric Team ID for the Convex user.
+     * Older auth flows saved the slug (e.g., 'team:vivek-kumar-a365b').
+     * If the ID is not numeric, hits /v1/token_details to get the correct teamId.
+     */
+    async getNumericTeamId(userId) {
+        const accessToken = await this.getValidAccessToken(userId);
+        const tokens = await this.getUserTokens(userId);
+
+        // If teamId is already a number, return it.
+        if (tokens.teamId && !isNaN(tokens.teamId)) {
+            return tokens.teamId;
+        }
+
+        console.log(`[ConvexService] Fetching numeric teamId for string value: ${tokens.teamId}`);
+        const response = await fetch(`${CONVEX_API_BASE}/v1/token_details`, {
+            headers: {
+                'Authorization': `Bearer ${accessToken}`
+            }
+        });
+
+        if (!response.ok) {
+            throw new Error(`Failed to fetch Convex token details: ${response.status}`);
+        }
+
+        const data = await response.json();
+        const numericTeamId = data.teamId;
+        
+        // Update stored token with the numeric teamId
+        if (numericTeamId) {
+            await this.storeUserTokens(userId, {
+                accessToken,
+                teamId: numericTeamId
+            });
+            return numericTeamId;
+        }
+
+        throw new Error('Failed to extract numeric team ID from Convex');
+    }
+
+    /**
      * Create a new Convex project for a generated app
      * @param {string} userId - Firebase user ID
      * @param {string} projectName - Name for the Convex project
@@ -248,16 +288,17 @@ class ConvexService {
      */
     async createProject(userId, projectName) {
         const accessToken = await this.getValidAccessToken(userId);
-        const tokens = await this.getUserTokens(userId);
+        const teamId = await this.getNumericTeamId(userId);
 
-        const response = await fetch(`${CONVEX_API_BASE}/v1/teams/${tokens.teamId}/projects`, {
+        const response = await fetch(`${CONVEX_API_BASE}/v1/teams/${teamId}/create_project`, {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${accessToken}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                name: projectName.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 64)
+                projectName: projectName.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 64),
+                deploymentType: 'prod'
             })
         });
 
@@ -268,65 +309,75 @@ class ConvexService {
         }
 
         const data = await response.json();
-        console.log(`[ConvexService] Created project: ${data.id} for user ${userId}`);
+        console.log(`[ConvexService] Created project: ${data.projectId} for user ${userId}`);
+        console.log(`[ConvexService] Response data:`, JSON.stringify(data));
 
         return {
-            projectId: data.id,
-            projectSlug: data.slug || data.name
+            projectId: data.projectId,
+            projectSlug: projectName.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 64),
+            // create_project may also return a deployment directly
+            deploymentName: data.deploymentName || null,
+            deploymentUrl: data.deploymentUrl || null
         };
     }
 
     /**
-     * Create a deployment within a project
+     * Create a deployment within a project, or just return the prod deployment
+     * Convex automatically creates prod, so we usually just need it
      * @param {string} userId - Firebase user ID
      * @param {string} projectId - Convex project ID
-     * @returns {Object} - { deploymentId, deploymentUrl }
+     * @returns {Object} - { deploymentId, deploymentUrl, deploymentName }
      */
     async createDeployment(userId, projectId) {
         const accessToken = await this.getValidAccessToken(userId);
 
+        // Fetching deployments instead of creating since Convex often auto-provisions
         const response = await fetch(`${CONVEX_API_BASE}/v1/projects/${projectId}/deployments`, {
-            method: 'POST',
+            method: 'GET',
             headers: {
                 'Authorization': `Bearer ${accessToken}`,
                 'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                name: 'production'
-            })
+            }
         });
 
         if (!response.ok) {
             const errorBody = await response.text();
-            console.error('[ConvexService] Create deployment failed:', response.status, errorBody);
-            throw new Error(`Failed to create deployment: ${response.status}`);
+            console.error('[ConvexService] Get deployments failed:', response.status, errorBody);
+            throw new Error(`Failed to get deployments: ${response.status}`);
         }
 
-        const data = await response.json();
+        const deployments = await response.json();
+        
+        // Find the production deployment or use the first one available
+        const prodDeployment = deployments.find(d => d.deploymentType === 'prod') || deployments[0];
+        
+        if (!prodDeployment) {
+            throw new Error('No deployment found for the project');
+        }
+
         return {
-            deploymentId: data.id,
-            deploymentUrl: data.url || data.deploymentUrl
+            deploymentId: prodDeployment.id,
+            deploymentUrl: prodDeployment.url || prodDeployment.deploymentUrl,
+            deploymentName: prodDeployment.name // Needed for deploy key API
         };
     }
 
     /**
      * Get or create a deploy key for a project deployment
      * @param {string} userId - Firebase user ID
-     * @param {string} projectId - Convex project ID
+     * @param {string} deploymentName - Convex deployment name (e.g. from createDeployment)
      * @returns {string} - Deploy key
      */
-    async getDeployKey(userId, projectId) {
+    async getDeployKey(userId, deploymentName) {
         const accessToken = await this.getValidAccessToken(userId);
 
-        const response = await fetch(`${CONVEX_API_BASE}/v1/projects/${projectId}/deploy_keys`, {
+        const response = await fetch(`${CONVEX_API_BASE}/v1/deployments/${deploymentName}/create_deploy_key`, {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${accessToken}`,
                 'Content-Type': 'application/json'
             },
-            body: JSON.stringify({
-                name: `sagawalk-${Date.now()}`
-            })
+            body: JSON.stringify({ name: `sagawalk-deploy-${Date.now()}` })
         });
 
         if (!response.ok) {
@@ -346,9 +397,9 @@ class ConvexService {
      */
     async listProjects(userId) {
         const accessToken = await this.getValidAccessToken(userId);
-        const tokens = await this.getUserTokens(userId);
+        const teamId = await this.getNumericTeamId(userId);
 
-        const response = await fetch(`${CONVEX_API_BASE}/v1/teams/${tokens.teamId}/projects`, {
+        const response = await fetch(`${CONVEX_API_BASE}/v1/teams/${teamId}/projects`, {
             headers: {
                 'Authorization': `Bearer ${accessToken}`
             }
@@ -361,36 +412,196 @@ class ConvexService {
         return await response.json();
     }
 
+    // ==========================================
+    // Per-Project Convex Data Storage
+    // ==========================================
+
     /**
-     * Full setup flow: Create project → deployment → deploy key
+     * Store Convex project data for a specific app/conversation
+     * Deploy key is encrypted at rest using AES-256-GCM
+     * @param {string} userId - Firebase user ID
+     * @param {string} conversationId - Conversation/app ID
+     * @param {Object} data - { projectId, projectSlug, deploymentId, deploymentUrl, deployKey, convexUrl }
+     */
+    async storeProjectConvexData(userId, conversationId, data) {
+        const db = admin.firestore();
+        const encryptionKey = process.env.CONVEX_TOKEN_ENCRYPTION_KEY;
+
+        if (!encryptionKey) {
+            throw new Error('CONVEX_TOKEN_ENCRYPTION_KEY not configured');
+        }
+
+        // Encrypt the deploy key — this is the most sensitive piece
+        const encryptedDeployKey = encryptToken(data.deployKey, encryptionKey);
+
+        const projectData = {
+            projectId: data.projectId,
+            projectSlug: data.projectSlug,
+            deploymentId: data.deploymentId,
+            deploymentUrl: data.deploymentUrl,
+            convexUrl: data.convexUrl,
+            encryptedDeployKey: encryptedDeployKey,
+            appName: data.appName || conversationId,
+            createdAt: admin.firestore.FieldValue.serverTimestamp(),
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            status: 'active'
+        };
+
+        await db.collection('users').doc(userId)
+            .collection('convexProjects').doc(conversationId)
+            .set(projectData);
+
+        console.log(`[ConvexService] Stored Convex project data for conversation ${conversationId}`);
+    }
+
+    /**
+     * Retrieve Convex project data for a specific app/conversation
+     * Deploy key is decrypted before returning
+     * @param {string} userId - Firebase user ID
+     * @param {string} conversationId - Conversation/app ID
+     * @returns {Object|null} - Decrypted project data or null
+     */
+    async getProjectConvexData(userId, conversationId) {
+        const db = admin.firestore();
+        const encryptionKey = process.env.CONVEX_TOKEN_ENCRYPTION_KEY;
+
+        if (!encryptionKey) {
+            throw new Error('CONVEX_TOKEN_ENCRYPTION_KEY not configured');
+        }
+
+        const doc = await db.collection('users').doc(userId)
+            .collection('convexProjects').doc(conversationId)
+            .get();
+
+        if (!doc.exists) {
+            return null;
+        }
+
+        const data = doc.data();
+
+        try {
+            return {
+                projectId: data.projectId,
+                projectSlug: data.projectSlug,
+                deploymentId: data.deploymentId,
+                deploymentUrl: data.deploymentUrl,
+                convexUrl: data.convexUrl,
+                deployKey: decryptToken(data.encryptedDeployKey, encryptionKey),
+                appName: data.appName,
+                createdAt: data.createdAt,
+                status: data.status
+            };
+        } catch (err) {
+            console.error(`[ConvexService] Failed to decrypt project data for ${conversationId}:`, err.message);
+            return null;
+        }
+    }
+
+    /**
+     * List all Convex projects for a user (without deploy keys)
+     * @param {string} userId - Firebase user ID
+     * @returns {Array} - List of project metadata (no secrets)
+     */
+    async listUserConvexProjects(userId) {
+        const db = admin.firestore();
+        const snapshot = await db.collection('users').doc(userId)
+            .collection('convexProjects')
+            .orderBy('createdAt', 'desc')
+            .limit(50)
+            .get();
+
+        const projects = [];
+        snapshot.forEach(doc => {
+            const data = doc.data();
+            // Never include deploy keys or encrypted data in listing
+            projects.push({
+                conversationId: doc.id,
+                projectId: data.projectId,
+                projectSlug: data.projectSlug,
+                deploymentUrl: data.deploymentUrl,
+                convexUrl: data.convexUrl,
+                appName: data.appName,
+                createdAt: data.createdAt,
+                status: data.status
+            });
+        });
+
+        return projects;
+    }
+
+    /**
+     * Get deployment info for proxying data requests
+     * Returns the deploy key needed to query the Convex deployment
+     * @param {string} userId - Firebase user ID
+     * @param {string} conversationId - Conversation/app ID
+     * @returns {Object} - { deployKey, deploymentUrl, convexUrl }
+     */
+    async getProjectDeploymentInfo(userId, conversationId) {
+        const projectData = await this.getProjectConvexData(userId, conversationId);
+        if (!projectData) {
+            throw new Error('No Convex project found for this conversation');
+        }
+
+        return {
+            deployKey: projectData.deployKey,
+            deploymentUrl: projectData.deploymentUrl,
+            convexUrl: projectData.convexUrl
+        };
+    }
+
+    /**
+     * Full setup flow: Create project → deployment → deploy key → store in Firestore
      * Used when generating an app with Convex enabled
      * @param {string} userId - Firebase user ID
      * @param {string} appName - Name of the generated app
+     * @param {string} conversationId - Conversation ID to associate with
      * @returns {Object} - { projectId, deploymentUrl, deployKey, convexUrl }
      */
-    async setupProjectForApp(userId, appName) {
+    async setupProjectForApp(userId, appName, conversationId) {
         console.log(`[ConvexService] Setting up Convex project for app: ${appName}`);
 
-        // 1. Create project
+        // 1. Create project (may include deployment info)
         const project = await this.createProject(userId, `sagawalk-${appName}`);
         console.log(`[ConvexService] Project created: ${project.projectId}`);
 
-        // 2. Create deployment
-        const deployment = await this.createDeployment(userId, project.projectId);
-        console.log(`[ConvexService] Deployment created: ${deployment.deploymentId}`);
+        let deploymentName, deploymentUrl, deploymentId;
+
+        if (project.deploymentName && project.deploymentUrl) {
+            // create_project returned deployment info directly
+            deploymentName = project.deploymentName;
+            deploymentUrl = project.deploymentUrl;
+            deploymentId = project.deploymentName; // Use name as ID
+            console.log(`[ConvexService] Deployment from create_project: ${deploymentName}`);
+        } else {
+            // Fallback: Fetch deployment separately
+            const deployment = await this.createDeployment(userId, project.projectId);
+            deploymentName = deployment.deploymentName;
+            deploymentUrl = deployment.deploymentUrl;
+            deploymentId = deployment.deploymentId;
+            console.log(`[ConvexService] Deployment fetched separately: ${deploymentName}`);
+        }
 
         // 3. Get deploy key
-        const deployKey = await this.getDeployKey(userId, project.projectId);
+        const deployKey = await this.getDeployKey(userId, deploymentName);
         console.log(`[ConvexService] Deploy key obtained`);
 
-        return {
+        const result = {
             projectId: project.projectId,
             projectSlug: project.projectSlug,
-            deploymentId: deployment.deploymentId,
-            deploymentUrl: deployment.deploymentUrl,
+            deploymentId: deploymentId,
+            deploymentUrl: deploymentUrl,
             deployKey: deployKey,
-            convexUrl: deployment.deploymentUrl
+            convexUrl: deploymentUrl,
+            appName: appName
         };
+
+        // 4. Store everything encrypted in Firestore
+        if (conversationId) {
+            await this.storeProjectConvexData(userId, conversationId, result);
+            console.log(`[ConvexService] Project data stored for conversation ${conversationId}`);
+        }
+
+        return result;
     }
 }
 
@@ -398,3 +609,4 @@ class ConvexService {
 const convexService = new ConvexService();
 
 module.exports = { convexService, ConvexService };
+

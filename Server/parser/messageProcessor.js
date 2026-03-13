@@ -12,6 +12,7 @@ class MessageProcessor extends EventEmitter {
         this.hasSeenFirstXML = false;
         this.hasEmittedIntro = false;
         this.hasEmittedConclusion = false;
+        this.lastEmittedIntroLength = 0; // Track how much intro text has been emitted
         this.processedIntroChunks = new Set(); // Track processed intro chunks
         this.processedConclusionChunks = new Set(); // Track processed conclusion chunks
     }
@@ -62,7 +63,9 @@ class MessageProcessor extends EventEmitter {
             // Find the end of the XML tag
             const tagEnd = this.buffer.indexOf('>', xmlStart);
             if (tagEnd === -1) {
-                // Incomplete tag, wait for more data
+                // Incomplete tag - advance processedUpTo to xmlStart so text
+                // before the tag isn't re-emitted on subsequent chunks
+                processedUpTo = xmlStart;
                 break;
             }
 
@@ -74,7 +77,9 @@ class MessageProcessor extends EventEmitter {
             } else {
                 const closingTag = this.buffer.indexOf('</sagawalkArtifact>', tagEnd);
                 if (closingTag === -1) {
-                    // Incomplete XML, wait for more data
+                    // Incomplete XML - advance processedUpTo to xmlStart so text
+                    // before the tag isn't re-emitted on subsequent chunks
+                    processedUpTo = xmlStart;
                     break;
                 }
                 xmlEnd = closingTag + '</sagawalkArtifact>'.length;
@@ -92,13 +97,7 @@ class MessageProcessor extends EventEmitter {
                 this.hasSeenFirstXML = true;
                 this.phase = 'operations';
 
-                // Emit intro text if we have accumulated any
-                if (this.introText.trim() && !this.hasEmittedIntro) {
-                    this.emit('introText', this.introText.trim());
-                    this.hasEmittedIntro = true;
-                }
-
-                // Emit phase transition
+                // Emit phase transition (intro text was already emitted incrementally)
                 this.emit('phaseTransition', { from: 'intro', to: 'operations' });
             }
 
@@ -114,9 +113,12 @@ class MessageProcessor extends EventEmitter {
 
     handleTextContent(text) {
         if (this.phase === 'intro') {
+            // Dedup: skip if this exact text chunk was just emitted
+            // (happens when buffer re-processes due to partial XML tags)
+            if (this.introText.length > 0 && this.introText.endsWith(text)) {
+                return; // Already processed this text
+            }
             this.introText += text;
-
-            // Emit chunk immediately
             this.emit('introText', text);
             this.hasEmittedIntro = true;
 

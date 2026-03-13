@@ -1,12 +1,12 @@
-const Groq = require('groq-sdk');
+const { GoogleGenAI } = require('@google/genai');
 
 /**
  * History Summarizer - Intelligent conversation history optimization
- * Uses AI to compress old messages while preserving context quality
+ * Uses Gemini AI to compress old messages while preserving context quality
  */
 class HistorySummarizer {
     constructor() {
-        this.groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+        this.genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
         this.recentMessagesCount = 4; // Keep last 2 user-AI pairs in full
         this.summaryCache = new Map(); // Cache summaries to avoid re-processing
     }
@@ -58,7 +58,7 @@ class HistorySummarizer {
     }
 
     /**
-     * Uses Groq (cheap/fast Llama model) to summarize old messages
+     * Uses Gemini (gemini-2.0-flash) to summarize old messages
      */
     async generateSummary(messages) {
         try {
@@ -87,14 +87,15 @@ ${conversationText}
 
 SUMMARY:`;
 
-            const response = await this.groq.chat.completions.create({
-                model: 'llama-3.3-70b-versatile', // Fast, cheap model
-                messages: [{ role: 'user', content: prompt }],
-                temperature: 0.3,
-                max_tokens: 600
+            const response = await this.genAI.models.generateContent({
+                model: 'gemini-3-flash-preview', 
+                config: {
+                    temperature: 0.3,
+                    maxOutputTokens: 600
+                }
             });
 
-            return response.choices[0].message.content;
+            return response.text;
 
         } catch (error) {
             console.error('[Summarizer] ❌ Failed to generate AI summary:', error.message);

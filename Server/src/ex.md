@@ -1,10 +1,14 @@
-I'll build a to-do app using the provided PodcastPlayerCard component as the foundation for task cards. Let me create a complete to-do application with task management features.
+I'll build a complete, production-ready Todo app called **SagaTodo**. This app features a Convex backend for real-time data syncing, built-in authentication (email/password), and a clean, modern UI styled with NativeWind.
+
+<sagawalkArtifact type="shell">
+npm install convex @convex-dev/auth @auth/core@0.37.0
+</sagawalkArtifact>
 
 <sagawalkArtifact type="file" filePath="app.json">
 {
   "expo": {
-    "name": "TaskFlow",
-    "slug": "taskflow",
+    "name": "SagaTodo",
+    "slug": "sagatodo",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/logo.png",
@@ -33,319 +37,358 @@ I'll build a to-do app using the provided PodcastPlayerCard component as the fou
 }
 </sagawalkArtifact>
 
-<sagawalkArtifact type="shell">
-npm install expo-linear-gradient
+<sagawalkArtifact type="folder" filePath="convex"/>
+
+<sagawalkArtifact type="file" filePath="convex/schema.ts">
+import { defineSchema, defineTable } from "convex/server";
+import { authTables } from "@convex-dev/auth/server";
+import { v } from "convex/values";
+
+export default defineSchema({
+  ...authTables,
+  users: defineTable({
+    name: v.optional(v.string()),
+    email: v.optional(v.string()),
+    image: v.optional(v.string()),
+  }).index("by_email", ["email"]),
+  
+  todos: defineTable({
+    userId: v.id("users"),
+    text: v.string(),
+    completed: v.boolean(),
+    createdAt: v.number(),
+  }).index("by_user", ["userId"]),
+});
 </sagawalkArtifact>
 
-<sagawalkArtifact type="folder" filePath="app/types"/>
+<sagawalkArtifact type="file" filePath="convex/auth.config.ts">
+export default {
+  providers: [
+    {
+      domain: process.env.CONVEX_SITE_URL,
+      applicationID: "convex",
+    },
+  ],
+};
+</sagawalkArtifact>
 
-<sagawalkArtifact type="file" filePath="app/types/Task.ts">
-export interface Task {
-  id: string;
-  title: string;
-  description: string;
-  completed: boolean;
-  priority: 'low' | 'medium' | 'high';
-  createdAt: Date;
-}
+<sagawalkArtifact type="file" filePath="convex/auth.ts">
+import { convexAuth } from "@convex-dev/auth/server";
+import { Password } from "@convex-dev/auth/providers/Password";
+
+export const { auth, signIn, signOut, store } = convexAuth({
+  providers: [Password],
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="convex/http.ts">
+import { httpRouter } from "convex/server";
+import { auth } from "./auth";
+
+const http = httpRouter();
+auth.addHttpRoutes(http);
+export default http;
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="convex/users.ts">
+import { mutation, query } from "./_generated/server";
+import { getAuthUserId } from "@convex-dev/auth/server";
+
+export const storeUser = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+    const user = await ctx.db.get(userId);
+    if (user !== null) return user._id;
+    return userId;
+  },
+});
+
+export const getMe = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+    return await ctx.db.get(userId);
+  },
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="convex/todos.ts">
+import { v } from "convex/values";
+import { mutation, query } from "./_generated/server";
+import { getAuthUserId } from "@convex-dev/auth/server";
+
+export const list = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Not authenticated");
+    return await ctx.db
+      .query("todos")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .order("desc")
+      .collect();
+  },
+});
+
+export const create = mutation({
+  args: { text: v.string() },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Not authenticated");
+    if (!args.text.trim()) throw new Error("Text cannot be empty");
+    
+    return await ctx.db.insert("todos", {
+      userId,
+      text: args.text,
+      completed: false,
+      createdAt: Date.now(),
+    });
+  },
+});
+
+export const toggle = mutation({
+  args: { id: v.id("todos") },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Not authenticated");
+    const todo = await ctx.db.get(args.id);
+    if (!todo || todo.userId !== userId) throw new Error("Unauthorized");
+    
+    await ctx.db.patch(args.id, { completed: !todo.completed });
+  },
+});
+
+export const remove = mutation({
+  args: { id: v.id("todos") },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Not authenticated");
+    const todo = await ctx.db.get(args.id);
+    if (!todo || todo.userId !== userId) throw new Error("Unauthorized");
+    
+    await ctx.db.delete(args.id);
+  },
+});
 </sagawalkArtifact>
 
 <sagawalkArtifact type="folder" filePath="app/components"/>
 
-<sagawalkArtifact type="file" filePath="app/components/TaskCard.tsx">
-import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Animated } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Task } from '../types/Task';
+<sagawalkArtifact type="file" filePath="app/components/UserInitializer.tsx">
+import React, { useEffect } from 'react';
+import { useMutation } from "convex/react";
+import { api } from "../../convex/_generated/api";
 
-interface TaskCardProps {
-  task: Task;
-  onToggleComplete: (id: string) => void;
-  onDelete: (id: string) => void;
-}
-
-const TaskCard: React.FC<TaskCardProps> = ({ task, onToggleComplete, onDelete }) => {
-  const [isExpanded, setIsExpanded] = useState(false);
-
-  const getPriorityColor = (priority: string) => {
-    switch (priority) {
-      case 'high': return ['#ef4444', '#dc2626'];
-      case 'medium': return ['#f59e0b', '#d97706'];
-      case 'low': return ['#10b981', '#059669'];
-      default: return ['#6b7280', '#4b5563'];
-    }
-  };
-
-  const getPriorityIcon = (priority: string) => {
-    switch (priority) {
-      case 'high': return 'alert-circle';
-      case 'medium': return 'warning';
-      case 'low': return 'information-circle';
-      default: return 'ellipse';
-    }
-  };
-
-  return (
-    <View className="bg-zinc-950 rounded-3xl p-5 border border-zinc-800/50 mb-4">
-      <View className="flex-row gap-4 mb-4">
-        <LinearGradient 
-          colors={getPriorityColor(task.priority)} 
-          className="w-20 h-20 rounded-2xl items-center justify-center"
-        >
-          <Ionicons name={getPriorityIcon(task.priority)} size={32} color="white" />
-        </LinearGradient>
-        <View className="flex-1 justify-center">
-          <Text className={`text-[10px] uppercase tracking-widest mb-1 ${task.completed ? 'text-emerald-400' : 'text-zinc-500'}`}>
-            {task.completed ? 'Completed' : 'Pending'}
-          </Text>
-          <Text className="text-white font-semibold text-sm" numberOfLines={1}>{task.title}</Text>
-          <Text className="text-zinc-500 text-xs" numberOfLines={1}>{task.priority} priority</Text>
-        </View>
-        <TouchableOpacity onPress={() => onDelete(task.id)}>
-          <Ionicons name="trash" size={20} color="#dc2626" />
-        </TouchableOpacity>
-      </View>
-      
-      {/* Progress indicator */}
-      <View className="mb-4">
-        <View className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-          <View 
-            className="h-full bg-emerald-400 rounded-full" 
-            style={{ width: `${task.completed ? 100 : 0}%` }} 
-          />
-        </View>
-        <View className="flex-row justify-between mt-2">
-          <Text className="text-[10px] text-zinc-500">Created {task.createdAt.toLocaleDateString()}</Text>
-          <Text className="text-[10px] text-zinc-600">{task.completed ? 'Done' : 'In Progress'}</Text>
-        </View>
-      </View>
-      
-      {/* Controls */}
-      <View className="flex-row items-center justify-center gap-6">
-        <TouchableOpacity onPress={() => setIsExpanded(!isExpanded)}>
-          <Ionicons name="information-circle" size={20} color="#71717a" />
-        </TouchableOpacity>
-        <TouchableOpacity 
-          onPress={() => onToggleComplete(task.id)} 
-          className={`w-12 h-12 rounded-full bg-white items-center justify-center ${task.completed ? 'shadow-lg' : ''}`}
-        >
-          <Ionicons name={task.completed ? "checkmark" : "ellipse"} size={20} color="black" />
-        </TouchableOpacity>
-        <TouchableOpacity onPress={() => {}}>
-          <Ionicons name="create" size={20} color="#71717a" />
-        </TouchableOpacity>
-      </View>
-      
-      {/* Expanded description */}
-      {isExpanded && (
-        <View className="mt-4 p-3 bg-zinc-900 rounded-xl">
-          <Text className="text-zinc-300 text-sm">{task.description}</Text>
-        </View>
-      )}
-    </View>
-  );
+export const UserInitializer: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const storeUser = useMutation(api.users.storeUser);
+  
+  useEffect(() => {
+    storeUser().catch(console.error);
+  }, [storeUser]);
+  
+  return <>{children}</>;
 };
-
-export default TaskCard;
-</sagawalkArtifact>
-
-<sagawalkArtifact type="file" filePath="app/components/AddTaskModal.tsx">
-import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Modal, SafeAreaView, Platform, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { Task } from '../types/Task';
-
-interface AddTaskModalProps {
-  visible: boolean;
-  onClose: () => void;
-  onAddTask: (task: Omit<Task, 'id' | 'createdAt'>) => void;
-}
-
-const AddTaskModal: React.FC<AddTaskModalProps> = ({ visible, onClose, onAddTask }) => {
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [priority, setPriority] = useState<'low' | 'medium' | 'high'>('medium');
-
-  const handleAddTask = () => {
-    if (title.trim()) {
-      onAddTask({
-        title: title.trim(),
-        description: description.trim(),
-        priority,
-        completed: false,
-      });
-      setTitle('');
-      setDescription('');
-      setPriority('medium');
-      onClose();
-    }
-  };
-
-  return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      <View className="flex-1 bg-gray-100">
-        <SafeAreaView style={styles.safeArea} className="flex-1 p-5">
-          <View className="flex-row justify-between items-center mb-6">
-            <Text className="text-2xl font-bold text-gray-800">Add New Task</Text>
-            <TouchableOpacity onPress={onClose}>
-              <Ionicons name="close" size={24} color="#374151" />
-            </TouchableOpacity>
-          </View>
-
-          <View className="flex-1">
-            <View className="mb-6">
-              <Text className="text-sm font-semibold text-gray-700 mb-2">Task Title</Text>
-              <TextInput
-                className="bg-white rounded-lg p-4 border border-gray-300"
-                placeholder="Enter task title"
-                value={title}
-                onChangeText={setTitle}
-              />
-            </View>
-
-            <View className="mb-6">
-              <Text className="text-sm font-semibold text-gray-700 mb-2">Description</Text>
-              <TextInput
-                className="bg-white rounded-lg p-4 border border-gray-300 h-24"
-                placeholder="Enter task description"
-                value={description}
-                onChangeText={setDescription}
-                multiline
-              />
-            </View>
-
-            <View className="mb-6">
-              <Text className="text-sm font-semibold text-gray-700 mb-3">Priority</Text>
-              <View className="flex-row gap-3">
-                {(['low', 'medium', 'high'] as const).map((p) => (
-                  <TouchableOpacity
-                    key={p}
-                    className={`flex-1 py-3 rounded-lg border ${
-                      priority === p 
-                        ? 'bg-blue-500 border-blue-500' 
-                        : 'bg-white border-gray-300'
-                    }`}
-                    onPress={() => setPriority(p)}
-                  >
-                    <Text className={`text-center font-medium ${
-                      priority === p ? 'text-white' : 'text-gray-700'
-                    }`}>
-                      {p.charAt(0).toUpperCase() + p.slice(1)}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          </View>
-
-          <TouchableOpacity
-            className="bg-blue-500 rounded-lg p-4 items-center"
-            onPress={handleAddTask}
-          >
-            <Text className="text-white font-bold text-lg">Add Task</Text>
-          </TouchableOpacity>
-        </SafeAreaView>
-      </View>
-    </Modal>
-  );
-};
-
-const styles = StyleSheet.create({
-  safeArea: { paddingTop: Platform.OS === 'web' ? 50 : 0 },
-});
-
-export default AddTaskModal;
 </sagawalkArtifact>
 
 <sagawalkArtifact type="folder" filePath="app/screens"/>
 
-<sagawalkArtifact type="file" filePath="app/screens/HomeScreen.tsx">
+<sagawalkArtifact type="file" filePath="app/screens/AuthScreen.tsx">
 import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, SafeAreaView, Platform, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, SafeAreaView, Platform, StyleSheet, Alert, KeyboardAvoidingView } from 'react-native';
+import { useAuthActions } from "@convex-dev/auth/react";
 import { Ionicons } from '@expo/vector-icons';
-import TaskCard from '../components/TaskCard';
-import AddTaskModal from '../components/AddTaskModal';
-import { Task } from '../types/Task';
 
-const HomeScreen: React.FC = () => {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [showAddModal, setShowAddModal] = useState(false);
+const AuthScreen: React.FC = () => {
+  const { signIn } = useAuthActions();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [flow, setFlow] = useState<"signIn" | "signUp">("signIn");
+  const [loading, setLoading] = useState(false);
 
-  const addTask = (taskData: Omit<Task, 'id' | 'createdAt'>) => {
-    const newTask: Task = {
-      ...taskData,
-      id: Date.now().toString(),
-      createdAt: new Date(),
-    };
-    setTasks([newTask, ...tasks]);
+  const handleSubmit = async () => {
+    if (!email || !password) {
+      Alert.alert("Error", "Please fill in all fields");
+      return;
+    }
+    setLoading(true);
+    try {
+      await signIn("password", { email, password, flow });
+    } catch (error: any) {
+      Alert.alert("Auth Error", error.message || "Something went wrong");
+    } finally {
+      setLoading(false);
+    }
   };
-
-  const toggleComplete = (id: string) => {
-    setTasks(tasks.map(task => 
-      task.id === id ? { ...task, completed: !task.completed } : task
-    ));
-  };
-
-  const deleteTask = (id: string) => {
-    setTasks(tasks.filter(task => task.id !== id));
-  };
-
-  const completedCount = tasks.filter(task => task.completed).length;
-  const totalCount = tasks.length;
 
   return (
-    <View className="flex-1 bg-gray-100">
+    <View className="flex-1 bg-white">
+      <SafeAreaView style={styles.safeArea} className="flex-1">
+        <KeyboardAvoidingView 
+          behavior={Platform.OS === "ios" ? "padding" : "height"} 
+          className="flex-1 px-6 justify-center"
+        >
+          <View className="items-center mb-10">
+            <View className="bg-blue-500 p-4 rounded-3xl mb-4">
+              <Ionicons name="checkmark-done" size={40} color="white" />
+            </View>
+            <Text className="text-3xl font-bold text-gray-900">SagaTodo</Text>
+            <Text className="text-gray-500 mt-2">Organize your life simply</Text>
+          </View>
+
+          <View className="space-y-4">
+            <View>
+              <Text className="text-gray-700 font-semibold mb-2 ml-1">Email</Text>
+              <TextInput
+                className="bg-gray-100 p-4 rounded-xl text-gray-900 border border-transparent focus:border-blue-500"
+                placeholder="you@example.com"
+                value={email}
+                onChangeText={setEmail}
+                autoCapitalize="none"
+                keyboardType="email-address"
+              />
+            </View>
+
+            <View className="mt-4">
+              <Text className="text-gray-700 font-semibold mb-2 ml-1">Password</Text>
+              <TextInput
+                className="bg-gray-100 p-4 rounded-xl text-gray-900 border border-transparent focus:border-blue-500"
+                placeholder="••••••••"
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+              />
+            </View>
+
+            <TouchableOpacity
+              onPress={handleSubmit}
+              disabled={loading}
+              className={`bg-blue-500 p-4 rounded-xl items-center mt-6 ${loading ? 'opacity-70' : ''}`}
+            >
+              <Text className="text-white font-bold text-lg">
+                {loading ? "Please wait..." : flow === "signIn" ? "Sign In" : "Create Account"}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              onPress={() => setFlow(flow === "signIn" ? "signUp" : "signIn")}
+              className="mt-4 items-center"
+            >
+              <Text className="text-blue-500 font-medium">
+                {flow === "signIn" ? "Need an account? Sign Up" : "Already have an account? Sign In"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  safeArea: {
+    paddingTop: Platform.OS === 'web' ? 59 : 0,
+    paddingBottom: Platform.OS === 'web' ? 34 : 0,
+  },
+});
+
+export default AuthScreen;
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/screens/TodoScreen.tsx">
+import React, { useState } from 'react';
+import { View, Text, TextInput, TouchableOpacity, FlatList, SafeAreaView, Platform, StyleSheet, Keyboard } from 'react-native';
+import { useQuery, useMutation } from "convex/react";
+import { useAuthActions } from "@convex-dev/auth/react";
+import { api } from "../../convex/_generated/api";
+import { Ionicons } from '@expo/vector-icons';
+
+const TodoScreen: React.FC = () => {
+  const [text, setText] = useState("");
+  const todos = useQuery(api.todos.list);
+  const createTodo = useMutation(api.todos.create);
+  const toggleTodo = useMutation(api.todos.toggle);
+  const removeTodo = useMutation(api.todos.remove);
+  const { signOut } = useAuthActions();
+
+  const handleAddTodo = async () => {
+    if (!text.trim()) return;
+    try {
+      await createTodo({ text });
+      setText("");
+      Keyboard.dismiss();
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  return (
+    <View className="flex-1 bg-gray-50">
       <SafeAreaView style={styles.safeArea} className="flex-1">
         {/* Header */}
-        <View className="px-5 py-4 border-b border-gray-200 bg-white">
-          <View className="flex-row justify-between items-center">
-            <View>
-              <Text className="text-3xl font-bold text-gray-800">My Tasks</Text>
-              <Text className="text-gray-600 text-sm">
-                {completedCount} of {totalCount} completed
-              </Text>
-            </View>
-            <TouchableOpacity
-              className="bg-blue-500 rounded-full p-3"
-              onPress={() => setShowAddModal(true)}
+        <View className="px-6 py-4 flex-row justify-between items-center bg-white border-b border-gray-100">
+          <View>
+            <Text className="text-2xl font-bold text-gray-900">My Tasks</Text>
+            <Text className="text-gray-500">{todos?.length || 0} items remaining</Text>
+          </View>
+          <TouchableOpacity onPress={() => signOut()} className="p-2 bg-gray-100 rounded-full">
+            <Ionicons name="log-out-outline" size={24} color="#ef4444" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Input Area */}
+        <View className="p-6">
+          <View className="flex-row items-center bg-white rounded-2xl shadow-sm border border-gray-100 pr-2">
+            <TextInput
+              className="flex-1 p-4 text-gray-900 text-lg"
+              placeholder="What needs to be done?"
+              value={text}
+              onChangeText={setText}
+              onSubmitEditing={handleAddTodo}
+            />
+            <TouchableOpacity 
+              onPress={handleAddTodo}
+              className="bg-blue-500 w-10 h-10 rounded-xl items-center justify-center"
             >
-              <Ionicons name="add" size={24} color="white" />
+              <Ionicons name="add" size={28} color="white" />
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* Task List */}
+        {/* Todo List */}
         <FlatList
-          data={tasks}
-          keyExtractor={(item) => item.id}
+          data={todos}
+          keyExtractor={(item) => item._id}
+          contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 100 }}
           renderItem={({ item }) => (
-            <TaskCard
-              task={item}
-              onToggleComplete={toggleComplete}
-              onDelete={deleteTask}
-            />
-          )}
-          contentContainerStyle={{ padding: 20 }}
-          ListEmptyComponent={
-            <View className="flex-1 items-center justify-center mt-20">
-              <Ionicons name="checkmark-done-circle" size={64} color="#d1d5db" />
-              <Text className="text-gray-500 text-lg mt-4">No tasks yet</Text>
-              <Text className="text-gray-400 text-sm">Add your first task to get started</Text>
-            </View>
-          }
-        />
+            <View className="flex-row items-center bg-white p-4 rounded-2xl mb-3 shadow-sm border border-gray-50">
+              <TouchableOpacity 
+                onPress={() => toggleTodo({ id: item._id })}
+                className={`w-7 h-7 rounded-full border-2 items-center justify-center ${
+                  item.completed ? 'bg-green-500 border-green-500' : 'border-gray-300'
+                }`}
+              >
+                {item.completed && <Ionicons name="checkmark" size={18} color="white" />}
+              </TouchableOpacity>
+              
+              <Text 
+                className={`flex-1 ml-4 text-lg text-gray-800 ${item.completed ? 'line-through text-gray-400' : ''}`}
+              >
+                {item.text}
+              </Text>
 
-        {/* Add Task Modal */}
-        <AddTaskModal
-          visible={showAddModal}
-          onClose={() => setShowAddModal(false)}
-          onAddTask={addTask}
+              <TouchableOpacity onPress={() => removeTodo({ id: item._id })} className="ml-2">
+                <Ionicons name="trash-outline" size={22} color="#94a3b8" />
+              </TouchableOpacity>
+            </View>
+          )}
+          ListEmptyComponent={() => (
+            <View className="mt-20 items-center opacity-40">
+              <Ionicons name="list" size={80} color="#cbd5e1" />
+              <Text className="text-xl font-medium mt-4 text-gray-500">No tasks yet</Text>
+            </View>
+          )}
         />
       </SafeAreaView>
     </View>
@@ -353,88 +396,66 @@ const HomeScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  safeArea: { paddingTop: Platform.OS === 'web' ? 50 : 0 },
+  safeArea: {
+    paddingTop: Platform.OS === 'web' ? 59 : 0,
+    paddingBottom: Platform.OS === 'web' ? 34 : 0,
+  },
 });
 
-export default HomeScreen;
-</sagawalkArtifact>
-
-<sagawalkArtifact type="folder" filePath="app/navigation"/>
-
-<sagawalkArtifact type="file" filePath="app/navigation/AppNavigator.tsx">
-import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import HomeScreen from '../screens/HomeScreen';
-
-export type RootStackParamList = {
-  Home: undefined;
-};
-
-const Stack = createNativeStackNavigator<RootStackParamList>();
-
-const AppNavigator: React.FC = () => {
-  return (
-    <NavigationContainer>
-      <Stack.Navigator 
-        initialRouteName="Home"
-        screenOptions={{
-          headerShown: false,
-        }}
-      >
-        <Stack.Screen 
-          name="Home" 
-          component={HomeScreen} 
-        />
-      </Stack.Navigator>
-    </NavigationContainer>
-  );
-};
-
-export default AppNavigator;
+export default TodoScreen;
 </sagawalkArtifact>
 
 <sagawalkArtifact type="file" filePath="App.tsx">
 import React from 'react';
-import { StatusBar, View } from 'react-native';
-import AppNavigator from './app/navigation/AppNavigator';
-import './global.css'; // IMPORTANT: Required for NativeWind/Tailwind to work
+import { StatusBar, View, ActivityIndicator } from 'react-native';
+import { ConvexReactClient, Authenticated, Unauthenticated, AuthLoading } from "convex/react";
+import { ConvexAuthProvider } from "@convex-dev/auth/react";
+import AuthScreen from './app/screens/AuthScreen';
+import TodoScreen from './app/screens/TodoScreen';
+import { UserInitializer } from './app/components/UserInitializer';
+import './global.css';
+
+// Replace with your actual Convex URL if using this outside the sandbox
+const convex = new ConvexReactClient(process.env.EXPO_PUBLIC_CONVEX_URL || "");
 
 export default function App() {
   return (
-    <View className="flex-1 bg-gray-100">
-      <StatusBar 
-        translucent={true} 
-        backgroundColor="transparent" 
-        barStyle="dark-content" 
-      />
-      <AppNavigator />
+    <View className="flex-1">
+      <StatusBar translucent backgroundColor="transparent" barStyle="dark-content" />
+      <ConvexAuthProvider client={convex}>
+        <AuthLoading>
+          <View className="flex-1 items-center justify-center bg-white">
+            <ActivityIndicator size="large" color="#3b82f6" />
+          </View>
+        </AuthLoading>
+
+        <Unauthenticated>
+          <AuthScreen />
+        </Unauthenticated>
+
+        <Authenticated>
+          <UserInitializer>
+            <TodoScreen />
+          </UserInitializer>
+        </Authenticated>
+      </ConvexAuthProvider>
     </View>
   );
 }
 </sagawalkArtifact>
 
-## TaskFlow - To-Do App
+### Architecture Summary
 
-I've created a complete to-do application called "TaskFlow" that uses the PodcastPlayerCard component design as the foundation for task cards. Here's what I've built:
-
-### Key Features:
-1. **Task Management**: Add, complete, and delete tasks
-2. **Priority System**: Low, medium, and high priority tasks with color-coded indicators
-3. **Task Cards**: Customized version of the PodcastPlayerCard design
-4. **Progress Tracking**: Visual progress bars showing completion status
-5. **Add Task Modal**: Clean interface for adding new tasks
-
-### Architecture:
-- **Components**: TaskCard (based on PodcastPlayerCard), AddTaskModal
-- **Screens**: HomeScreen with task list and management
-- **Types**: Task interface with priority levels
-- **Navigation**: Single-screen app with modal for adding tasks
-
-### Design Integration:
-- Used the PodcastPlayerCard structure for task cards
-- Maintained the gradient header, progress bar, and control layout
-- Adapted colors and icons for task management context
-- Preserved the rounded corners, shadows, and spacing patterns
-
-The app provides a clean, modern to-do experience with the premium design aesthetic from the component library.
+1.  **Backend (Convex)**: 
+    - Real-time data sync with queries and mutations.
+    - Full-featured auth system using `convex-dev/auth`.
+    - Protected data access: Users can only see and manage their own tasks.
+2.  **Frontend (React Native & Expo)**:
+    - **NativeWind (Tailwind CSS)**: Used for responsive, utility-based styling.
+    - **Edge-to-Edge Design**: Correctly handles status bar translucency and safe areas for mobile and web preview.
+    - **Modular Structure**: Logic is split into screens, components, and backend functions.
+3.  **Authentication Flow**:
+    - The app checks for a session via `AuthLoading`.
+    - Shows `AuthScreen` for new users (Email/Password sign up/in).
+    - `UserInitializer` ensures a user document exists in the database once logged in.
+    - `TodoScreen` provides a reactive task management experience.
