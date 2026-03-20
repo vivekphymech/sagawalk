@@ -1,23 +1,48 @@
-import React, { useState, useEffect } from 'react';
-import { RefreshCw } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { RefreshCw, AlertTriangle, Wrench, X } from 'lucide-react';
 
-export default function PhonePreview({ previewUrl, isGenerating }) {
+export default function PhonePreview({ previewUrl, isGenerating, buildError, onFixError }) {
     const [iframeKey, setIframeKey] = useState(0);
     // Status bar mode: 'light' = white icons, 'dark' = black icons
     // Default to light (white icons) as most apps have dark/colored headers
     const [statusBarMode, setStatusBarMode] = useState('light');
+    // Runtime errors captured from the iframe via postMessage
+    const [runtimeErrors, setRuntimeErrors] = useState([]);
+    const [showErrorDetails, setShowErrorDetails] = useState(false);
 
     const handleReload = () => {
         setIframeKey(prev => prev + 1);
+        setRuntimeErrors([]); // Clear errors on reload
     };
 
-    // Listen for messages from the iframe to set status bar style
+    // Bump iframeKey when previewUrl changes (new generation completed)
+    useEffect(() => {
+        if (previewUrl) {
+            setIframeKey(prev => prev + 1);
+            setRuntimeErrors([]); // Clear errors for new app
+        }
+    }, [previewUrl]);
+
+    // Listen for messages from the iframe (status bar + runtime errors)
     useEffect(() => {
         const handleMessage = (event) => {
-            if (event.data && event.data.type === 'STATUS_BAR_STYLE') {
-                // 'light-content' = white icons (for dark backgrounds)
-                // 'dark-content' = black icons (for light backgrounds)
+            if (!event.data || !event.data.type) return;
+
+            if (event.data.type === 'STATUS_BAR_STYLE') {
                 setStatusBarMode(event.data.style === 'dark-content' ? 'dark' : 'light');
+            }
+
+            if (event.data.type === 'APP_RUNTIME_ERROR' && event.data.error) {
+                const errMsg = event.data.error.message || 'Unknown error';
+                // De-duplicate: don't add the same error message twice
+                setRuntimeErrors(prev => {
+                    if (prev.some(e => e.message === errMsg)) return prev;
+                    return [...prev, {
+                        message: errMsg,
+                        stack: event.data.error.stack || '',
+                        timestamp: Date.now()
+                    }].slice(-5); // Keep last 5 errors max
+                });
             }
         };
 
@@ -33,6 +58,9 @@ export default function PhonePreview({ previewUrl, isGenerating }) {
     const SCALE = 0.705;       // 852 × 0.705 ≈ 600px, 393 × 0.705 ≈ 277px
     const PHONE_WIDTH = Math.round(IFRAME_WIDTH * SCALE);   // ~277px
     const PHONE_HEIGHT = Math.round(IFRAME_HEIGHT * SCALE); // ~600px
+
+    // Combine all error text for the "Fix" action
+    const allErrorText = runtimeErrors.map(e => e.message).join('\n');
 
     return (
         <div className="relative group">
@@ -89,10 +117,30 @@ export default function PhonePreview({ previewUrl, isGenerating }) {
                     </div>
 
                     {/* App Content - fills entire screen, app extends behind status bar */}
-                    {previewUrl ? (
+                    {buildError ? (
+                        <div className="flex flex-col items-center justify-center h-full bg-gradient-to-br from-[#1a0808] to-[#2a1010] text-center p-6">
+                            <div className="w-14 h-14 mb-5 rounded-2xl bg-red-500/15 border border-red-500/30 flex items-center justify-center">
+                                <AlertTriangle className="w-7 h-7 text-red-400" />
+                            </div>
+                            <h3 className="text-white font-semibold text-base mb-2">Build Error</h3>
+                            <p className="text-red-300/60 text-xs mb-4">Something went wrong during build</p>
+                            <div className="w-full bg-red-950/40 border border-red-500/20 rounded-lg p-3 mb-5 max-h-40 overflow-y-auto text-left">
+                                <pre className="text-red-200/80 text-[10px] font-mono whitespace-pre-wrap break-words leading-relaxed">
+                                    {buildError}
+                                </pre>
+                            </div>
+                            <button
+                                onClick={() => onFixError && onFixError(buildError)}
+                                className="px-5 py-2.5 bg-white text-black text-xs font-bold rounded-lg flex items-center gap-2 hover:bg-gray-200 transition-all active:scale-95 shadow-lg"
+                            >
+                                <Wrench size={14} />
+                                Look into this issue
+                            </button>
+                        </div>
+                    ) : previewUrl ? (
                         <iframe
                             key={`${previewUrl}-${iframeKey}`}
-                            src={previewUrl}
+                            src={`${previewUrl}${previewUrl.includes('?') ? '&' : '?'}t=${iframeKey}`}
                             className="border-none absolute top-0 left-0"
                             title="App Preview"
                             scrolling="no"
@@ -144,6 +192,61 @@ export default function PhonePreview({ previewUrl, isGenerating }) {
                                 <p className="text-gray-500 text-xs mt-2 font-light">
                                     Your app will appear here
                                 </p>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Runtime Error Banner - overlays the iframe, doesn't replace it */}
+                    {runtimeErrors.length > 0 && previewUrl && !buildError && (
+                        <div className="absolute bottom-0 left-0 right-0 z-50">
+                            {/* Error details panel (expandable) */}
+                            {showErrorDetails && (
+                                <div className="bg-black/95 backdrop-blur-md border-t border-red-500/30 p-3 max-h-48 overflow-y-auto">
+                                    <div className="flex items-center justify-between mb-2">
+                                        <span className="text-red-400 text-[10px] font-bold uppercase tracking-wider">
+                                            {runtimeErrors.length} Error{runtimeErrors.length > 1 ? 's' : ''} Detected
+                                        </span>
+                                        <button
+                                            onClick={() => setShowErrorDetails(false)}
+                                            className="text-white/50 hover:text-white"
+                                        >
+                                            <X size={12} />
+                                        </button>
+                                    </div>
+                                    {runtimeErrors.map((err, i) => (
+                                        <div key={i} className="bg-red-950/50 border border-red-500/15 rounded p-2 mb-1.5 last:mb-0">
+                                            <p className="text-red-200/80 text-[9px] font-mono leading-relaxed break-words">
+                                                {err.message}
+                                            </p>
+                                        </div>
+                                    ))}
+                                    <button
+                                        onClick={() => {
+                                            setShowErrorDetails(false);
+                                            onFixError && onFixError(allErrorText);
+                                        }}
+                                        className="mt-2 w-full py-2 bg-white text-black text-[10px] font-bold rounded flex items-center justify-center gap-1.5 hover:bg-gray-200 transition-all active:scale-[0.98]"
+                                    >
+                                        <Wrench size={11} />
+                                        Fix {runtimeErrors.length > 1 ? 'these errors' : 'this error'}
+                                    </button>
+                                </div>
+                            )}
+
+                            {/* Compact error indicator bar */}
+                            {!showErrorDetails && (
+                                <button
+                                    onClick={() => setShowErrorDetails(true)}
+                                    className="w-full bg-red-600/90 backdrop-blur-md py-2 px-3 flex items-center justify-between hover:bg-red-600 transition-colors"
+                                >
+                                    <div className="flex items-center gap-1.5">
+                                        <AlertTriangle size={11} className="text-white" />
+                                        <span className="text-white text-[10px] font-bold">
+                                            {runtimeErrors.length} runtime error{runtimeErrors.length > 1 ? 's' : ''}
+                                        </span>
+                                    </div>
+                                    <span className="text-white/70 text-[9px]">Tap to view</span>
+                                </button>
                             )}
                         </div>
                     )}

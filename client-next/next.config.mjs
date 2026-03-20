@@ -10,9 +10,13 @@ const nextConfig = {
         source: '/api/:path*',
         destination: process.env.BACKEND_URL
           ? `${process.env.BACKEND_URL}/api/:path*`
-          : 'http://localhost:5000/api/:path*'
+          : 'http://localhost:5000/api/:path*',
       }
     ];
+  },
+  // Next 14+ proxy timeout (prevents 60s stream timeouts)
+  experimental: {
+    proxyTimeout: 180000,
   }
 };
 

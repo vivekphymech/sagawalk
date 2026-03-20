@@ -16,7 +16,7 @@ import { projectService } from "@/services/projectService";
 import PhonePreview from "@/components/PhonePreview";
 import CodeViewer from "@/components/CodeViewer";
 import ComponentShowcase from "@/components/ComponentShowcase";
-import ConvexDatabaseViewer from "@/components/ConvexDatabaseViewer";
+
 import SagaWalkLogo from "@/components/SagaWalkLogo";
 
 // Component Library categories
@@ -51,8 +51,11 @@ function AiAppStudioInner() {
         isGenerating,
         currentRequestId,
         previewUrl,
+        setPreviewUrl,
         error,
         setError,
+        buildError,
+        setBuildError,
         handleprompt,
         currentConversationId,
         setCurrentConversationId,
@@ -60,6 +63,7 @@ function AiAppStudioInner() {
         isLoadingConversation,
         isRestoring,
         streamedFiles,
+        setStreamedFiles,
         convexEnabled,
         setConvexEnabled
     } = useGeneration();
@@ -160,6 +164,16 @@ function AiAppStudioInner() {
                     loadConversationFromHistory(conversationId, user);
                     sessionStorage.removeItem('tempProjectId'); // Clear temp ID when loading a real conversation
                 } else {
+                    // Check if user explicitly started a new chat (from History page)
+                    const shouldStartNew = sessionStorage.getItem('startNewChat');
+                    if (shouldStartNew) {
+                        sessionStorage.removeItem('startNewChat');
+                        setMessages([{ id: 1, role: "assistant", text: "Welcome! Let's build something beautiful. I'm here to help you create amazing mobile applications with just simple descriptions. What would you like to build today?" }]);
+                        setPreviewUrl(null);
+                        setStreamedFiles([]);
+                        setBuildError(null);
+                    }
+
                     let tempId = sessionStorage.getItem('tempProjectId');
                     if (!tempId) {
                         tempId = generateTempId();
@@ -420,17 +434,6 @@ function AiAppStudioInner() {
                                 <Code className="w-4 h-4" strokeWidth={2.5} />
                             </button>
 
-                            {/* Database - visible when Convex is connected */}
-                            {convexConnected && (
-                                <button
-                                    onClick={() => setViewMode('database')}
-                                    className="te-button px-3 py-2 text-xs font-bold flex items-center gap-1.5"
-                                    style={viewMode === 'database' ? { background: '#FF6B35', color: '#fff', boxShadow: '3px 3px 0 0 #000' } : {}}
-                                >
-                                    <Database className="w-4 h-4" strokeWidth={2.5} />
-                                    <span className="text-[9px]">DB</span>
-                                </button>
-                            )}
                         </div>
                     </div>
                 </div>
@@ -759,33 +762,47 @@ function AiAppStudioInner() {
                                     </span>
                                 </div>
 
-                                {/* Convex Toggle */}
+                                {/* Convex Toggle Button */}
                                 <button
                                     onClick={handleConvexToggle}
                                     disabled={convexLoading || isGenerating}
-                                    className={`te-button flex items-center gap-1.5 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider transition-all ${convexEnabled && convexConnected
-                                            ? 'bg-[#FF6B35] text-white border-[#FF6B35]'
+                                    className={`flex items-center gap-2 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-all duration-300 rounded-sm border ${
+                                        convexEnabled && convexConnected
+                                            ? 'bg-white text-black border-black shadow-[2px_2px_0px_rgba(0,0,0,1)] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[1px_1px_0px_rgba(0,0,0,1)]'
                                             : convexConnected
-                                                ? 'bg-white hover:bg-[#FFF5F0]'
-                                                : 'bg-white opacity-80'
+                                                ? 'bg-[#F5F5F5] text-[#888888] border-[#CCCCCC] shadow-[1px_1px_0px_rgba(0,0,0,0.1)] hover:bg-[#EAEAEA]'
+                                                : 'bg-white border-[#CCCCCC] opacity-80'
                                         }`}
                                     title={convexConnected ? (convexEnabled ? 'Convex Backend Active' : 'Click to enable Convex') : 'Connect your Convex account'}
                                 >
                                     {convexLoading ? (
-                                        <div className="w-3 h-3 border-2 border-current border-t-transparent animate-spin" style={{ borderRadius: 0 }} />
+                                        <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent animate-spin rounded-full" />
                                     ) : (
-                                        <Database className="w-3 h-3" strokeWidth={2.5} />
+                                        <Database className="w-3.5 h-3.5" strokeWidth={2.5} />
                                     )}
+                                    
                                     <span>
                                         {convexLoading
                                             ? 'CONNECTING'
                                             : convexConnected
-                                                ? (convexEnabled ? 'CONVEX ON' : 'CONVEX')
+                                                ? 'CONVEX'
                                                 : 'CONNECT CONVEX'
                                         }
                                     </span>
+
+                                    {/* Visual Toggle Switch (Pill) */}
                                     {convexConnected && (
-                                        <div className={`w-1.5 h-1.5 ${convexEnabled ? 'bg-white' : 'bg-[#00D9FF]'}`} />
+                                        <div 
+                                            className={`relative w-7 h-4 ml-1 rounded-full transition-colors duration-300 shadow-inner border border-black/10 ${
+                                                convexEnabled ? 'bg-[#FF8A00]' : 'bg-gray-300'
+                                            }`}
+                                        >
+                                            <div 
+                                                className={`absolute top-[1px] left-[1px] w-[12px] h-[12px] rounded-full shadow-sm transition-transform duration-300 bg-white ${
+                                                    convexEnabled ? 'translate-x-3' : 'translate-x-0'
+                                                }`} 
+                                            />
+                                        </div>
                                     )}
                                 </button>
 
@@ -944,15 +961,7 @@ function AiAppStudioInner() {
                 </div>
             )}
 
-            {/* Database Viewer */}
-            {viewMode === 'database' && convexConnected && (
-                <div className="fixed top-[53px] right-0 bottom-0 flex flex-col bg-[#FAF8F3] overflow-hidden z-20" style={{ left: chatWidth }}>
-                    <ConvexDatabaseViewer
-                        conversationId={currentConversationId}
-                        onClose={() => setViewMode('phone')}
-                    />
-                </div>
-            )}
+
 
             {/* Phone Preview - TE Grid Background */}
             {viewMode === 'phone' && (
@@ -964,6 +973,11 @@ function AiAppStudioInner() {
                         <PhonePreview
                             previewUrl={previewUrl}
                             isGenerating={isGenerating}
+                            buildError={buildError}
+                            onFixError={(errorMsg) => {
+                                setBuildError(null);
+                                setInput(`Fix this error:\n${errorMsg}`);
+                            }}
                         />
                     </div>
 

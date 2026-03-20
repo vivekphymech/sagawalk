@@ -128,7 +128,8 @@ const conversationService = {
         messages.push({
           id: doc.id,
           role: data.role,
-          content: data.content, // Raw AI response with XML
+          content: data.content, // Clean display text
+          rawResponse: data.rawResponse || null, // Full AI output with XML for recreation
           timestamp: data.timestamp,
           metadata: data.metadata
         });

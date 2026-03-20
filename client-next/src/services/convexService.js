@@ -176,31 +176,6 @@ class ConvexService {
         }
     }
 
-    // ==========================================
-    // Database Viewer (read-only proxy)
-    // ==========================================
-
-    /**
-     * Get list of tables in a Convex deployment
-     * @param {string} conversationId - Conversation/app ID
-     * @returns {Promise<{tables: Array, convexUrl: string}>}
-     */
-    async getTables(conversationId) {
-        return this._request(`/api/convex/projects/${conversationId}/tables`);
-    }
-
-    /**
-     * Get data from a specific table
-     * @param {string} conversationId - Conversation/app ID
-     * @param {string} tableName - Table name
-     * @param {number} [limit=50] - Max rows to return
-     * @returns {Promise<{data: Array, tableName: string}>}
-     */
-    async getTableData(conversationId, tableName, limit = 50) {
-        return this._request(
-            `/api/convex/projects/${conversationId}/tables/${encodeURIComponent(tableName)}?limit=${limit}`
-        );
-    }
 }
 
 export const convexService = new ConvexService();

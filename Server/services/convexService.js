@@ -529,25 +529,7 @@ class ConvexService {
         return projects;
     }
 
-    /**
-     * Get deployment info for proxying data requests
-     * Returns the deploy key needed to query the Convex deployment
-     * @param {string} userId - Firebase user ID
-     * @param {string} conversationId - Conversation/app ID
-     * @returns {Object} - { deployKey, deploymentUrl, convexUrl }
-     */
-    async getProjectDeploymentInfo(userId, conversationId) {
-        const projectData = await this.getProjectConvexData(userId, conversationId);
-        if (!projectData) {
-            throw new Error('No Convex project found for this conversation');
-        }
 
-        return {
-            deployKey: projectData.deployKey,
-            deploymentUrl: projectData.deploymentUrl,
-            convexUrl: projectData.convexUrl
-        };
-    }
 
     /**
      * Full setup flow: Create project → deployment → deploy key → store in Firestore
@@ -559,6 +541,28 @@ class ConvexService {
      */
     async setupProjectForApp(userId, appName, conversationId) {
         console.log(`[ConvexService] Setting up Convex project for app: ${appName}`);
+
+        // 0. Check if a project already exists for this conversation
+        if (conversationId) {
+            try {
+                const existingData = await this.getProjectConvexData(userId, conversationId);
+                if (existingData && existingData.deployKey && existingData.convexUrl) {
+                    console.log(`[ConvexService] Found existing project for conversation ${conversationId}: ${existingData.projectId}`);
+                    return {
+                        projectId: existingData.projectId,
+                        projectSlug: existingData.projectSlug,
+                        deploymentId: existingData.deploymentId,
+                        deploymentUrl: existingData.deploymentUrl,
+                        deployKey: existingData.deployKey, // This is already decrypted by getProjectConvexData
+                        convexUrl: existingData.convexUrl,
+                        appName: existingData.appName,
+                        isUpdate: true
+                    };
+                }
+            } catch (err) {
+                console.warn(`[ConvexService] Could not check existing project data, creating new one:`, err.message);
+            }
+        }
 
         // 1. Create project (may include deployment info)
         const project = await this.createProject(userId, `sagawalk-${appName}`);
@@ -592,7 +596,8 @@ class ConvexService {
             deploymentUrl: deploymentUrl,
             deployKey: deployKey,
             convexUrl: deploymentUrl,
-            appName: appName
+            appName: appName,
+            isUpdate: false
         };
 
         // 4. Store everything encrypted in Firestore

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { conversationService, messageService } from '@/services/firestoreService';
 import { projectService } from '@/services/projectService';
@@ -15,10 +15,14 @@ export const GenerationProvider = ({ children }) => {
   const [messages, setMessages] = useState([
     { id: 1, role: "assistant", text: "Welcome! Let's build something beautiful. I'm here to help you create amazing mobile applications with just simple descriptions. What would you like to build today?" }
   ]);
+  const messagesRef = useRef(messages);
+  // Keep ref in sync with state
+  useEffect(() => { messagesRef.current = messages; }, [messages]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [currentRequestId, setCurrentRequestId] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [error, setError] = useState(null);
+  const [buildError, setBuildError] = useState(null);
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [currentConversationId, setCurrentConversationId] = useState(null);
   const [streamedFiles, setStreamedFiles] = useState([]);
@@ -27,6 +31,7 @@ export const GenerationProvider = ({ children }) => {
 
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
+  const restoreAbortRef = useRef(null); // Abort stale restorations
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -42,6 +47,14 @@ export const GenerationProvider = ({ children }) => {
   }, []);
 
   const restoreProjectState = async (conversationId, user) => {
+    // Abort any previous restoration to prevent stale URLs from overwriting current state
+    if (restoreAbortRef.current) {
+      restoreAbortRef.current.abort();
+      console.log('🚫 Aborted previous project restoration');
+    }
+    const abortController = new AbortController();
+    restoreAbortRef.current = abortController;
+
     console.log('🔄 Restoring project state for conversation:', conversationId);
     setIsRestoring(true);
     try {
@@ -51,7 +64,8 @@ export const GenerationProvider = ({ children }) => {
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
-        }
+        },
+        signal: abortController.signal
       });
 
       if (!response.ok) throw new Error('Failed to restore project');
@@ -64,6 +78,12 @@ export const GenerationProvider = ({ children }) => {
         const { done, value } = await reader.read();
         if (done) break;
 
+        // Check if aborted between reads
+        if (abortController.signal.aborted) {
+          reader.cancel();
+          return;
+        }
+
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop();
@@ -72,7 +92,7 @@ export const GenerationProvider = ({ children }) => {
           if (line.startsWith('data: ')) {
             try {
               const data = JSON.parse(line.slice(6));
-              if (data.type === 'complete') {
+              if (data.type === 'complete' && !abortController.signal.aborted) {
                 console.log('✅ Project state restored:', data.expoUrl);
                 setPreviewUrl(data.expoUrl);
               }
@@ -83,9 +103,16 @@ export const GenerationProvider = ({ children }) => {
         }
       }
     } catch (err) {
+      if (err.name === 'AbortError') {
+        console.log('🚫 Project restoration aborted (new chat or prompt started)');
+        return;
+      }
       console.error('❌ Error restoring project:', err);
     } finally {
-      setIsRestoring(false);
+      // Only clear restoring state if THIS controller is still the current one
+      if (restoreAbortRef.current === abortController) {
+        setIsRestoring(false);
+      }
     }
   };
 
@@ -103,6 +130,11 @@ export const GenerationProvider = ({ children }) => {
           role: msg.role,
           text: msg.content,
           content: msg.content,
+          // Restore structured display data for proper chat formatting
+          introText: msg.introText || '',
+          conclusionText: msg.conclusionText || '',
+          processingSteps: msg.processingSteps || [],
+          expoUrl: msg.appGenerated?.expoUrl || null,
           timestamp: msg.timestamp,
           isComplete: true
         }));
@@ -144,7 +176,16 @@ export const GenerationProvider = ({ children }) => {
     setMessages(prev => [...prev, userMessage]);
     setIsGenerating(true);
     setError(null);
+    setBuildError(null); // Clear previous build errors
+    setPreviewUrl(null); // Clear preview to show loading state and force a clean reload
     setStreamedFiles([]); // Reset streamed files for new generation
+
+    // Abort any background restoration so it can't overwrite our new previewUrl
+    if (restoreAbortRef.current) {
+      restoreAbortRef.current.abort();
+      restoreAbortRef.current = null;
+      setIsRestoring(false);
+    }
 
     let conversationIdToUse = currentConversationId;
 
@@ -352,6 +393,7 @@ export const GenerationProvider = ({ children }) => {
                   ));
                   break;
                 case 'convex_error':
+                  setBuildError(data.details || data.message || 'Convex deployment error');
                   setMessages(prev => prev.map(msg =>
                     msg.id === assistantMessageId
                       ? {
@@ -381,37 +423,43 @@ export const GenerationProvider = ({ children }) => {
                       : msg
                   ));
                   if (conversationIdToUse) {
+                    // Use setTimeout to let React finish updating state first
                     setTimeout(() => {
-                      setMessages(currentMessages => {
-                        const currentMsg = currentMessages.find(msg => msg.id === assistantMessageId);
-                        if (currentMsg) {
-                          const cleanResponse = currentMsg.text || '';
-                          messageService.addMessage(conversationIdToUse, {
-                            role: 'assistant',
-                            content: cleanResponse,
-                            metadata: {
-                              model: 'gemini-2.5-flash',
-                              responseTime: Date.now() - parseInt(assistantMessageId),
-                              streamedLength: currentMsg.text?.length || 0,
-                              completeLength: cleanResponse.length
-                            },
-                            appGenerated: {
-                              isComplete: true,
-                              generationTime: Date.now() - parseInt(assistantMessageId),
-                              expoUrl: data.expoUrl
-                            }
-                          }).then(() => {
-                            conversationService.updateConversation(conversationIdToUse, {
-                              hasGeneratedApp: true
-                            });
+                      // Read the final message state WITHOUT using setMessages to avoid React 18 double-invocation
+                      const currentMsg = messagesRef.current.find(msg => msg.id === assistantMessageId);
+                      if (currentMsg && !currentMsg._saved) {
+                        // Mark as saved to prevent duplicate saves
+                        currentMsg._saved = true;
+                        const cleanResponse = currentMsg.text || '';
+                        messageService.addMessage(conversationIdToUse, {
+                          role: 'assistant',
+                          content: cleanResponse,
+                          rawResponse: data.fullResponse || '',
+                          introText: currentMsg.introText || '',
+                          conclusionText: currentMsg.conclusionText || '',
+                          processingSteps: currentMsg.processingSteps || [],
+                          metadata: {
+                            model: 'gemini-2.5-flash',
+                            responseTime: Date.now() - parseInt(assistantMessageId),
+                            streamedLength: currentMsg.text?.length || 0,
+                            completeLength: cleanResponse.length
+                          },
+                          appGenerated: {
+                            isComplete: true,
+                            generationTime: Date.now() - parseInt(assistantMessageId),
+                            expoUrl: data.expoUrl
+                          }
+                        }).then(() => {
+                          conversationService.updateConversation(conversationIdToUse, {
+                            hasGeneratedApp: true
                           });
-                        }
-                        return currentMessages;
-                      });
-                    }, 100);
+                        });
+                      }
+                    }, 200);
                   }
                   break;
                 case 'error':
+                  setBuildError(data.message || 'An error occurred during build');
                   setMessages(prev => prev.map(msg =>
                     msg.id === assistantMessageId
                       ? { ...msg, text: data.message, isStreaming: false, isError: true }
@@ -443,8 +491,11 @@ export const GenerationProvider = ({ children }) => {
     isGenerating,
     currentRequestId,
     previewUrl,
+    setPreviewUrl,
     error,
     setError,
+    buildError,
+    setBuildError,
     isOnline,
     handleprompt,
     currentConversationId,
@@ -453,6 +504,7 @@ export const GenerationProvider = ({ children }) => {
     isLoadingConversation,
     isRestoring,
     streamedFiles,
+    setStreamedFiles,
     convexEnabled,
     setConvexEnabled
   };

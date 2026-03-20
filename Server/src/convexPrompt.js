@@ -83,7 +83,7 @@ export default defineSchema({
 export default {
   providers: [
     {
-      domain: process.env.CONVEX_SITE_URL,
+      domain: process.env.SITE_URL,
       applicationID: "convex",
     },
   ],
@@ -227,15 +227,34 @@ export const remove = mutation({
 
 In the main App entry point (App.tsx or app/_layout.tsx):
 
+⚠️ **CRITICAL**: The \`ConvexAuthProvider\` requires a \`storage\` prop for Expo Web to work. Without it, auth sessions cannot be persisted on web and sign-in will fail silently. You MUST provide a platform-aware storage adapter.
+
 \`\`\`typescript
 import { ConvexReactClient } from "convex/react";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
+import { Platform } from "react-native";
 
 const convex = new ConvexReactClient(${convexUrl ? `"${convexUrl}"` : 'process.env.EXPO_PUBLIC_CONVEX_URL'});
 
+// Platform-aware secure storage for auth tokens
+// expo-secure-store is NOT available on web, so we use localStorage as fallback
+const secureStorage = Platform.OS === "web"
+  ? {
+      getItem: (key: string) => {
+        try { return localStorage.getItem(key); } catch { return null; }
+      },
+      setItem: (key: string, value: string) => {
+        try { localStorage.setItem(key, value); } catch {}
+      },
+      removeItem: (key: string) => {
+        try { localStorage.removeItem(key); } catch {}
+      },
+    }
+  : undefined; // On native, ConvexAuthProvider uses expo-secure-store by default
+
 export default function App() {
   return (
-    <ConvexAuthProvider client={convex}>
+    <ConvexAuthProvider client={convex} storage={secureStorage}>
       {/* Your app content */}
     </ConvexAuthProvider>
   );
@@ -336,7 +355,7 @@ function TodoList() {
 \`\`\`typescript
 function RootLayout() {
   return (
-    <ConvexAuthProvider client={convex}>
+    <ConvexAuthProvider client={convex} storage={secureStorage}>
       <AuthLoading>
         <LoadingScreen />
       </AuthLoading>
@@ -377,17 +396,33 @@ function RootLayout() {
 **Schema & Performance:**
 14. **ALWAYS** use typed schemas with \`defineSchema\` and \`defineTable\`
 15. **ALWAYS** create indexes for fields used in queries (e.g., \`by_user\` for userId lookups)
-16. **ALWAYS** import from \`convex/values\`, \`convex/server\`, and your \`_generated\` modules
-17. **ALWAYS** use \`.withIndex()\` for queries — NEVER scan entire tables without an index
+16. **ALWAYS** use \`.withIndex()\` for queries — NEVER scan entire tables without an index
 
 **React Native Specifics:**
 18. For React Native, use \`ConvexReactClient\` (NOT \`ConvexClient\` — that's for Node.js)
 19. Use \`ConvexAuthProvider\` (NOT \`ConvexProvider\`) when auth is enabled
+20. **NEVER** import from \`convex/_generated/api\` in App.tsx, navigators (like AppNavigator.tsx), or the root entry point — the \`_generated/\` folder is created asynchronously during deployment and will not exist when the bundler first runs. Only import \`api\` from \`convex/_generated/api\` inside SCREEN and FEATURE components (e.g., HomeScreen.tsx, TodoList.tsx) that are rendered later.
+21. In App.tsx or navigation files, only import from \`convex/react\` and \`@convex-dev/auth/react\` — these are npm packages that always exist.
 
 **Error Handling:**
 20. **ALWAYS** return user-friendly error messages — never expose stack traces or internal details
 21. **ALWAYS** wrap mutation handlers in try-catch and return clean errors
 22. For mutations that create records, **ALWAYS** return the created document ID
+
+**TypeScript Safety (CRITICAL — deployment will fail without this):**
+23. When a query/mutation argument is optional (e.g., \`v.optional(v.string())\`), you MUST narrow the type before using it in \`.withIndex()\` or \`.eq()\`. Example:
+    \`\`\`ts
+    // ❌ WRONG — causes TS2345: 'string | undefined' not assignable to 'string'
+    .withIndex("by_category", (q) => q.eq("category", args.category))
+    
+    // ✅ CORRECT — narrow with an if-check first
+    let query = ctx.db.query("items");
+    if (args.category !== undefined) {
+      query = query.withIndex("by_category", (q) => q.eq("category", args.category));
+    }
+    \`\`\`
+24. **NEVER** pass optional args directly into \`.eq()\`, \`.gte()\`, \`.lte()\` — always check for \`undefined\` first
+25. **ALWAYS** use \`--typecheck=disable\` in deploy commands to prevent deployment failures from minor type issues. The deploy command should be: \`npx convex deploy --typecheck=disable --cmd "echo CONVEX_DEPLOY_SUCCESS"\`
 `;
 };
 

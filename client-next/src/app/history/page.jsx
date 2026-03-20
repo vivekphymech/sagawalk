@@ -236,13 +236,17 @@ export default function History() {
         }
     };
 
-    // Handle new conversation (navigate to AppBuilder)
+    // Handle new conversation (navigate to AppBuilder with fresh state)
     const handleNewConversation = () => {
+        sessionStorage.setItem('startNewChat', 'true');
+        sessionStorage.removeItem('tempProjectId');
         router.push('/appbuilder');
     };
 
-    // Handle back to AppBuilder
+    // Handle back to AppBuilder (also start fresh)
     const handleBackToApp = () => {
+        sessionStorage.setItem('startNewChat', 'true');
+        sessionStorage.removeItem('tempProjectId');
         router.push('/appbuilder');
     };
 

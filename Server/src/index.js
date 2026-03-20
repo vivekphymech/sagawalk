@@ -266,111 +266,7 @@ app.get('/api/convex/projects', authhandler, async (req, res) => {
   }
 });
 
-/**
- * GET /api/convex/projects/:conversationId/tables - Proxy to view Convex database tables
- * Uses stored deploy key to query the deployment — deploy key never exposed to client
- */
-app.get('/api/convex/projects/:conversationId/tables', authhandler, async (req, res) => {
-  const userId = req.user.uid;
-  const { conversationId } = req.params;
 
-  const rateCheck = convexRateLimiter.checkLimit(userId);
-  if (!rateCheck.allowed) {
-    return res.status(429).json({ error: 'Too many requests', resetIn: rateCheck.resetIn });
-  }
-
-  try {
-    // Get the encrypted deploy key from Firestore, verify ownership
-    const deploymentInfo = await convexService.getProjectDeploymentInfo(userId, conversationId);
-
-    // Query the Convex deployment for table list
-    // Using the Convex system tables API
-    const response = await fetch(`${deploymentInfo.deploymentUrl}/api/list_tables`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Convex ${deploymentInfo.deployKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({})
-    });
-
-    if (!response.ok) {
-      throw new Error(`Convex API returned ${response.status}`);
-    }
-
-    const tables = await response.json();
-    res.json({ tables, convexUrl: deploymentInfo.convexUrl });
-  } catch (error) {
-    console.error('[Convex] Tables query error:', error.message);
-    res.status(500).json({ error: 'Failed to fetch tables' });
-  }
-});
-
-/**
- * GET /api/convex/projects/:conversationId/tables/:tableName - Get data from a specific table
- */
-app.get('/api/convex/projects/:conversationId/tables/:tableName', authhandler, async (req, res) => {
-  const userId = req.user.uid;
-  const { conversationId, tableName } = req.params;
-  const limit = Math.min(parseInt(req.query.limit) || 50, 200); // Max 200 rows
-
-  const rateCheck = convexRateLimiter.checkLimit(userId);
-  if (!rateCheck.allowed) {
-    return res.status(429).json({ error: 'Too many requests', resetIn: rateCheck.resetIn });
-  }
-
-  // Validate table name (prevent injection)
-  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(tableName)) {
-    return res.status(400).json({ error: 'Invalid table name' });
-  }
-
-  try {
-    const deploymentInfo = await convexService.getProjectDeploymentInfo(userId, conversationId);
-
-    // Query documents from the table
-    const response = await fetch(`${deploymentInfo.deploymentUrl}/api/query`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Convex ${deploymentInfo.deployKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        path: `${tableName}:list`,
-        args: {},
-        format: 'json'
-      })
-    });
-
-    if (!response.ok) {
-      // If the specific query doesn't exist, try a generic approach
-      const fallbackResponse = await fetch(`${deploymentInfo.deploymentUrl}/api/query`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Convex ${deploymentInfo.deployKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          path: `_system:list_documents`,
-          args: { table: tableName, limit },
-          format: 'json'
-        })
-      });
-
-      if (!fallbackResponse.ok) {
-        throw new Error(`Failed to query table ${tableName}`);
-      }
-
-      const data = await fallbackResponse.json();
-      return res.json({ data, tableName });
-    }
-
-    const data = await response.json();
-    res.json({ data, tableName });
-  } catch (error) {
-    console.error(`[Convex] Table query error for ${tableName}:`, error.message);
-    res.status(500).json({ error: `Failed to fetch data from table ${tableName}` });
-  }
-});
 
 // Helper function to get files from sandbox
 async function getSandboxFiles(e2bManager) {
@@ -538,7 +434,27 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
   try {
     // Retrieve existing sandbox and history if available
     e2bparse = activeSandboxes.get(conversationId);
-    const history = chatHistories.get(conversationId) || [];
+    let history = chatHistories.get(conversationId) || [];
+
+    // Firestore fallback: load clean conversational context when in-memory Map is empty
+    // This handles server restarts and race conditions with recreation
+    if (history.length === 0 && conversationId && !conversationId.startsWith('temp_')) {
+      try {
+        console.log(`[STREAM-${requestId}] 📂 Loading history from Firestore for: ${conversationId}`);
+        const { messages } = await conversationService.getConversationForRecreation(conversationId);
+        if (messages && messages.length > 0) {
+          history = messages.map(msg => ({
+            role: msg.role === 'assistant' ? 'model' : msg.role,
+            parts: [{ text: msg.content }]  // Use clean content, NOT rawResponse — keeps tokens lean
+          }));
+          chatHistories.set(conversationId, history);
+          console.log(`[STREAM-${requestId}] ✅ Loaded ${history.length} messages from Firestore`);
+        }
+      } catch (firestoreErr) {
+        console.warn(`[STREAM-${requestId}] ⚠️ Firestore history load failed:`, firestoreErr.message);
+      }
+    }
+
     const isFirstMessage = history.length === 0;
     let fileContext = '';
 
@@ -780,10 +696,12 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
         // Deploy the AI-generated convex/ files from the sandbox
         convexDeployResult = await e2bparse.deployConvexBackend(
           convexProject.deployKey,
-          convexProject.convexUrl
+          convexProject.convexUrl,
+          convexProject.isUpdate
         );
 
         if (convexDeployResult.success) {
+
           res.write(`data: ${JSON.stringify({
             type: 'convex_deployed',
             message: 'Convex backend deployed successfully! ✅',
@@ -812,6 +730,84 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
     }
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Starting your app...', requestId })}\n\n`);
+
+    // Inject runtime error reporter into the app — catches errors inside the iframe
+    // and sends them to the parent window via postMessage so PhonePreview can display them
+    try {
+      await e2bparse.writeFile('/home/user/errorReporter.ts', `
+if (typeof window !== 'undefined' && window.parent !== window) {
+  // Known harmless warnings to ignore (React Native web quirks, deprecations)
+  const IGNORE_PATTERNS = [
+    'Cannot manually set color scheme',
+    'StyleSheet.setFlag',
+    'pointerEvents is deprecated',
+    'deprecated',
+    'DEPRECATED',
+    'findDOMNode',
+    'componentWillMount',
+    'componentWillReceiveProps',
+    'Each child in a list should have',
+    'Failed to parse source map',
+    'ResizeObserver loop',
+    'MutationObserver',
+    'Non-Error promise rejection'
+  ];
+  const shouldIgnore = (msg: string) => IGNORE_PATTERNS.some(p => msg.includes(p));
+  // Catch uncaught errors (only real ones)
+  window.onerror = (msg, src, line, col, err) => {
+    try {
+      const text = String(msg);
+      if (shouldIgnore(text)) return;
+      window.parent.postMessage({
+        type: 'APP_RUNTIME_ERROR',
+        error: {
+          message: text.substring(0, 500),
+          stack: err?.stack?.substring(0, 300) || '',
+          source: src ? src.split('/').pop() : ''
+        }
+      }, '*');
+    } catch(e) {}
+  };
+  // Catch unhandled promise rejections (only real ones)
+  window.addEventListener('unhandledrejection', (e) => {
+    try {
+      const msg = e.reason?.message || String(e.reason || 'Unhandled Promise Rejection');
+      if (shouldIgnore(msg)) return;
+      window.parent.postMessage({
+        type: 'APP_RUNTIME_ERROR',
+        error: {
+          message: msg.substring(0, 500),
+          stack: e.reason?.stack?.substring(0, 300) || ''
+        }
+      }, '*');
+    } catch(e2) {}
+  });
+  // Intercept console.error for FATAL errors only (e.g. Convex)
+  const _origErr = console.error;
+  console.error = (...args) => {
+    _origErr(...args);
+    try {
+      const text = args.map(a => typeof a === 'string' ? a : (a?.message || JSON.stringify(a))).join(' ');
+      if (shouldIgnore(text)) return;
+      if (text.includes('FATAL') || text.includes('Fatal') || text.includes('Invariant Violation')) {
+        window.parent.postMessage({
+          type: 'APP_RUNTIME_ERROR',
+          error: { message: text.substring(0, 500) }
+        }, '*');
+      }
+    } catch(e) {}
+  };
+}
+`);
+      // Prepend import into the app entry point
+      const currentIndex = await e2bparse.sandbox.files.read('/home/user/index.ts');
+      if (currentIndex && !currentIndex.includes('errorReporter')) {
+        await e2bparse.writeFile('/home/user/index.ts', `import './errorReporter';\n${currentIndex}`);
+        console.log(`[STREAM-${requestId}] ✅ Error reporter injected into app`);
+      }
+    } catch (errReporterErr) {
+      console.warn(`[STREAM-${requestId}] ⚠️ Could not inject error reporter:`, errReporterErr.message);
+    }
 
     // Start Expo
     const thexpourl = await e2bparse.startExpoAndGetUrl();
@@ -930,13 +926,59 @@ app.post('/api/recreate-app/:conversationId', authhandler, async (req, res) => {
         history.push({ role: "user", parts: [{ text: msg.content }] });
       } else if (msg.role === 'assistant') {
         history.push({ role: "model", parts: [{ text: msg.content }] });
-        // Only process AI responses for file generation
-        await e2bparse.processChunk(msg.content);
+        // Use rawResponse (full AI output with XML) for file parsing
+        // Fall back to content if rawResponse isn't available (older conversations)
+        const responseToProcess = msg.rawResponse || msg.content;
+        if (responseToProcess) {
+          await e2bparse.processChunk(responseToProcess);
+        }
       }
     }
     chatHistories.set(conversationId, history);
 
-    res.write(`data: ${JSON.stringify({ type: 'status', message: 'Installing dependencies...', requestId })}\n\n`);
+    // Deploy Convex backend if project data exists
+    res.write(`data: ${JSON.stringify({ type: 'status', message: 'Setting up backend...', requestId })}\n\n`);
+    try {
+      const convexProject = await convexService.setupProjectForApp(userId, 'recreated-app', conversationId);
+      if (convexProject && convexProject.deployKey) {
+        console.log(`[RECREATE-${requestId}] Deploying Convex backend (isUpdate: ${convexProject.isUpdate})...`);
+        await e2bparse.deployConvexBackend(
+          convexProject.deployKey,
+          convexProject.convexUrl,
+          convexProject.isUpdate
+        );
+        console.log(`[RECREATE-${requestId}] Convex backend deployed`);
+      }
+    } catch (convexErr) {
+      console.warn(`[RECREATE-${requestId}] Convex deploy skipped:`, convexErr.message);
+    }
+
+    res.write(`data: ${JSON.stringify({ type: 'status', message: 'Starting your app...', requestId })}\n\n`);
+
+    // Inject runtime error reporter (same as stream-prompt handler)
+    try {
+      await e2bparse.writeFile('/home/user/errorReporter.ts', `
+if (typeof window !== 'undefined' && window.parent !== window) {
+  const IGNORE_PATTERNS = ['Cannot manually set color scheme','StyleSheet.setFlag','pointerEvents is deprecated','deprecated','DEPRECATED','findDOMNode','componentWillMount','componentWillReceiveProps','Each child in a list should have','Failed to parse source map','ResizeObserver loop','MutationObserver','Non-Error promise rejection'];
+  const shouldIgnore = (msg: string) => IGNORE_PATTERNS.some(p => msg.includes(p));
+  window.onerror = (msg, src, line, col, err) => {
+    try { const text = String(msg); if (shouldIgnore(text)) return; window.parent.postMessage({ type: 'APP_RUNTIME_ERROR', error: { message: text.substring(0, 500), stack: err?.stack?.substring(0, 300) || '' }}, '*'); } catch(e) {}
+  };
+  window.addEventListener('unhandledrejection', (e) => {
+    try { const msg = e.reason?.message || String(e.reason || 'Unhandled Promise Rejection'); if (shouldIgnore(msg)) return; window.parent.postMessage({ type: 'APP_RUNTIME_ERROR', error: { message: msg.substring(0, 500), stack: e.reason?.stack?.substring(0, 300) || '' }}, '*'); } catch(e2) {}
+  });
+  const _origErr = console.error;
+  console.error = (...args) => { _origErr(...args); try { const text = args.map(a => typeof a === 'string' ? a : (a?.message || JSON.stringify(a))).join(' '); if (shouldIgnore(text)) return; if (text.includes('FATAL') || text.includes('Fatal') || text.includes('Invariant Violation')) { window.parent.postMessage({ type: 'APP_RUNTIME_ERROR', error: { message: text.substring(0, 500) }}, '*'); } } catch(e) {} };
+}
+`);
+      const currentIndex = await e2bparse.sandbox.files.read('/home/user/index.ts');
+      if (currentIndex && !currentIndex.includes('errorReporter')) {
+        await e2bparse.writeFile('/home/user/index.ts', `import './errorReporter';\n${currentIndex}`);
+        console.log(`[RECREATE-${requestId}] ✅ Error reporter injected into app`);
+      }
+    } catch (errReporterErr) {
+      console.warn(`[RECREATE-${requestId}] ⚠️ Could not inject error reporter:`, errReporterErr.message);
+    }
 
     // Start Expo
     const thexpourl = await e2bparse.startExpoAndGetUrl();

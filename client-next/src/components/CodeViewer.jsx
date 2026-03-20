@@ -234,6 +234,13 @@ const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating 
     fetchFiles();
   }, [conversationId]);
 
+  // Re-fetch full file list when generation completes
+  useEffect(() => {
+    if (!isGenerating && conversationId) {
+      fetchFiles();
+    }
+  }, [isGenerating]);
+
   useEffect(() => {
     // Re-highlight code when selected file changes
     if (selectedFile) {
