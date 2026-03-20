@@ -12,6 +12,7 @@ const { generateConvexContext } = require('./convexPrompt')
 const E2BManager = require('../parser/e2binteg')
 const MessageProcessor = require('../parser/messageProcessor')
 const HistorySummarizer = require('./historySummarizer')
+const artDirector = require('../RichUIPrompts/artDirector')
 const { convexService } = require('../services/convexService')
 const app = express();
 const fs = require('fs');
@@ -455,7 +456,15 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
       }
     }
 
-    const isFirstMessage = history.length === 0;
+    const isFirstMessage = history.length <= 1;
+    
+    // Crucial bugfix: If the client already saved this first message to Firestore, 
+    // history will have a length of 1 (containing just 'user' role).
+    // This causes Gemini to crash with consecutive 'user' messages. We clear it.
+    if (history.length === 1 && history[0].role === 'user') {
+        history = [];
+    }
+
     let fileContext = '';
 
     // If we have an active sandbox, get current files to provide context
@@ -606,12 +615,28 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
       console.log(`[STREAM-${requestId}] 💾 Token savings: ~${Math.ceil(optimizedHistory.savedMessages * 15000 / 4)} tokens`);
     }
 
+    // Add ART DIRECTOR injection if it's the very first message
+    let artDirectorVibe = '';
+    if (isFirstMessage) {
+      console.log(`[STREAM-${requestId}] 🎨 Requesting Art Director vibe...`);
+      res.write(`data: ${JSON.stringify({ type: 'status', message: 'Art Director crafting unique UI/UX...', requestId })}\n\n`);
+      artDirectorVibe = await artDirector.getDesignSystem(prompt);
+      if (artDirectorVibe) {
+        console.log(`[STREAM-${requestId}] ✨ Art Director Vibe generated:\n${artDirectorVibe}`);
+      }
+    }
+
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Generating your app with AI...', requestId })}\n\n`);
 
     // Prepare messages for Gemini with optimized history
     let systemContent = convexSystemPromptAddition
       ? `${system_prompt}\n\n${convexSystemPromptAddition}`
       : system_prompt;
+
+    // Inject the custom design system for fresh apps
+    if (artDirectorVibe) {
+      systemContent += `\n\n## 🎨 CRITICAL: MANDATORY DESIGN SYSTEM\nYou must STRICTLY adhere to the following UI/UX rules designed specifically for this app:\n${artDirectorVibe}\n`;
+    }
 
     // Add summary of old messages to system instruction if present
     if (optimizedHistory.summary) {
