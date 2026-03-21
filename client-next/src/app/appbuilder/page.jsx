@@ -359,6 +359,27 @@ function AiAppStudioInner() {
           background-size: 4px 4px;
           opacity: 0.05;
         }
+
+        .premium-input-glass {
+          background: rgba(255, 255, 255, 0.7);
+          backdrop-filter: blur(12px);
+          -webkit-backdrop-filter: blur(12px);
+          border: 1px solid rgba(255, 255, 255, 0.3);
+          box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.07);
+        }
+
+        .premium-focus-glow:focus-within {
+          box-shadow: 0 0 0 2px rgba(255, 107, 53, 0.2), 0 0 15px rgba(255, 107, 53, 0.1);
+          border-color: #FF6B35 !important;
+        }
+
+        .hide-scrollbar::-webkit-scrollbar {
+          display: none;
+        }
+        .hide-scrollbar {
+          -ms-overflow-style: none;
+          scrollbar-width: none;
+        }
       `}</style>
 
             {/* Error Display - TE Style */}
@@ -718,14 +739,19 @@ function AiAppStudioInner() {
                                 </motion.div>
                             )}
                             <div ref={messagesEndRef} />
-                        </div>
+                        </div> {/* This closes the main chat content div */}
 
-                        {/* Input Area - TE Style */}
+                        {/* Input Area - Retro/TE Style with Premium Mechanics */}
                         <div className="p-4 border-t-4 border-black bg-[#E0DDD5]">
                             <div className="relative">
                                 <textarea
                                     value={input}
-                                    onChange={(e) => setInput(e.target.value)}
+                                    onChange={(e) => {
+                                        setInput(e.target.value);
+                                        // Auto-grow height starting from baseline
+                                        e.target.style.height = 'auto';
+                                        e.target.style.height = Math.max(120, e.target.scrollHeight) + 'px';
+                                    }}
                                     onKeyPress={(e) => {
                                         if (e.key === 'Enter' && !e.shiftKey) {
                                             e.preventDefault();
@@ -733,27 +759,30 @@ function AiAppStudioInner() {
                                         }
                                     }}
                                     placeholder="DESCRIBE YOUR APP..."
-                                    rows="5"
-                                    className="w-full bg-white border-2 border-black p-3 pr-14 text-xs font-medium placeholder-black/30 focus:outline-none focus:ring-1 focus:ring-[#00D9FF] resize-none"
+                                    rows="1"
+                                    className="w-full bg-white border-2 border-black p-4 pr-16 text-sm font-medium leading-relaxed placeholder-black/20 focus:outline-none focus:border-black/40 resize-none hide-scrollbar min-h-[120px] max-h-[400px] shadow-[2px_2px_0_0_rgba(0,0,0,0.05)] transition-all duration-200"
                                     disabled={isGenerating}
-                                    style={{ fontFamily: 'DM Mono, monospace' }}
                                 />
 
-                                {/* Send Button */}
+                                {/* Send Button - Retro Style */}
                                 <button
                                     onClick={handleSend}
                                     disabled={isGenerating || !input.trim()}
-                                    className="absolute bottom-2 right-2 te-button bg-[#FF6B35] text-white px-4 py-2 disabled:opacity-30 disabled:cursor-not-allowed"
+                                    className={`absolute bottom-5 right-5 flex items-center justify-center p-2 transition-all duration-200 border-2 ${
+                                        !isGenerating && input.trim() 
+                                            ? 'bg-black border-black text-white hover:bg-[#FF6B35] hover:border-[#FF6B35] hover:-translate-y-0.5 hover:shadow-[3px_3px_0px_#000]' 
+                                            : 'bg-transparent border-transparent text-black/20 cursor-not-allowed'
+                                    }`}
                                 >
                                     {isGenerating ? (
-                                        <div className="w-4 h-4 border-2 border-white border-t-transparent animate-spin" style={{ borderRadius: 0 }} />
+                                        <div className="w-4 h-4 border-2 border-current border-t-transparent animate-spin rounded-full" />
                                     ) : (
-                                        <Send className="h-4 w-4" strokeWidth={3} />
+                                        <Send className="h-4 w-4 ml-0.5" strokeWidth={2.5} />
                                     )}
                                 </button>
                             </div>
 
-                            {/* Input Meter */}
+                            {/* Input Meter & Tools - Retro Style */}
                             <div className="flex items-center justify-between mt-2">
                                 <div className="flex items-center space-x-2">
                                     <div className={`w-2 h-2 ${input.length > 0 ? 'bg-[#00D9FF]' : 'bg-black/20'}`} />
@@ -762,11 +791,11 @@ function AiAppStudioInner() {
                                     </span>
                                 </div>
 
-                                {/* Convex Toggle Button */}
+                                {/* Convex Toggle Button - Retro Block Style */}
                                 <button
                                     onClick={handleConvexToggle}
                                     disabled={convexLoading || isGenerating}
-                                    className={`flex items-center gap-2 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-all duration-300 rounded-sm border ${
+                                    className={`flex items-center gap-2.5 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-all duration-300 rounded-sm border ${
                                         convexEnabled && convexConnected
                                             ? 'bg-white text-black border-black shadow-[2px_2px_0px_rgba(0,0,0,1)] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[1px_1px_0px_rgba(0,0,0,1)]'
                                             : convexConnected
@@ -806,6 +835,7 @@ function AiAppStudioInner() {
                                     )}
                                 </button>
 
+                                {/* LEGO Character Indicators */}
                                 <div className="flex space-x-1">
                                     {[...Array(5)].map((_, i) => (
                                         <div

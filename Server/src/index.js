@@ -279,13 +279,13 @@ async function getSandboxFiles(e2bManager) {
   // console.log(`[API] Exploring /home/user/ directory`);
   // const lsResult = await e2bManager.sandbox.commands.run('ls -la /home/user/');
 
-  // Get app files, excluding node_modules and other dependency folders
-  const findResult = await e2bManager.sandbox.commands.run('find /home/user -type f \\( -name "*.js" -o -name "*.jsx" -o -name "*.ts" -o -name "*.tsx" -o -name "*.json" -o -name "*.css" -o -name "*.html" -o -name "*.md" \\) | grep -v node_modules | grep -v "\.git" | grep -v "\.expo" | grep -v "\.npm" | head -50');
+  // Get app files, excluding node_modules, errorReporter, and other dependency folders
+  const findResult = await e2bManager.sandbox.commands.run('find /home/user -type f \\( -name "*.js" -o -name "*.jsx" -o -name "*.ts" -o -name "*.tsx" -o -name "*.json" -o -name "*.css" -o -name "*.html" -o -name "*.md" \\) | grep -v node_modules | grep -v "\\.git" | grep -v "\\.expo" | grep -v "\\.npm" | grep -v "errorReporter.ts" | head -50');
 
   let filePaths = [];
   if (!findResult.stdout || findResult.stdout.trim() === '') {
     // Try to get files from main app folders directly
-    const altResult = await e2bManager.sandbox.commands.run('find /home/user/ -maxdepth 3 -type f \\( -name "*.js" -o -name "*.jsx" -o -name "*.ts" -o -name "*.tsx" -o -name "*.json" \\) ! -path "*/node_modules/*" 2>/dev/null');
+    const altResult = await e2bManager.sandbox.commands.run('find /home/user/ -maxdepth 3 -type f \\( -name "*.js" -o -name "*.jsx" -o -name "*.ts" -o -name "*.tsx" -o -name "*.json" \\) -not -name "errorReporter.ts" ! -path "*/node_modules/*" 2>/dev/null');
 
     if (altResult.stdout && altResult.stdout.trim() !== '') {
       filePaths = altResult.stdout.trim().split('\n').filter(path => path.length > 0);
@@ -559,6 +559,23 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
       res.write(`data: ${JSON.stringify({ type: 'status', message: 'Using active development environment...', requestId })}\n\n`);
     }
 
+    // Capture Historical Convex Logs if it's an error prompt
+    if (convexEnabled && (prompt.toLowerCase().includes('error') || prompt.toLowerCase().includes('fix') || prompt.toLowerCase().includes('bug'))) {
+      try {
+        console.log(`[STREAM-${requestId}] 🔍 Reading historical Convex backend logs from sandbox...`);
+        res.write(`data: ${JSON.stringify({ type: 'status', message: 'Analyzing backend database errors...', requestId })}\n\n`);
+        const logResult = await e2bparse.sandbox.commands.run('cat /tmp/.convex_backend_logs 2>/dev/null || echo ""');
+        const logOutput = logResult.stdout || '';
+        if (logOutput.trim().length > 0) {
+            const recentLogs = logOutput.length > 3500 ? logOutput.substring(logOutput.length - 3500) : logOutput;
+            finalPrompt = `${finalPrompt}\n\n## RECENT CONVEX BACKEND LOGS\nThese are the recent logs streaming from the Convex production backend. Read them carefully to diagnose Server Errors or schema mismatches (e.g., missing fields during insert):\n\`\`\`\n${recentLogs}\n\`\`\`\n`;
+            console.log(`[STREAM-${requestId}] ✅ Appended Convex logs (${recentLogs.length} chars)`);
+        }
+      } catch (logErr) {
+        console.warn(`[STREAM-${requestId}] ⚠️ Could not fetch background Convex logs:`, logErr.message);
+      }
+    }
+
     // Set up message processor for text/XML separation
     const messageProcessor = new MessageProcessor();
 
@@ -814,7 +831,7 @@ if (typeof window !== 'undefined' && window.parent !== window) {
     try {
       const text = args.map(a => typeof a === 'string' ? a : (a?.message || JSON.stringify(a))).join(' ');
       if (shouldIgnore(text)) return;
-      if (text.includes('FATAL') || text.includes('Fatal') || text.includes('Invariant Violation')) {
+      if (text.includes('FATAL') || text.includes('Fatal') || text.includes('Invariant Violation') || text.includes('CONVEX') || text.includes('Convex') || text.includes('Server Error') || text.includes('Uncaught Error')) {
         window.parent.postMessage({
           type: 'APP_RUNTIME_ERROR',
           error: { message: text.substring(0, 500) }
@@ -993,7 +1010,7 @@ if (typeof window !== 'undefined' && window.parent !== window) {
     try { const msg = e.reason?.message || String(e.reason || 'Unhandled Promise Rejection'); if (shouldIgnore(msg)) return; window.parent.postMessage({ type: 'APP_RUNTIME_ERROR', error: { message: msg.substring(0, 500), stack: e.reason?.stack?.substring(0, 300) || '' }}, '*'); } catch(e2) {}
   });
   const _origErr = console.error;
-  console.error = (...args) => { _origErr(...args); try { const text = args.map(a => typeof a === 'string' ? a : (a?.message || JSON.stringify(a))).join(' '); if (shouldIgnore(text)) return; if (text.includes('FATAL') || text.includes('Fatal') || text.includes('Invariant Violation')) { window.parent.postMessage({ type: 'APP_RUNTIME_ERROR', error: { message: text.substring(0, 500) }}, '*'); } } catch(e) {} };
+  console.error = (...args) => { _origErr(...args); try { const text = args.map(a => typeof a === 'string' ? a : (a?.message || JSON.stringify(a))).join(' '); if (shouldIgnore(text)) return; if (text.includes('FATAL') || text.includes('Fatal') || text.includes('Invariant Violation') || text.includes('CONVEX') || text.includes('Convex') || text.includes('Server Error') || text.includes('Uncaught Error')) { window.parent.postMessage({ type: 'APP_RUNTIME_ERROR', error: { message: text.substring(0, 500) }}, '*'); } } catch(e) {} };
 }
 `);
       const currentIndex = await e2bparse.sandbox.files.read('/home/user/index.ts');

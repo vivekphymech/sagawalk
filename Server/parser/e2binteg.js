@@ -259,6 +259,10 @@ class E2BManager {
         const startTime = Date.now();
 
         try {
+            // 0. Kill existing background log streams to release CLI locks
+            console.log('[E2B] [Convex] Closing previous background streams...');
+            await this.sandbox.commands.run('pkill -f "convex logs" || true', { timeoutMs: 5000 }).catch(e => {});
+
             // 1. Install Convex packages only if it's a new project
             if (!isUpdate) {
                 console.log('[E2B] [Convex] Installing packages...');
@@ -350,7 +354,14 @@ class E2BManager {
             // Log full deploy output for debugging
             console.log('[E2B] [Convex] Deploy output:', output.substring(0, 2000));
 
-            // 6. Immediately delete the deploy key file
+            // 6. Start streaming Convex logs to a file in the background so we have historical logs!
+            console.log('[E2B] [Convex] Starting background log stream...');
+            this.sandbox.commands.run(
+                'cd /home/user && CONVEX_DEPLOY_KEY=$(cat .convex_deploy_key) nohup npx convex logs --prod >> /tmp/.convex_backend_logs 2>&1 &',
+                { timeoutMs: 0 }
+            ).catch(err => console.error('[E2B] [Convex] Background log stream failed:', err.message));
+
+            // 7. Immediately delete the deploy key file
             await this.sandbox.commands.run('rm -f /home/user/.convex_deploy_key');
             console.log('[E2B] [Convex] Deploy key file cleaned up');
 
