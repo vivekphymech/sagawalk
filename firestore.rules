@@ -56,6 +56,20 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow write: if false; // Only admins can write (via admin SDK)
     }
+    
+    // Payment orders - only the server (Admin SDK) writes these
+    // Users can only read their own payment orders
+    match /payment_orders/{orderId} {
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow write: if false; // Only server (Admin SDK) can write
+    }
+    
+    // Payment history - only the server writes these
+    // Users can only read their own payment history
+    match /payment_history/{entryId} {
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow write: if false; // Only server (Admin SDK) can write
+    }
   }
 }
 
@@ -65,5 +79,9 @@ service cloud.firestore {
 // ✅ Users can only access their own user profile
 // ✅ App recreation cache is protected by conversation ownership
 // ✅ Components are read-only to prevent tampering
+// ✅ Payment orders are read-only from client (server writes via Admin SDK)
+// ✅ Payment history is read-only from client (server writes via Admin SDK)
+// ✅ Subscription field on users can only be written by server (Admin SDK)
 // ❌ Unauthenticated requests are denied
 // ❌ Users cannot access other users' data
+// ❌ Users cannot modify payment/subscription records from client

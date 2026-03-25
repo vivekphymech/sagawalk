@@ -16,8 +16,6 @@
 const generateConvexContext = (config = {}) => {
     if (!config.enabled) return '';
 
-    const convexUrl = config.convexUrl || 'process.env.EXPO_PUBLIC_CONVEX_URL';
-
     return `
 ##  CONVEX BACKEND INTEGRATION (ENABLED)
 
@@ -234,7 +232,7 @@ import { ConvexReactClient } from "convex/react";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { Platform } from "react-native";
 
-const convex = new ConvexReactClient(${convexUrl ? `"${convexUrl}"` : 'process.env.EXPO_PUBLIC_CONVEX_URL'});
+const convex = new ConvexReactClient(process.env.EXPO_PUBLIC_CONVEX_URL as string);
 
 // Platform-aware secure storage for auth tokens
 // expo-secure-store is NOT available on web, so we use localStorage as fallback

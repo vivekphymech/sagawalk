@@ -167,15 +167,14 @@ const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating 
           key={fullPath}
           initial={{ opacity: 0, x: -10 }}
           animate={{ opacity: 1, x: 0 }}
-          whileHover={{ x: 4 }}
           className={`flex items-center px-3 py-1.5 text-xs cursor-pointer transition-all duration-100 mb-0.5 rounded-sm ${isSelected
-            ? 'bg-[#2A2A2A] text-white font-bold border-l-[3px] border-l-[#FF6B35] border-y-0 border-r-0'
-            : 'bg-transparent text-black/70 hover:bg-[#FAF8F3] border-l-[3px] border-l-transparent'
+            ? 'bg-white text-black font-bold border-l-[3px] border-l-[#FF6B35] shadow-sm border-y-0 border-r-0'
+            : 'bg-transparent text-black/70 hover:bg-black/5 border-l-[3px] border-l-transparent'
             }`}
           style={{ paddingLeft: `${depth * 16 + 12}px` }}
           onClick={() => setSelectedFile(item.data)}
         >
-          <FileCode2 className={`h-3.5 w-3.5 mr-2 flex-shrink-0 ${isSelected ? 'text-[#FF6B35]' : 'text-[#FF6B35]/60'}`} strokeWidth={2} />
+          <FileCode2 className={`h-3.5 w-3.5 mr-2 flex-shrink-0 ${isSelected ? 'text-[#FF6B35]' : 'text-black/40'}`} strokeWidth={2} />
           <span className="truncate text-[11px] tracking-wide">{name}</span>
           {item.data.error && (
             <span className="ml-2 px-1.5 py-0.5 bg-[#FF6B35] border border-black text-white text-[10px] font-bold">!</span>
@@ -188,10 +187,9 @@ const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating 
           <motion.div
             initial={{ opacity: 0, x: -10 }}
             animate={{ opacity: 1, x: 0 }}
-            whileHover={{ x: 2 }}
             className={`flex items-center px-3 py-1.5 text-xs cursor-pointer transition-all duration-100 mb-0.5 rounded-sm ${isExpanded
-              ? 'bg-[#FAF8F3] text-black font-bold'
-              : 'bg-transparent text-black/70 hover:bg-[#FAF8F3]'
+              ? 'bg-black/10 text-black font-bold'
+              : 'bg-transparent text-black/70 hover:bg-black/5'
               }`}
             style={{ paddingLeft: `${depth * 16 + 12}px` }}
             onClick={() => toggleFolder(fullPath)}
@@ -259,21 +257,27 @@ const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating 
         }
         
         .te-code-scrollbar::-webkit-scrollbar {
-          width: 8px;
-          height: 8px;
+          width: 10px;
+          height: 10px;
         }
         
         .te-code-scrollbar::-webkit-scrollbar-track {
-          background: #2A2A2A;
+          background: #1e1e1e;
         }
         
         .te-code-scrollbar::-webkit-scrollbar-thumb {
-          background: #FF6B35;
-          border-radius: 0;
+          background: rgba(255, 107, 53, 0.45);
+          border-radius: 5px;
+          border: 2px solid #1e1e1e;
+          transition: background 0.2s ease;
         }
         
         .te-code-scrollbar::-webkit-scrollbar-thumb:hover {
-          background: #FF8F5C;
+          background: rgba(255, 107, 53, 0.75);
+        }
+
+        .te-code-scrollbar::-webkit-scrollbar-corner {
+          background: #1e1e1e;
         }
         
         .te-scanlines {
@@ -285,6 +289,16 @@ const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating 
             rgba(0, 0, 0, 0.1) 4px
           );
           pointer-events: none;
+        }
+
+        .code-viewer-content pre[class*="language-"],
+        .code-viewer-content pre,
+        .code-viewer-content code[class*="language-"],
+        .code-viewer-content code {
+          white-space: pre !important;
+          word-wrap: normal !important;
+          word-break: normal !important;
+          overflow-wrap: normal !important;
         }
       `}</style>
 
@@ -377,14 +391,13 @@ const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating 
                   key={file.path}
                   initial={{ opacity: 0, x: -10 }}
                   animate={{ opacity: 1, x: 0 }}
-                  whileHover={{ x: 4 }}
-                  className={`flex items-center px-3 py-2 text-xs cursor-pointer transition-all border-2 ${selectedFile?.path === file.path
-                    ? 'bg-[#00D9FF] border-black text-black font-bold'
-                    : 'bg-[#FAF8F3] border-transparent hover:border-black text-black/70'
+                  className={`flex items-center px-3 py-2 text-xs cursor-pointer transition-all rounded-sm border-l-[3px] border-t-0 border-r-0 border-b-0 ${selectedFile?.path === file.path
+                    ? 'bg-white text-black font-bold border-l-[#FF6B35] shadow-sm'
+                    : 'bg-transparent text-black/70 hover:bg-black/5 border-l-transparent'
                     }`}
                   onClick={() => setSelectedFile(file)}
                 >
-                  <FileCode2 className="h-4 w-4 mr-2.5 flex-shrink-0 text-[#FF6B35]" strokeWidth={2.5} />
+                  <FileCode2 className={`h-4 w-4 mr-2.5 flex-shrink-0 ${selectedFile?.path === file.path ? 'text-[#FF6B35]' : 'text-black/40'}`} strokeWidth={2.5} />
                   <span className="truncate uppercase tracking-wider">{file.path.replace(/^\/home\/user\/?/, '') || file.name}</span>
                 </motion.div>
               ))}
@@ -419,7 +432,7 @@ const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating 
       </motion.div>
 
       {/* Code Viewer Panel */}
-      <div className="flex-1 flex flex-col relative z-0 code-viewer-content">
+      <div className="flex-1 min-w-0 flex flex-col relative z-0 code-viewer-content">
         {/* Scanline Effect */}
         <div className="absolute inset-0 te-scanlines z-10 pointer-events-none" />
 
@@ -480,7 +493,7 @@ const CodeViewer = ({ conversationId, onClose, streamedFiles = [], isGenerating 
 
             {/* Code Content with TE Styling */}
             <div className="flex-1 overflow-auto te-code-scrollbar bg-[#1A1A1A] relative">
-              <pre className="px-4 pb-4 pt-2 text-sm leading-relaxed">
+              <pre className="px-4 pb-4 pt-2 text-sm leading-relaxed te-code-scrollbar">
                 <code className={`language-${getLanguage(selectedFile.name)}`}>
                   {selectedFile.content}
                 </code>

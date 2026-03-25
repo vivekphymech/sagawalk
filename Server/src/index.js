@@ -49,6 +49,8 @@ const db = admin.firestore();
 const { userService, conversationService, messageService, appRecreationService, firestoreUtils } = require('../services/firestoreService');
 const componentRoutes = require('../routes/componentRoutes');
 const projectRoutes = require('../routes/projectRoutes');
+const paymentRoutes = require('../routes/paymentRoutes');
+const { paymentService } = require('../services/paymentService');
 
 const authhandler = async (req, res, next) => {
   console.log('Attempting to authenticate user...');
@@ -372,6 +374,26 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
     res.end();
     return;
   }
+
+  // ========== USAGE LIMIT CHECK ==========
+  try {
+    const usageCheck = await paymentService.checkUsageLimits(userId);
+    if (!usageCheck.allowed) {
+      console.log(`[STREAM-${requestId}] Usage limit reached for user ${userId}: ${usageCheck.reason}`);
+      res.write(`data: ${JSON.stringify({
+        type: 'usage_limit',
+        message: usageCheck.reason,
+        usage: usageCheck.usage,
+        requestId
+      })}\n\n`);
+      res.end();
+      return;
+    }
+  } catch (usageErr) {
+    console.error(`[STREAM-${requestId}] Usage check error:`, usageErr.message);
+    // Don't block on usage check errors — fail open but log
+  }
+  // ========================================
 
   // Validate prompt
   const promptValidation = validatePrompt(prompt);
@@ -856,6 +878,27 @@ if (typeof window !== 'undefined' && window.parent !== window) {
 
     console.log(`[STREAM-${requestId}] Expo URL received: ${thexpourl}`);
 
+    // Check for build/bundling errors AFTER Expo URL is ready
+    // Expo returns HTTP 200 even for bundling failures (e.g., "Unable to resolve expo-blur")
+    // so we need to actively check for errors in stdout/stderr
+    try {
+      const bundleErrorText = await e2bparse.checkForBundleErrors();
+      if (bundleErrorText) {
+        console.log(`[STREAM-${requestId}] ⚠️ Bundle error detected, sending to client`);
+        // Sanitize: strip absolute paths from sandbox and limit length
+        const sanitizedError = bundleErrorText
+          .replace(/\/home\/user\//g, '')
+          .substring(0, 1500);
+        res.write(`data: ${JSON.stringify({
+          type: 'build_error',
+          message: sanitizedError,
+          requestId
+        })}\n\n`);
+      }
+    } catch (bundleCheckErr) {
+      console.warn(`[STREAM-${requestId}] Could not check for bundle errors:`, bundleCheckErr.message);
+    }
+
     // Send completion with full AI response
     res.write(`data: ${JSON.stringify({
       type: 'complete',
@@ -871,6 +914,14 @@ if (typeof window !== 'undefined' && window.parent !== window) {
 
     const totalDuration = Date.now() - startTime;
     console.log(`[STREAM-${requestId}] Request completed successfully in ${totalDuration}ms`);
+
+    // Increment usage counters after successful generation
+    try {
+      const isNewApp = !conversationId || conversationId.startsWith('temp_');
+      await paymentService.incrementUsage(userId, isNewApp);
+    } catch (usageErr) {
+      console.error(`[STREAM-${requestId}] Failed to increment usage:`, usageErr.message);
+    }
 
   } catch (error) {
     console.error(`[STREAM-${requestId}] Error in streaming endpoint:`, error);
@@ -1026,6 +1077,24 @@ if (typeof window !== 'undefined' && window.parent !== window) {
     const thexpourl = await e2bparse.startExpoAndGetUrl();
 
     console.log(`[RECREATE-${requestId}] Expo URL received: ${thexpourl}`);
+
+    // Check for build/bundling errors after Expo starts
+    try {
+      const bundleErrorText = await e2bparse.checkForBundleErrors();
+      if (bundleErrorText) {
+        console.log(`[RECREATE-${requestId}] ⚠️ Bundle error detected, sending to client`);
+        const sanitizedError = bundleErrorText
+          .replace(/\/home\/user\//g, '')
+          .substring(0, 1500);
+        res.write(`data: ${JSON.stringify({
+          type: 'build_error',
+          message: sanitizedError,
+          requestId
+        })}\n\n`);
+      }
+    } catch (bundleCheckErr) {
+      console.warn(`[RECREATE-${requestId}] Could not check for bundle errors:`, bundleCheckErr.message);
+    }
 
     // Store recreation result in cache
     await appRecreationService.storeRecreationResult(conversationId, {
@@ -1187,5 +1256,18 @@ app.get('/api/conversations/:conversationId/messages', authhandler, async (req, 
 // Route for components
 app.use('/api/components', componentRoutes);
 app.use('/api/projects', projectRoutes);
+
+// Payment routes (auth required for most endpoints)
+// GET /api/payment/plans and /api/payment/key are public
+// All other payment routes require authentication
+app.use('/api/payment', (req, res, next) => {
+  // Allow public endpoints without auth
+  const publicPaths = ['/plans', '/key'];
+  if (publicPaths.includes(req.path)) {
+    return next();
+  }
+  // All other payment routes need auth
+  authhandler(req, res, next);
+}, paymentRoutes);
 
 app.listen(5000, () => console.log("server is running at localhost:5000"))

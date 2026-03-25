@@ -458,6 +458,33 @@ export const GenerationProvider = ({ children }) => {
                     }, 200);
                   }
                   break;
+                case 'build_error':
+                  // Bundle/build errors (e.g., "Unable to resolve expo-blur")
+                  // These come from the Expo bundler and are displayed in PhonePreview
+                  setBuildError(data.message || 'Build error detected');
+                  setMessages(prev => prev.map(msg =>
+                    msg.id === assistantMessageId
+                      ? {
+                        ...msg,
+                        processingSteps: [...(msg.processingSteps || []), {
+                          id: Date.now() + Math.random(),
+                          message: `⚠️ Build error detected — see phone preview`,
+                          type: 'build_error',
+                          timestamp: new Date().toISOString()
+                        }]
+                      }
+                      : msg
+                  ));
+                  break;
+                case 'usage_limit':
+                  setError(data.message || 'Usage limit reached. Please upgrade your plan.');
+                  setMessages(prev => prev.map(msg =>
+                    msg.id === assistantMessageId
+                      ? { ...msg, text: data.message, isStreaming: false, isError: true }
+                      : msg
+                  ));
+                  setIsGenerating(false);
+                  break;
                 case 'error':
                   setBuildError(data.message || 'An error occurred during build');
                   setMessages(prev => prev.map(msg =>

@@ -65,13 +65,16 @@ export default function PhonePreview({ previewUrl, isGenerating, buildError, onF
     return (
         <div className="relative group">
             {/* Reload Button */}
-            <div className="absolute -right-12 top-8 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+            <div className="absolute -right-16 top-12 flex flex-col items-center gap-2 z-50">
+                <span className="text-[10px] text-black/50 font-bold uppercase tracking-wider opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap absolute -top-5">
+                    Reload
+                </span>
                 <button
                     onClick={handleReload}
-                    className="p-2 bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors backdrop-blur-md border border-white/10"
-                    title="Reload App"
+                    className="p-3 bg-white hover:bg-[#FAF8F3] hover:text-[#FF6B35] text-black shadow-[3px_3px_0_0_#000] rounded-xl border-2 border-black transition-all hover:-translate-y-0.5 active:scale-95 active:shadow-[1px_1px_0_0_#000] active:translate-y-0.5 opacity-80 hover:opacity-100"
+                    title="Reload App Preview"
                 >
-                    <RefreshCw size={20} />
+                    <RefreshCw size={18} strokeWidth={2.5} />
                 </button>
             </div>
 
@@ -117,7 +120,7 @@ export default function PhonePreview({ previewUrl, isGenerating, buildError, onF
                     </div>
 
                     {/* App Content - fills entire screen, app extends behind status bar */}
-                    {buildError ? (
+                    {buildError && !previewUrl ? (
                         <div className="flex flex-col items-center justify-center h-full bg-gradient-to-br from-[#1a0808] to-[#2a1010] text-center p-6">
                             <div className="w-14 h-14 mb-5 rounded-2xl bg-red-500/15 border border-red-500/30 flex items-center justify-center">
                                 <AlertTriangle className="w-7 h-7 text-red-400" />
@@ -193,6 +196,29 @@ export default function PhonePreview({ previewUrl, isGenerating, buildError, onF
                                     Your app will appear here
                                 </p>
                             )}
+                        </div>
+                    )}
+
+                    {/* Build Error Overlay — shown when preview URL exists but bundler has errors */}
+                    {buildError && previewUrl && (
+                        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/85 backdrop-blur-sm text-center p-5">
+                            <div className="w-12 h-12 mb-4 rounded-xl bg-red-500/15 border border-red-500/30 flex items-center justify-center">
+                                <AlertTriangle className="w-6 h-6 text-red-400" />
+                            </div>
+                            <h3 className="text-white font-semibold text-sm mb-1.5">Bundle Error</h3>
+                            <p className="text-red-300/50 text-[10px] mb-3">The app couldn't compile correctly</p>
+                            <div className="w-full bg-red-950/50 border border-red-500/20 rounded-lg p-2.5 mb-4 max-h-36 overflow-y-auto text-left">
+                                <pre className="text-red-200/80 text-[9px] font-mono whitespace-pre-wrap break-words leading-relaxed">
+                                    {buildError}
+                                </pre>
+                            </div>
+                            <button
+                                onClick={() => onFixError && onFixError(buildError)}
+                                className="px-4 py-2 bg-white text-black text-[11px] font-bold rounded-lg flex items-center gap-1.5 hover:bg-gray-200 transition-all active:scale-95 shadow-lg"
+                            >
+                                <Wrench size={12} />
+                                Fix this error
+                            </button>
                         </div>
                     )}
 

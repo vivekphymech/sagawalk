@@ -23,5 +23,12 @@ RUN npm install
 RUN npx --yes expo install react-native-screens react-native-svg
 RUN npm install @react-navigation/native@^6.0.0 @react-navigation/native-stack@^6.0.0 @react-navigation/bottom-tabs@^6.0.0 @expo/vector-icons
 
+# Pre-install Convex backend dependencies so they don't need to be downloaded at runtime.
+# This saves ~30-60s on every Convex-enabled sandbox creation.
+RUN npm install convex @convex-dev/auth @auth/core@0.37.0 --save
+
+# Pre-install @convex-dev/auth CLI (used for JWT key generation during deploy)
+RUN npx --yes @convex-dev/auth --help || true
+
 # Default command to run on sandbox start
 CMD ["bash"]

@@ -13,6 +13,7 @@ class E2BManager {
         this.expoUrl = null;
         this.sandboxCreationTime = null;
         this.operationStartTime = null;
+        this.buildErrors = [];  // Captured bundling/build errors from Expo
 
         // Configuration options
         this.config = {
@@ -166,6 +167,26 @@ class E2BManager {
         }
 
         console.log('[E2B] Starting Expo and preparing QR URL...');
+        // Reset build errors for this Expo session
+        this.buildErrors = [];
+
+        // Patterns that indicate real build/bundling errors
+        const BUILD_ERROR_PATTERNS = [
+            'Unable to resolve',
+            'Module not found',
+            'Bundling failed',
+            'SyntaxError',
+            'TypeError',
+            'Cannot find module',
+            'Unexpected token',
+            'error: ',
+            'Error:',
+            'Failed to compile',
+            'ENOENT',
+            'Import error',
+        ];
+
+        const isBuildError = (text) => BUILD_ERROR_PATTERNS.some(p => text.includes(p));
 
         return new Promise(async (resolve, reject) => {
             const timeout = setTimeout(() => {
@@ -185,9 +206,22 @@ class E2BManager {
                 }
 
                 // 1️⃣ Start Expo server (don't await - let it run in background)
+                // Capture stdout/stderr for build error detection
                 this.sandbox.commands.run('npx expo start --web --port 8081', {
-                    onStdout: data => console.log('stdout:', data),
-                    onStderr: data => console.error('stderr:', data),
+                    onStdout: data => {
+                        console.log('stdout:', data);
+                        if (isBuildError(data)) {
+                            this.buildErrors.push(data.trim());
+                            console.log('[E2B] ⚠️ Build error captured from stdout:', data.trim().substring(0, 200));
+                        }
+                    },
+                    onStderr: data => {
+                        console.error('stderr:', data);
+                        if (isBuildError(data)) {
+                            this.buildErrors.push(data.trim());
+                            console.log('[E2B] ⚠️ Build error captured from stderr:', data.trim().substring(0, 200));
+                        }
+                    },
                     timeoutMs: 0,
                 }).catch(err => console.error('[E2B] Background Expo command failed (ignore if sandbox stopped):', err.message));
 
@@ -233,6 +267,58 @@ class E2BManager {
         });
     }
 
+    /**
+     * Returns any build/bundling errors captured from Expo's output.
+     * @returns {string[]} Array of error strings
+     */
+    getBuildErrors() {
+        return [...this.buildErrors];
+    }
+
+    /**
+     * Check for bundle errors by reading Expo's recent terminal output from the sandbox.
+     * This is called AFTER the Expo URL is obtained to catch errors that occur during
+     * the initial bundle (e.g., "Unable to resolve" errors that still yield HTTP 200).
+     * @returns {Promise<string|null>} Error text if found, null otherwise
+     */
+    async checkForBundleErrors() {
+        if (!this.sandbox) return null;
+
+        try {
+            // Give Expo a moment to generate bundle errors after HTTP 200
+            await new Promise(res => setTimeout(res, 5000));
+
+            // Check if there are any in-memory captured errors first
+            if (this.buildErrors.length > 0) {
+                const errorText = this.buildErrors.join('\n');
+                console.log(`[E2B] 🔍 Found ${this.buildErrors.length} build errors in memory`);
+                return errorText;
+            }
+
+            // Also try to fetch errors from the Expo web bundle response
+            // Expo returns HTTP 200 but the body may contain error information
+            const bundleCheck = await this.sandbox.commands.run(
+                `curl -s --max-time 10 http://localhost:8081 2>/dev/null | head -c 5000`,
+                { timeoutMs: 15000 }
+            );
+
+            const body = bundleCheck.stdout || '';
+            if (body.includes('Unable to resolve') || body.includes('Bundling failed') ||
+                body.includes('SyntaxError') || body.includes('Module not found')) {
+                // Extract the relevant error portion
+                const errorMatch = body.match(/(Unable to resolve[\s\S]{0,500}|Bundling failed[\s\S]{0,500}|SyntaxError[\s\S]{0,500}|Module not found[\s\S]{0,500})/);
+                const errorText = errorMatch ? errorMatch[0].trim() : body.substring(0, 500);
+                console.log(`[E2B] 🔍 Found build error in bundle response:`, errorText.substring(0, 200));
+                return errorText;
+            }
+
+            return null;
+        } catch (err) {
+            console.warn('[E2B] Error checking for bundle errors:', err.message);
+            return null;
+        }
+    }
+
 
 
 
@@ -263,16 +349,29 @@ class E2BManager {
             console.log('[E2B] [Convex] Closing previous background streams...');
             await this.sandbox.commands.run('pkill -f "convex logs" || true', { timeoutMs: 5000 }).catch(e => {});
 
-            // 1. Install Convex packages only if it's a new project
+            // 1. Convex packages are PRE-INSTALLED in the Docker template.
+            // On a fresh deploy, just verify they exist (fast no-op).
+            // On update, skip entirely.
             if (!isUpdate) {
-                console.log('[E2B] [Convex] Installing packages...');
-                await this.sandbox.commands.run(
-                    'cd /home/user && npm install convex @convex-dev/auth @auth/core@0.37.0 --save 2>&1 || true',
-                    { timeoutMs: 90000 }
+                console.log('[E2B] [Convex] Verifying pre-installed Convex packages...');
+                const checkResult = await this.sandbox.commands.run(
+                    'cd /home/user && node -e "require(\'convex\'); require(\'@convex-dev/auth\'); console.log(\'CONVEX_PACKAGES_OK\')" 2>&1',
+                    { timeoutMs: 15000 }
                 );
-                console.log('[E2B] [Convex] Packages installed');
+                const checkOutput = (checkResult.stdout || '') + (checkResult.stderr || '');
+                if (!checkOutput.includes('CONVEX_PACKAGES_OK')) {
+                    // Fallback: packages missing from template, install them
+                    console.log('[E2B] [Convex] Packages not found in template, installing...');
+                    await this.sandbox.commands.run(
+                        'cd /home/user && npm install convex @convex-dev/auth @auth/core@0.37.0 --save 2>&1 || true',
+                        { timeoutMs: 90000 }
+                    );
+                    console.log('[E2B] [Convex] Packages installed (fallback)');
+                } else {
+                    console.log('[E2B] [Convex] ✅ Convex packages already pre-installed in template');
+                }
             } else {
-                console.log('[E2B] [Convex] Skipping package installation (update mode)');
+                console.log('[E2B] [Convex] Skipping package verification (update mode)');
             }
 
             // 2. Set the Convex URL for the Expo app (client-side env var)

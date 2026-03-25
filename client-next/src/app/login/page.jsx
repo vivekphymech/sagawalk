@@ -29,8 +29,8 @@ function Login() {
             console.log('Backend response:', res.status);
 
             if (res.status === 200) {
-                console.log('Authentication successful, navigating to AppBuilder');
-                router.push('/appbuilder');
+                console.log('Authentication successful, navigating to pricing');
+                router.push('/pricing');
             }
         } catch (err) {
             console.error('Backend authentication error:', err);

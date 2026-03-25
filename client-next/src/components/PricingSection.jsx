@@ -10,7 +10,8 @@ const PricingCard = ({
   features,
   isPopular = false,
   buttonText = "Get Started",
-  accentColor = "#000"
+  accentColor = "#000",
+  href = "/pricing"
 }) => {
   return (
     <div className={`relative p-8 bg-white border-2 border-black transition-all duration-300 hover:translate-y-[-4px] hover:shadow-[8px_8px_0_0_#000] flex flex-col h-full ${isPopular ? 'shadow-[8px_8px_0_0_#000]' : 'shadow-[4px_4px_0_0_#000]'
@@ -43,12 +44,15 @@ const PricingCard = ({
         ))}
       </ul>
 
-      <button className={`w-full py-4 border-2 border-black font-bold uppercase tracking-widest text-sm transition-all duration-200 mt-auto ${isPopular
-        ? 'bg-[#00D9FF] text-black hover:bg-[#33E1FF] hover:shadow-[4px_4px_0_0_#000] hover:translate-x-[-2px] hover:translate-y-[-2px]'
-        : 'bg-white text-black hover:bg-gray-100 hover:shadow-[4px_4px_0_0_#000] hover:translate-x-[-2px] hover:translate-y-[-2px]'
-        }`}>
+      <Link
+        href={href}
+        className={`w-full py-4 border-2 border-black font-bold uppercase tracking-widest text-sm transition-all duration-200 mt-auto text-center block ${isPopular
+          ? 'bg-[#00D9FF] text-black hover:bg-[#33E1FF] hover:shadow-[4px_4px_0_0_#000] hover:translate-x-[-2px] hover:translate-y-[-2px]'
+          : 'bg-white text-black hover:bg-gray-100 hover:shadow-[4px_4px_0_0_#000] hover:translate-x-[-2px] hover:translate-y-[-2px]'
+          }`}
+      >
         {buttonText}
-      </button>
+      </Link>
     </div>
   );
 };
@@ -79,17 +83,18 @@ const PricingSection = () => {
             period=""
             description="Essential tools for hobbyists"
             features={[
-              "3 AI-generated projects",
-              "Basic export options",
-              "Community forums",
-              "720p Preview"
+              "1 AI-generated app",
+              "1 prompt (no follow-ups)",
+              "Basic preview",
+              "Community forums"
             ]}
             buttonText="Initialize"
+            href="/login"
           />
 
           <PricingCard
             title="Production"
-            price="$29"
+            price="₹2,499"
             period="/MO"
             description="Power user toolset"
             features={[
@@ -100,13 +105,14 @@ const PricingSection = () => {
               "1080p Preview"
             ]}
             isPopular={true}
-            buttonText="Upgrade"
+            buttonText="Upgrade Now"
             accentColor="#00D9FF"
+            href="/pricing"
           />
 
           <PricingCard
             title="Enterprise"
-            price="$99"
+            price="₹8,499"
             period="/MO"
             description="Maximum scale operations"
             features={[
@@ -116,7 +122,8 @@ const PricingSection = () => {
               "API Access",
               "Custom model fine-tuning"
             ]}
-            buttonText="Contact Sales"
+            buttonText="Get Enterprise"
+            href="/pricing"
           />
         </div>
 

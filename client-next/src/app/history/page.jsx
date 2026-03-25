@@ -24,6 +24,7 @@ import { conversationService, firestoreUtils } from '@/services/firestoreService
 import { errorHandlers } from '@/utils/validation';
 import { createPreviewText, hasCodeOrArtifacts } from '@/utils/messageParser';
 import axios from 'axios';
+import ProfileDropdown from '@/components/ProfileDropdown';
 
 export default function History() {
     const router = useRouter();
@@ -387,6 +388,8 @@ export default function History() {
                                 <Plus className="w-4 h-4" strokeWidth={2.5} style={{ color: '#000000' }} />
                                 <span className="text-xs font-bold" style={{ color: '#000000' }}>New Chat</span>
                             </button>
+
+                            <ProfileDropdown user={user} />
                         </div>
                     </div>
                 </motion.div>

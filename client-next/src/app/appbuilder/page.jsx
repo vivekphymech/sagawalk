@@ -8,9 +8,10 @@ import { useGeneration } from "@/context/GenerationContext";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, History, Library, ShoppingCart, Smartphone, Code, Minimize2, Maximize2, Send, Layers, Grid, Square, Lock, Check, Sparkles, ArrowLeft, Database, Zap } from "lucide-react";
+import { X, History, Library, ShoppingCart, Smartphone, Code, Minimize2, Maximize2, Send, Layers, Grid, Square, Lock, Check, Sparkles, ArrowLeft, Database, Zap, Crown } from "lucide-react";
 import { auth } from "@/firebase/firebaseconfig";
 import { convexService } from "@/services/convexService";
+import { clientPaymentService } from "@/services/paymentService";
 import CartSidebar from "@/components/CartSidebar";
 import { projectService } from "@/services/projectService";
 import PhonePreview from "@/components/PhonePreview";
@@ -18,6 +19,7 @@ import CodeViewer from "@/components/CodeViewer";
 import ComponentShowcase from "@/components/ComponentShowcase";
 
 import SagaWalkLogo from "@/components/SagaWalkLogo";
+import ProfileDropdown from "@/components/ProfileDropdown";
 
 // Component Library categories
 const categories = {
@@ -72,6 +74,14 @@ function AiAppStudioInner() {
     const [convexConnected, setConvexConnected] = useState(false);
     const [convexLoading, setConvexLoading] = useState(false);
 
+    // Subscription state
+    const [subscriptionStatus, setSubscriptionStatus] = useState(null);
+    const [subscriptionLoading, setSubscriptionLoading] = useState(true);
+
+    // Usage tracking
+    const [usageData, setUsageData] = useState(null);
+    const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+
     // Resize functionality state
     const [chatWidth, setChatWidth] = useState(450);
     const [isResizing, setIsResizing] = useState(false);
@@ -83,9 +93,32 @@ function AiAppStudioInner() {
     const [expandedOps, setExpandedOps] = useState(new Set());
     const messagesEndRef = useRef(null);
     const messagesContainerRef = useRef(null);
+    const textareaRef = useRef(null);
+
+    const isUserScrolledOffBottom = useRef(false);
+    const isAutoScrolling = useRef(false);
+    const scrollTimeoutRef = useRef(null);
+
+    const handleScroll = useCallback(() => {
+        if (isAutoScrolling.current) return;
+        
+        const container = messagesContainerRef.current;
+        if (!container) return;
+        
+        const { scrollTop, scrollHeight, clientHeight } = container;
+        const distanceToBottom = scrollHeight - scrollTop - clientHeight;
+        isUserScrolledOffBottom.current = distanceToBottom > 150;
+    }, []);
 
     const scrollToBottom = () => {
+        isAutoScrolling.current = true;
+        isUserScrolledOffBottom.current = false; // Reset the manual scroll flag since we are forcing it to the bottom
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+        
+        clearTimeout(scrollTimeoutRef.current);
+        scrollTimeoutRef.current = setTimeout(() => {
+            isAutoScrolling.current = false;
+        }, 1000);
     };
 
     useEffect(() => {
@@ -94,19 +127,13 @@ function AiAppStudioInner() {
 
         const lastMessage = messages[messages.length - 1];
 
-        // Always scroll on new user message
-        if (lastMessage?.role === 'user') {
-            scrollToBottom();
-            return;
+        // Always scroll on new user message or if user hasn't deliberately scrolled up
+        if (lastMessage?.role === 'user' || !isUserScrolledOffBottom.current) {
+            setTimeout(() => {
+                scrollToBottom();
+            }, 100);
         }
-
-        // Auto-scroll if user is near bottom
-        const { scrollTop, scrollHeight, clientHeight } = container;
-        const isNearBottom = scrollHeight - scrollTop - clientHeight < 150;
-        if (isNearBottom) {
-            scrollToBottom();
-        }
-    }, [messages, isGenerating]);
+    }, [messages, isGenerating, expandedOps]);
 
     // Resize handlers
     const handleMouseDown = useCallback((e) => {
@@ -192,10 +219,37 @@ function AiAppStudioInner() {
         };
     }, [searchParams]); // Re-run when URL params change
 
-    // Check Convex connection status on mount
+    // Check subscription, usage, and Convex connection status on mount
     useEffect(() => {
-        const checkConvex = async () => {
+        const checkStatuses = async () => {
             if (user) {
+                // Check subscription
+                try {
+                    const subStatus = await clientPaymentService.getSubscriptionStatus();
+                    setSubscriptionStatus(subStatus);
+                    
+                    // If user has NO subscription at all, redirect to pricing
+                    if (!subStatus.hasSubscription) {
+                        console.log('⚠️ No subscription found, redirecting to pricing');
+                        router.push('/pricing');
+                        return;
+                    }
+                } catch (err) {
+                    console.log('Subscription check:', err.message);
+                    setSubscriptionStatus({ hasSubscription: false, plan: 'prototype' });
+                } finally {
+                    setSubscriptionLoading(false);
+                }
+
+                // Check usage limits
+                try {
+                    const usage = await clientPaymentService.getUsage();
+                    setUsageData(usage);
+                } catch (err) {
+                    console.log('Usage check:', err.message);
+                }
+
+                // Check Convex
                 try {
                     const status = await convexService.getStatus();
                     setConvexConnected(status.connected);
@@ -204,7 +258,7 @@ function AiAppStudioInner() {
                 }
             }
         };
-        checkConvex();
+        checkStatuses();
     }, [user]);
 
     const handleConvexToggle = async () => {
@@ -243,8 +297,23 @@ function AiAppStudioInner() {
 
 
     const handleSend = () => {
+        // Check usage limits before sending
+        if (usageData && usageData.limitReached) {
+            setShowUpgradeModal(true);
+            return;
+        }
         handleprompt(input, user);
         setInput("");
+        if (textareaRef.current) {
+            textareaRef.current.style.height = '120px';
+        }
+        // Refresh usage data after sending
+        setTimeout(async () => {
+            try {
+                const usage = await clientPaymentService.getUsage();
+                setUsageData(usage);
+            } catch (e) { /* ignore */ }
+        }, 5000);
     };
 
     const handleOpenComponents = () => {
@@ -407,6 +476,62 @@ function AiAppStudioInner() {
                 </motion.div>
             )}
 
+            {/* Usage Limit Upgrade Modal — shown when free user tries to send another prompt */}
+            {showUpgradeModal && (
+                <div className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+                    <motion.div
+                        initial={{ opacity: 0, scale: 0.9 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        className="relative max-w-lg w-full"
+                    >
+                        <div className="bg-[#FAF8F3] border-4 border-black shadow-[8px_8px_0_0_#FF6B35]">
+                            {/* Orange Bar */}
+                            <div className="h-3 bg-[#FF6B35]" />
+
+                            {/* Close button */}
+                            <button
+                                onClick={() => setShowUpgradeModal(false)}
+                                className="absolute top-6 right-4 p-1 hover:bg-black/10 transition-colors"
+                            >
+                                <X size={18} strokeWidth={3} />
+                            </button>
+                            
+                            <div className="p-8 text-center space-y-6">
+                                {/* Icon */}
+                                <div className="inline-flex items-center justify-center w-16 h-16 border-3 border-black bg-[#00D9FF]">
+                                    <Crown size={28} strokeWidth={2.5} className="text-black" />
+                                </div>
+                                
+                                {/* Title */}
+                                <div>
+                                    <h2 className="text-2xl font-bold uppercase tracking-tighter text-black mb-2">
+                                        Free Build Used
+                                    </h2>
+                                    <p className="text-sm text-black/60 font-mono leading-relaxed">
+                                        You've used your free app build. Upgrade to a paid plan for unlimited generation, follow-up prompts, and full code export.
+                                    </p>
+                                </div>
+
+                                {/* CTA */}
+                                <button
+                                    onClick={() => router.push('/pricing')}
+                                    className="w-full py-4 bg-[#FF6B35] text-white border-2 border-black font-bold uppercase tracking-widest text-sm hover:bg-[#FF8F5C] hover:shadow-[4px_4px_0_0_#000] hover:translate-x-[-2px] hover:translate-y-[-2px] transition-all"
+                                >
+                                    Upgrade Now →
+                                </button>
+
+                                <p className="text-[10px] text-black/40 font-mono">
+                                    You can still view your existing app below
+                                </p>
+                            </div>
+
+                            {/* Cyan Accent */}
+                            <div className="absolute bottom-0 right-0 w-8 h-8 bg-[#00D9FF]" />
+                        </div>
+                    </motion.div>
+                </div>
+            )}
+
             {/* Right Header - Fixed at Top, offset by chat width */}
             <div
                 className="fixed top-0 right-0 bg-[#FAF8F3] z-50"
@@ -456,6 +581,11 @@ function AiAppStudioInner() {
                             </button>
 
                         </div>
+
+                        <div className="w-px h-8 bg-black mx-2" />
+                        
+                        {/* Profile Dropdown */}
+                        <ProfileDropdown user={user} />
                     </div>
                 </div>
             </div>
@@ -503,6 +633,7 @@ function AiAppStudioInner() {
                         {/* Messages Container */}
                         <div
                             ref={messagesContainerRef}
+                            onScroll={handleScroll}
                             className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar bg-[#FAF8F3] relative"
                         >
                             {messages.map((msg, index) => (
@@ -745,6 +876,7 @@ function AiAppStudioInner() {
                         <div className="p-4 border-t-4 border-black bg-[#E0DDD5]">
                             <div className="relative">
                                 <textarea
+                                    ref={textareaRef}
                                     value={input}
                                     onChange={(e) => {
                                         setInput(e.target.value);
@@ -758,24 +890,28 @@ function AiAppStudioInner() {
                                             handleSend();
                                         }
                                     }}
-                                    placeholder="DESCRIBE YOUR APP..."
+                                    placeholder={usageData?.limitReached ? "UPGRADE TO SEND MORE PROMPTS..." : "DESCRIBE YOUR APP..."}
                                     rows="1"
-                                    className="w-full bg-white border-2 border-black p-4 pr-16 text-sm font-medium leading-relaxed placeholder-black/20 focus:outline-none focus:border-black/40 resize-none hide-scrollbar min-h-[120px] max-h-[400px] shadow-[2px_2px_0_0_rgba(0,0,0,0.05)] transition-all duration-200"
-                                    disabled={isGenerating}
+                                    className={`w-full bg-white border-2 border-black p-4 pr-16 text-sm font-medium leading-relaxed placeholder-black/20 focus:outline-none focus:border-black/40 resize-none hide-scrollbar min-h-[120px] max-h-[400px] shadow-[2px_2px_0_0_rgba(0,0,0,0.05)] transition-all duration-200 ${usageData?.limitReached ? 'opacity-60 cursor-not-allowed' : ''}`}
+                                    disabled={isGenerating || usageData?.limitReached}
                                 />
 
-                                {/* Send Button - Retro Style */}
+                                {/* Send / Upgrade Button */}
                                 <button
-                                    onClick={handleSend}
-                                    disabled={isGenerating || !input.trim()}
+                                    onClick={usageData?.limitReached ? () => setShowUpgradeModal(true) : handleSend}
+                                    disabled={isGenerating || (!usageData?.limitReached && !input.trim())}
                                     className={`absolute bottom-5 right-5 flex items-center justify-center p-2 transition-all duration-200 border-2 ${
-                                        !isGenerating && input.trim() 
-                                            ? 'bg-black border-black text-white hover:bg-[#FF6B35] hover:border-[#FF6B35] hover:-translate-y-0.5 hover:shadow-[3px_3px_0px_#000]' 
-                                            : 'bg-transparent border-transparent text-black/20 cursor-not-allowed'
+                                        usageData?.limitReached
+                                            ? 'bg-[#FF6B35] border-[#FF6B35] text-white hover:bg-[#FF8F5C] cursor-pointer'
+                                            : !isGenerating && input.trim() 
+                                                ? 'bg-black border-black text-white hover:bg-[#FF6B35] hover:border-[#FF6B35] hover:-translate-y-0.5 hover:shadow-[3px_3px_0px_#000]' 
+                                                : 'bg-transparent border-transparent text-black/20 cursor-not-allowed'
                                     }`}
                                 >
                                     {isGenerating ? (
                                         <div className="w-4 h-4 border-2 border-current border-t-transparent animate-spin rounded-full" />
+                                    ) : usageData?.limitReached ? (
+                                        <Crown className="h-4 w-4" strokeWidth={2.5} />
                                     ) : (
                                         <Send className="h-4 w-4 ml-0.5" strokeWidth={2.5} />
                                     )}
