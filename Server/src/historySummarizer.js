@@ -136,6 +136,9 @@ SUMMARY:`;
      */
     extractKeyInfoFromAIResponse(aiResponse) {
         let summary = '';
+        
+        // Strip blueprint XML from response
+        aiResponse = aiResponse.replace(/<sagawalkBlueprint[\s\S]*?<\/sagawalkBlueprint>/g, '[Blueprint generated]');
 
         // Extract intro text (before first artifact)
         const introMatch = aiResponse.match(/^(.*?)<sagawalkArtifact/s);

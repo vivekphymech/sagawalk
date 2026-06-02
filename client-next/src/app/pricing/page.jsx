@@ -2,11 +2,12 @@
 
 export const dynamic = 'force-dynamic';
 
-import React, { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { Suspense, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '@/firebase/firebaseconfig';
 import { clientPaymentService } from '@/services/paymentService';
+import { clearSessionCache } from '@/services/sessionService';
 import { Check, ArrowLeft, Shield, Zap, Crown, Sparkles, Loader2 } from 'lucide-react';
 import SagaWalkLogo from '@/components/SagaWalkLogo';
 
@@ -23,7 +24,26 @@ const PLAN_COLORS = {
 };
 
 export default function PricingPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen bg-[#FAF8F3] flex items-center justify-center">
+        <div className="border-4 border-black bg-white p-8 shadow-[8px_8px_0_0_#000]">
+          <div className="flex items-center space-x-4">
+            <div className="w-8 h-8 border-4 border-[#FF6B35] border-t-transparent animate-spin" />
+            <span className="font-mono text-sm font-bold uppercase tracking-widest">Loading...</span>
+          </div>
+        </div>
+      </div>
+    }>
+      <PricingPageInner />
+    </Suspense>
+  );
+}
+
+function PricingPageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const forceShowPricing = searchParams.get('force') === 'true';
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [plans, setPlans] = useState([]);
@@ -32,6 +52,7 @@ export default function PricingPage() {
   const [paymentSuccess, setPaymentSuccess] = useState(null);
   const [paymentError, setPaymentError] = useState(null);
   const [subscription, setSubscription] = useState(null);
+  const [autoRedirecting, setAutoRedirecting] = useState(false);
 
   // Auth check
   useEffect(() => {
@@ -46,7 +67,7 @@ export default function PricingPage() {
     return () => unsubscribe();
   }, [router]);
 
-  // Load plans and subscription
+  // Load plans and subscription — auto-redirect if already subscribed
   useEffect(() => {
     if (!user) return;
     
@@ -59,15 +80,31 @@ export default function PricingPage() {
         setPlans(plansData);
         setCurrentPlan(subData.plan || 'prototype');
         setSubscription(subData);
+
+        // Auto-redirect: if user already has an active subscription,
+        // skip the pricing page and go straight to the app builder.
+        // ?force=true bypasses this (for plan upgrades).
+        if (subData.hasSubscription && !forceShowPricing) {
+          console.log('✅ Active subscription found, auto-redirecting to appbuilder');
+          setAutoRedirecting(true);
+          router.push('/appbuilder');
+          return;
+        }
       } catch (err) {
         console.error('Failed to load data:', err);
       }
     };
     loadData();
-  }, [user]);
+  }, [user, forceShowPricing, router]);
 
   const handlePayment = async (planId) => {
-    if (currentPlan === planId) return; // Already on this plan
+    // If user already has an active subscription on this plan,
+    // navigate them to the app builder instead of doing nothing.
+    // This is secure: /appbuilder enforces its own auth + subscription check server-side.
+    if (subscription?.hasSubscription && currentPlan === planId) {
+      router.push('/appbuilder');
+      return;
+    }
 
     // Free plan: Activate directly via server and redirect
     if (planId === 'prototype') {
@@ -84,14 +121,18 @@ export default function PricingPage() {
         });
         
         if (res.ok) {
+          clearSessionCache(); // Fresh data for future session checks
           setPaymentSuccess('Prototype');
           setCurrentPlan('prototype');
           setSubscription({ hasSubscription: true, plan: 'prototype', planName: 'Prototype', status: 'active' });
           setTimeout(() => router.push('/appbuilder'), 1500);
+        } else {
+          const data = await res.json();
+          setPaymentError(data.error || 'Failed to activate free plan');
         }
       } catch (err) {
-        // Even if the endpoint doesn't exist yet, redirect for free plan
-        router.push('/appbuilder');
+        console.error('Free plan activation error:', err);
+        setPaymentError('Failed to activate free plan. Please try again.');
       } finally {
         setPaymentLoading(null);
       }
@@ -109,6 +150,7 @@ export default function PricingPage() {
       });
 
       if (result.success) {
+        clearSessionCache(); // Fresh data for future session checks
         setPaymentSuccess(result.planName || planId);
         setCurrentPlan(planId);
         setSubscription({
@@ -135,13 +177,15 @@ export default function PricingPage() {
     }
   };
 
-  if (loading) {
+  if (loading || autoRedirecting) {
     return (
       <div className="min-h-screen bg-[#FAF8F3] flex items-center justify-center">
         <div className="border-4 border-black bg-white p-8 shadow-[8px_8px_0_0_#000]">
           <div className="flex items-center space-x-4">
             <div className="w-8 h-8 border-4 border-[#FF6B35] border-t-transparent animate-spin" />
-            <span className="font-mono text-sm font-bold uppercase tracking-widest">Loading...</span>
+            <span className="font-mono text-sm font-bold uppercase tracking-widest">
+              {autoRedirecting ? 'Redirecting to App Builder...' : 'Loading...'}
+            </span>
           </div>
         </div>
       </div>
@@ -373,10 +417,10 @@ export default function PricingPage() {
                     {/* CTA Button */}
                     <button
                       onClick={() => handlePayment(plan.id)}
-                      disabled={paymentLoading || isCurrentPlan}
+                      disabled={paymentLoading !== null}
                       className={`pay-button w-full py-4 border-2 border-black font-bold uppercase tracking-[0.15em] text-sm mt-auto ${
                         isCurrentPlan
-                          ? 'bg-[#E0DDD5] text-black/40 cursor-default'
+                          ? 'bg-black text-white hover:bg-[#333] hover:shadow-[4px_4px_0_0_#FF6B35] hover:translate-x-[-2px] hover:translate-y-[-2px]'
                           : isFree
                           ? 'bg-white text-black hover:bg-[#FAF8F3] hover:shadow-[4px_4px_0_0_#000] hover:translate-x-[-2px] hover:translate-y-[-2px]'
                           : isPopular
@@ -390,7 +434,7 @@ export default function PricingPage() {
                           <span>Processing...</span>
                         </span>
                       ) : isCurrentPlan ? (
-                        'Current Plan'
+                        'Go to App Builder →'
                       ) : isFree ? (
                         'Start Free →'
                       ) : (

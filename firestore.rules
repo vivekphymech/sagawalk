@@ -21,10 +21,47 @@ service cloud.firestore {
     function isValidNewConversation() {
       return request.auth != null && request.resource.data.userId == request.auth.uid;
     }
+
+    function isValidUserCreate(userId) {
+      return isOwner(userId)
+        && !request.resource.data.keys().hasAny(['subscription', 'usage'])
+        && request.resource.data.keys().hasOnly([
+          'id',
+          'email',
+          'name',
+          'displayName',
+          'profilePicture',
+          'photoURL',
+          'preferences',
+          'totalConversations',
+          'createdAt',
+          'lastLoginAt',
+          'updatedAt'
+        ]);
+    }
+
+    function isValidUserUpdate(userId) {
+      return isOwner(userId)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscription', 'usage'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'email',
+          'name',
+          'displayName',
+          'profilePicture',
+          'photoURL',
+          'preferences',
+          'totalConversations',
+          'lastLoginAt',
+          'updatedAt'
+        ]);
+    }
     
     // User profiles - users can only access their own profile
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow read: if isOwner(userId);
+      allow create: if isValidUserCreate(userId);
+      allow update: if isValidUserUpdate(userId);
+      allow delete: if false;
     }
     
     // Conversations - CRITICAL: Users can only access their own conversations
@@ -81,7 +118,7 @@ service cloud.firestore {
 // ✅ Components are read-only to prevent tampering
 // ✅ Payment orders are read-only from client (server writes via Admin SDK)
 // ✅ Payment history is read-only from client (server writes via Admin SDK)
-// ✅ Subscription field on users can only be written by server (Admin SDK)
+// ✅ Subscription and usage fields on users can only be written by server (Admin SDK)
 // ❌ Unauthenticated requests are denied
 // ❌ Users cannot access other users' data
 // ❌ Users cannot modify payment/subscription records from client

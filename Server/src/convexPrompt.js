@@ -21,12 +21,13 @@ const generateConvexContext = (config = {}) => {
 
 This app has a Convex backend enabled. You MUST generate both the frontend Expo/React Native code AND the Convex backend code (schema, functions, auth).
 
-### Required Convex Packages
-You MUST add the following packages by generating a shell script hook to install them:
-\`\`\`bash
-npm install convex @convex-dev/auth @auth/core@0.37.0
-\`\`\`
-Ensure these run alongside whatever other commands you need (like \`react-native-async-storage\`).
+### Convex Packages
+Convex packages are already pre-installed in the E2B template. You MUST NOT generate a shell artifact that installs or upgrades these packages:
+- \`convex\`
+- \`@convex-dev/auth\`
+- \`@auth/core\`
+
+Only install unrelated packages that the app actually needs. Reinstalling Convex packages can change versions inside the sandbox and break deploy/codegen compatibility.
 
 ### File Structure for Convex
 
@@ -227,6 +228,8 @@ In the main App entry point (App.tsx or app/_layout.tsx):
 
 ⚠️ **CRITICAL**: The \`ConvexAuthProvider\` requires a \`storage\` prop for Expo Web to work. Without it, auth sessions cannot be persisted on web and sign-in will fail silently. You MUST provide a platform-aware storage adapter.
 
+⚠️ **CRITICAL IMPORT RULE**: App.tsx and navigation files may import Convex provider packages, but they MUST NOT import \`api\` from \`convex/_generated/api\`. If you need \`api.users.storeUser\`, place that logic in a separate component such as \`app/components/UserInitializer.tsx\` and import only that component into App.tsx.
+
 \`\`\`typescript
 import { ConvexReactClient } from "convex/react";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
@@ -401,14 +404,15 @@ function RootLayout() {
 19. Use \`ConvexAuthProvider\` (NOT \`ConvexProvider\`) when auth is enabled
 20. **NEVER** import from \`convex/_generated/api\` in App.tsx, navigators (like AppNavigator.tsx), or the root entry point — the \`_generated/\` folder is created asynchronously during deployment and will not exist when the bundler first runs. Only import \`api\` from \`convex/_generated/api\` inside SCREEN and FEATURE components (e.g., HomeScreen.tsx, TodoList.tsx) that are rendered later.
 21. In App.tsx or navigation files, only import from \`convex/react\` and \`@convex-dev/auth/react\` — these are npm packages that always exist.
+22. If App.tsx needs a user initialization mutation, create \`app/components/UserInitializer.tsx\` for the \`api.users.storeUser\` import and render \`<UserInitializer>\` from App.tsx.
 
 **Error Handling:**
-20. **ALWAYS** return user-friendly error messages — never expose stack traces or internal details
-21. **ALWAYS** wrap mutation handlers in try-catch and return clean errors
-22. For mutations that create records, **ALWAYS** return the created document ID
+23. **ALWAYS** return user-friendly error messages — never expose stack traces or internal details
+24. **ALWAYS** wrap mutation handlers in try-catch and return clean errors
+25. For mutations that create records, **ALWAYS** return the created document ID
 
 **TypeScript Safety (CRITICAL — deployment will fail without this):**
-23. When a query/mutation argument is optional (e.g., \`v.optional(v.string())\`), you MUST narrow the type before using it in \`.withIndex()\` or \`.eq()\`. Example:
+26. When a query/mutation argument is optional (e.g., \`v.optional(v.string())\`), you MUST narrow the type before using it in \`.withIndex()\` or \`.eq()\`. Example:
     \`\`\`ts
     // ❌ WRONG — causes TS2345: 'string | undefined' not assignable to 'string'
     .withIndex("by_category", (q) => q.eq("category", args.category))
@@ -419,8 +423,8 @@ function RootLayout() {
       query = query.withIndex("by_category", (q) => q.eq("category", args.category));
     }
     \`\`\`
-24. **NEVER** pass optional args directly into \`.eq()\`, \`.gte()\`, \`.lte()\` — always check for \`undefined\` first
-25. **ALWAYS** use \`--typecheck=disable\` in deploy commands to prevent deployment failures from minor type issues. The deploy command should be: \`npx convex deploy --typecheck=disable --cmd "echo CONVEX_DEPLOY_SUCCESS"\`
+27. **NEVER** pass optional args directly into \`.eq()\`, \`.gte()\`, \`.lte()\` — always check for \`undefined\` first
+28. **ALWAYS** use \`--typecheck=disable\` in deploy commands to prevent deployment failures from minor type issues. The deploy command should be: \`npx convex deploy --typecheck=disable --cmd "echo CONVEX_DEPLOY_SUCCESS"\`
 `;
 };
 

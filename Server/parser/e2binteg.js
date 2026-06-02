@@ -155,6 +155,102 @@ class E2BManager {
 
     }
 
+    async fileExists(filePath) {
+        if (!this.sandbox) return false;
+
+        try {
+            const result = await this.sandbox.commands.run(
+                `test -f "${filePath}" && echo EXISTS || true`,
+                { timeoutMs: 5000 }
+            );
+            return (result.stdout || '').includes('EXISTS');
+        } catch (error) {
+            return false;
+        }
+    }
+
+    async hasGeneratedConvexApi() {
+        return (
+            await this.fileExists('/home/user/convex/_generated/api.js') ||
+            await this.fileExists('/home/user/convex/_generated/api.d.ts')
+        );
+    }
+
+    async findConvexGeneratedApiImports() {
+        if (!this.sandbox) return [];
+
+        try {
+            const result = await this.sandbox.commands.run(
+                'cd /home/user && grep -RIl "convex/_generated/api" --include="*.ts" --include="*.tsx" --include="*.js" --include="*.jsx" . 2>/dev/null | grep -v node_modules | grep -v ".expo" || true',
+                { timeoutMs: 10000 }
+            );
+
+            return (result.stdout || '')
+                .split('\n')
+                .map(line => line.trim())
+                .filter(Boolean)
+                .map(filePath => filePath.replace(/^\.\//, '/home/user/'));
+        } catch (error) {
+            console.warn('[E2B] Could not scan Convex generated API imports:', error.message);
+            return [];
+        }
+    }
+
+    async ensureConvexGeneratedApi({ requestId = 'unknown', convexEnabled = false } = {}) {
+        const importFiles = await this.findConvexGeneratedApiImports();
+
+        if (importFiles.length === 0) {
+            return { ok: true, importsFound: false, generated: false, importFiles: [] };
+        }
+
+        if (await this.hasGeneratedConvexApi()) {
+            return { ok: true, importsFound: true, generated: false, importFiles };
+        }
+
+        if (!convexEnabled) {
+            return {
+                ok: false,
+                importsFound: true,
+                generated: false,
+                importFiles,
+                message: `Generated code imports convex/_generated/api, but Convex backend is not enabled. Files: ${importFiles.join(', ')}`
+            };
+        }
+
+        console.log(`[E2B] [${requestId}] Convex generated API missing; running codegen before Expo...`);
+        let codegenOutput = '';
+        try {
+            const codegenResult = await this.sandbox.commands.run(
+                'cd /home/user && npx convex codegen 2>&1',
+                { timeoutMs: 45000 }
+            );
+            codegenOutput = `${codegenResult.stdout || ''}${codegenResult.stderr || ''}`;
+        } catch (error) {
+            const result = error.result || {};
+            codegenOutput = `${result.stdout || ''}${result.stderr || ''}${error.message ? `\n${error.message}` : ''}`;
+            return {
+                ok: false,
+                importsFound: true,
+                generated: false,
+                importFiles,
+                message: `Convex codegen failed before Expo could start. ${codegenOutput.substring(0, 1200)}`
+            };
+        }
+
+        if (await this.hasGeneratedConvexApi()) {
+            console.log(`[E2B] [${requestId}] ✅ Convex generated API created before Expo`);
+            return { ok: true, importsFound: true, generated: true, importFiles };
+        }
+
+        return {
+            ok: false,
+            importsFound: true,
+            generated: false,
+            importFiles,
+            message: `Convex codegen did not create convex/_generated/api. Check generated convex/*.ts files. ${codegenOutput.substring(0, 1200)}`
+        };
+    }
+
     async startExpoAndGetUrl() {
         if (!this.sandbox) {
             throw new Error('Sandbox not running. Cannot start Expo.');
@@ -355,7 +451,7 @@ class E2BManager {
             if (!isUpdate) {
                 console.log('[E2B] [Convex] Verifying pre-installed Convex packages...');
                 const checkResult = await this.sandbox.commands.run(
-                    'cd /home/user && node -e "require(\'convex\'); require(\'@convex-dev/auth\'); console.log(\'CONVEX_PACKAGES_OK\')" 2>&1',
+                    'cd /home/user && (test -d node_modules/convex && test -d node_modules/@convex-dev/auth && test -d node_modules/@auth/core && npx convex --version >/dev/null 2>&1 && echo CONVEX_PACKAGES_OK || true)',
                     { timeoutMs: 15000 }
                 );
                 const checkOutput = (checkResult.stdout || '') + (checkResult.stderr || '');
@@ -363,7 +459,7 @@ class E2BManager {
                     // Fallback: packages missing from template, install them
                     console.log('[E2B] [Convex] Packages not found in template, installing...');
                     await this.sandbox.commands.run(
-                        'cd /home/user && npm install convex @convex-dev/auth @auth/core@0.37.0 --save 2>&1 || true',
+                        'cd /home/user && npm install convex @convex-dev/auth @auth/core@0.37.0 --save 2>&1',
                         { timeoutMs: 90000 }
                     );
                     console.log('[E2B] [Convex] Packages installed (fallback)');
@@ -435,10 +531,16 @@ class E2BManager {
             // This ensures that the local `_generated` folder is created for the Expo bundler
             // even if the actual deployment fails or encounters warnings.
             console.log('[E2B] [Convex] Generating Convex types...');
-            await this.sandbox.commands.run(
-                'cd /home/user && CONVEX_DEPLOY_KEY=$(cat .convex_deploy_key) npx convex codegen 2>&1 || true',
-                { timeoutMs: 30000 }
+            const codegenResult = await this.sandbox.commands.run(
+                'cd /home/user && CONVEX_DEPLOY_KEY=$(cat .convex_deploy_key) npx convex codegen 2>&1',
+                { timeoutMs: 45000 }
             );
+            const codegenOutput = `${codegenResult.stdout || ''}${codegenResult.stderr || ''}`;
+            const hasGeneratedApi = await this.hasGeneratedConvexApi();
+            if (!hasGeneratedApi) {
+                throw new Error(`Convex codegen failed to create convex/_generated/api. ${codegenOutput.substring(0, 1200)}`);
+            }
+            console.log('[E2B] [Convex] ✅ Convex types generated');
 
             // 5. Deploy using the deploy key from the file
             // Use "|| true" so the command never throws — we check success from output

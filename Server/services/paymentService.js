@@ -28,7 +28,7 @@ const PLANS = {
   production: {
     id: 'production',
     name: 'Production',
-    priceINR: 249900, // ₹2,499 in paise
+    priceINR: 1000, // ₹2,499 in paise
     priceUSD: 2900,   // $29 in cents (display only)
     limits: {
       maxApps: -1,        // Unlimited
@@ -77,6 +77,36 @@ function getRazorpay() {
     });
   }
   return razorpayInstance;
+}
+
+function safeEqualHex(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') {
+    return false;
+  }
+
+  if (!/^[a-f0-9]{64}$/i.test(a) || !/^[a-f0-9]{64}$/i.test(b)) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+}
+
+function buildPaidSubscription(planId, plan, metadata) {
+  const now = new Date();
+  const expiresAt = new Date(now);
+  expiresAt.setDate(expiresAt.getDate() + 30);
+
+  return {
+    subscription: {
+      planId,
+      planName: plan.name,
+      status: 'active',
+      ...metadata,
+      startedAt: admin.firestore.FieldValue.serverTimestamp(),
+      expiresAt: admin.firestore.Timestamp.fromDate(expiresAt),
+    },
+    expiresAt,
+  };
 }
 
 // ================================
@@ -159,13 +189,43 @@ const paymentService = {
    */
   verifyPaymentSignature(razorpayOrderId, razorpayPaymentId, razorpaySignature) {
     const secret = process.env.RAZORPAY_KEY_SECRET;
+    if (!secret) {
+      return false;
+    }
 
     const generatedSignature = crypto
       .createHmac('sha256', secret)
       .update(`${razorpayOrderId}|${razorpayPaymentId}`)
       .digest('hex');
 
-    return generatedSignature === razorpaySignature;
+    return safeEqualHex(generatedSignature, razorpaySignature);
+  },
+
+  async fetchAndValidateRazorpayPayment(razorpayOrderId, razorpayPaymentId, expectedOrder) {
+    const razorpay = getRazorpay();
+    const payment = await razorpay.payments.fetch(razorpayPaymentId);
+
+    if (!payment) {
+      throw new Error('Payment verification failed: payment not found');
+    }
+
+    if (payment.order_id !== razorpayOrderId) {
+      throw new Error('Payment verification failed: payment order mismatch');
+    }
+
+    if (payment.status !== 'captured') {
+      throw new Error('Payment verification failed: payment not captured');
+    }
+
+    if (Number(payment.amount) !== Number(expectedOrder.amount)) {
+      throw new Error('Payment verification failed: amount mismatch');
+    }
+
+    if (payment.currency !== expectedOrder.currency) {
+      throw new Error('Payment verification failed: currency mismatch');
+    }
+
+    return payment;
   },
 
   /**
@@ -201,46 +261,67 @@ const paymentService = {
       return { success: true, planId: orderData.planId, alreadyProcessed: true };
     }
 
-    // Step 3: Update the order record
-    await db.collection('payment_orders').doc(razorpayOrderId).update({
-      status: 'paid',
-      paymentId: razorpayPaymentId,
-      signature: razorpaySignature,
-      paidAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-
-    // Step 4: Update the user's subscription
     const plan = PLANS[orderData.planId];
-    const now = new Date();
-    const expiresAt = new Date(now);
-    expiresAt.setDate(expiresAt.getDate() + 30); // 30-day subscription
+    if (!plan || plan.priceINR === 0) {
+      throw new Error('Payment verification failed: invalid paid plan');
+    }
 
-    await db.collection('users').doc(userId).update({
-      subscription: {
-        planId: orderData.planId,
-        planName: plan.name,
-        status: 'active',
-        paymentId: razorpayPaymentId,
-        orderId: razorpayOrderId,
-        amount: orderData.amount,
-        currency: orderData.currency,
-        startedAt: admin.firestore.FieldValue.serverTimestamp(),
-        expiresAt: admin.firestore.Timestamp.fromDate(expiresAt),
-      },
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
+    // Step 3: Confirm Razorpay's canonical payment state before granting access
+    await this.fetchAndValidateRazorpayPayment(razorpayOrderId, razorpayPaymentId, orderData);
 
-    // Step 5: Record in payment history
-    await db.collection('payment_history').add({
-      userId: userId,
-      orderId: razorpayOrderId,
+    // Step 4: Atomically mark the order paid and update the user's subscription
+    const orderRef = db.collection('payment_orders').doc(razorpayOrderId);
+    const userRef = db.collection('users').doc(userId);
+    const historyRef = db.collection('payment_history').doc(`${razorpayOrderId}_${razorpayPaymentId}`);
+    const { subscription, expiresAt } = buildPaidSubscription(orderData.planId, plan, {
       paymentId: razorpayPaymentId,
-      planId: orderData.planId,
-      planName: plan.name,
+      orderId: razorpayOrderId,
       amount: orderData.amount,
       currency: orderData.currency,
-      status: 'success',
-      timestamp: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    await db.runTransaction(async (transaction) => {
+      const freshOrderDoc = await transaction.get(orderRef);
+      if (!freshOrderDoc.exists) {
+        throw new Error('Order not found in our records');
+      }
+
+      const freshOrderData = freshOrderDoc.data();
+      if (freshOrderData.userId !== userId) {
+        throw new Error('Payment verification failed: user mismatch');
+      }
+
+      if (freshOrderData.status === 'paid') {
+        return;
+      }
+
+      transaction.update(orderRef, {
+        status: 'paid',
+        paymentId: razorpayPaymentId,
+        signatureVerified: true,
+        paidAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
+      transaction.set(userRef, {
+        subscription,
+        usage: {
+          totalMessages: 0,
+          totalApps: 0,
+        },
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+
+      transaction.set(historyRef, {
+        userId: userId,
+        orderId: razorpayOrderId,
+        paymentId: razorpayPaymentId,
+        planId: orderData.planId,
+        planName: plan.name,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        status: 'success',
+        timestamp: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: false });
     });
 
     console.log(`[Payment] ✅ Payment verified and subscription activated for user ${userId}, plan: ${orderData.planId}`);
@@ -251,6 +332,45 @@ const paymentService = {
       planName: plan.name,
       expiresAt: expiresAt.toISOString(),
     };
+  },
+
+  /**
+   * Activate the free plan without resetting usage or downgrading a paid plan.
+   */
+  async activateFreePlan(userId) {
+    const db = getDB();
+    const userRef = db.collection('users').doc(userId);
+    const plan = PLANS.prototype;
+
+    await db.runTransaction(async (transaction) => {
+      const userDoc = await transaction.get(userRef);
+      const userData = userDoc.exists ? userDoc.data() : {};
+      const currentSubscription = userData.subscription;
+
+      if (currentSubscription?.status === 'active' && currentSubscription.planId !== 'prototype') {
+        throw new Error('A paid subscription is already active');
+      }
+
+      const existingUsage = userData.usage || {};
+      transaction.set(userRef, {
+        subscription: {
+          planId: 'prototype',
+          planName: plan.name,
+          status: 'active',
+          amount: 0,
+          currency: 'INR',
+          startedAt: currentSubscription?.startedAt || admin.firestore.FieldValue.serverTimestamp(),
+          expiresAt: admin.firestore.Timestamp.fromDate(new Date('2099-12-31')),
+        },
+        usage: {
+          totalMessages: existingUsage.totalMessages || 0,
+          totalApps: existingUsage.totalApps || 0,
+        },
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+    });
+
+    return { success: true, planId: 'prototype', planName: plan.name };
   },
 
   /**

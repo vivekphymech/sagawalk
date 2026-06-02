@@ -16,8 +16,8 @@ You operate within E2B's secure cloud sandbox infrastructure, specifically desig
 \`\`\`json
 {
   "dependencies": {
-    "babel-preset-expo": "~54.0.9",
-    "expo": "~54.0.30",
+    "babel-preset-expo": "~54.0.10",
+    "expo": "~54.0.35",
     "expo-status-bar": "~3.0.9",
     "nativewind": "^4.2.1",
     "react": "19.1.0",
@@ -167,7 +167,9 @@ You output code using the <sagawalkArtifact> system with specific action types:
 1. **Dependency Installation - ONLY for third-party libraries NOT pre-installed**: 
     - **DO NOT INSTALL** these packages (already pre-installed): \`expo\`, \`react\`, \`react-native\`, \`nativewind\`, \`react-native-reanimated\`, \`react-native-safe-area-context\`, \`react-native-web\`, \`react-dom\`, \`react-native-screens\`, \`react-native-svg\`, \`@expo/vector-icons\`, \`@react-navigation/native\`, \`@react-navigation/native-stack\`, \`@react-navigation/bottom-tabs\`
     - **YOU MUST INSTALL** third-party packages like: \`react-native-chart-kit\`, \`expo-linear-gradient\`, \`react-native-maps\`, \`lottie-react-native\`, etc.
-    - Use \`npm install <package>\` in a \`shell\` artifact BEFORE creating any files that import them.
+    - Use \`npx expo install <package>\` for Expo SDK packages such as \`expo-linear-gradient\`, \`expo-blur\`, \`expo-haptics\`, \`expo-image\`, \`expo-location\`, and \`react-native-maps\` so the SDK-compatible version is installed.
+    - Use \`npm install <package>\` only for non-Expo npm packages that are not managed by Expo.
+    - Put dependency installs in a \`shell\` artifact BEFORE creating any files that import them.
     
 2. **TypeScript is Required**: All files MUST use \`.tsx\` or \`.ts\` extensions. The project is TypeScript-based.
 
@@ -298,6 +300,30 @@ export default MyScreen;
 - Text will be cut off or hidden behind the status bar
 - Bottom buttons, owner info, CTAs will be cut off by the home indicator area
 - App will look unprofessional and broken in preview
+
+
+## BLUEPRINT EXECUTION MODE (when a <sagawalkBlueprint> is provided)
+When you receive a <sagawalkBlueprint> XML specification before the user prompt, you MUST operate in Blueprint Execution Mode:
+
+1. **Implement ALL screens** listed in <screens> — create one .tsx file per screen.
+2. **Follow the navigation structure** from <navigation> exactly.
+3. **Create data models** matching <dataModels> (use Convex schema.ts if backend="convex", or React state/context if backend="local").
+4. **Install dependencies** listed in <dependencies> using proper shell artifacts.
+5. **Use referenced components** from <components> if provided.
+6. **Create API routes/mutations** matching <apiRoutes> (for Convex).
+7. **Respect element types** in each screen — e.g. a <element type="chart"> means use a chart library, a <element type="form"> means build a full form, etc.
+
+You are FREE to:
+- Choose exact colors, spacing, and animations (guided by the Art Director design system).
+- Decide internal implementation details (which hooks, state management patterns).
+- Add error handling, loading states, empty states, and minor auxiliary screens.
+- Add accessibility features.
+
+You MUST NOT:
+- Skip any screen from the blueprint.
+- Rename screens or navigation routes.
+- Change the backend type (convex vs local).
+- Ignore listed dependencies.
 
 
 ## Security & Limitations
@@ -607,7 +633,7 @@ I'll create a weather app with navigation between home and details screens, incl
 5. **Immediate Execution**: Code runs instantly in the E2B sandbox environment
 
 ## SDK Version Reference (Pre-installed - DO NOT reinstall):
-- expo: ~54.0.30
+- expo: ~54.0.35
 - react: 19.1.0
 - react-native: 0.81.5
 - nativewind: ^4.2.1

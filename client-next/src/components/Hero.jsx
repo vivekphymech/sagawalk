@@ -2,16 +2,51 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Sparkles, Terminal } from "lucide-react";
+import { ArrowRight, Sparkles, Terminal, Loader2 } from "lucide-react";
+import { checkSessionState } from "@/services/sessionService";
 
 const Hero = () => {
   const containerRef = useRef(null);
   const [isMobile, setIsMobile] = useState(false);
   const router = useRouter();
 
+  // Session-aware routing state
+  const [sessionChecked, setSessionChecked] = useState(false);
+  const [smartRoute, setSmartRoute] = useState('/login'); // fail-closed default
+  const [isNavigating, setIsNavigating] = useState(false);
+
+  // Check session state on mount for smart routing
+  useEffect(() => {
+    let cancelled = false;
+
+    const checkSession = async () => {
+      try {
+        const session = await checkSessionState();
+        if (cancelled) return;
+
+        if (session.authenticated && session.hasSubscription) {
+          setSmartRoute('/appbuilder');
+        } else if (session.authenticated) {
+          setSmartRoute('/pricing');
+        } else {
+          setSmartRoute('/login');
+        }
+      } catch (err) {
+        // Fail-closed: default to /login
+        console.error('[Hero] Session check error:', err);
+      } finally {
+        if (!cancelled) setSessionChecked(true);
+      }
+    };
+
+    checkSession();
+    return () => { cancelled = true; };
+  }, []);
+
   const handlechange = () => {
-    router.push('/login')
-  }
+    setIsNavigating(true);
+    router.push(smartRoute);
+  };
 
   useEffect(() => {
     const checkMobile = () => {
@@ -59,10 +94,20 @@ const Hero = () => {
           <div className="flex flex-col sm:flex-row justify-center items-center gap-6">
             <button
               onClick={handlechange}
-              className="flex items-center justify-center bg-black text-white hover:bg-[#333] border-2 border-black font-bold uppercase tracking-wider px-8 py-4 shadow-[6px_6px_0_0_#FF6B35] hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-[3px_3px_0_0_#FF6B35] transition-all w-full sm:w-auto text-sm sm:text-base group"
+              disabled={isNavigating}
+              className="flex items-center justify-center bg-black text-white hover:bg-[#333] border-2 border-black font-bold uppercase tracking-wider px-8 py-4 shadow-[6px_6px_0_0_#FF6B35] hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-[3px_3px_0_0_#FF6B35] transition-all w-full sm:w-auto text-sm sm:text-base group disabled:opacity-70 disabled:cursor-not-allowed"
             >
-              Start Building
-              <ArrowRight className="ml-3 w-5 h-5 group-hover:translate-x-1 transition-transform" strokeWidth={2.5} />
+              {isNavigating ? (
+                <>
+                  <Loader2 className="mr-3 w-5 h-5 animate-spin" strokeWidth={2.5} />
+                  Loading...
+                </>
+              ) : (
+                <>
+                  Start Building
+                  <ArrowRight className="ml-3 w-5 h-5 group-hover:translate-x-1 transition-transform" strokeWidth={2.5} />
+                </>
+              )}
             </button>
 
             <button className="flex items-center justify-center bg-white text-black hover:bg-[#FAF8F3] border-2 border-black font-bold uppercase tracking-wider px-8 py-4 shadow-[6px_6px_0_0_#000] hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-[3px_3px_0_0_#000] transition-all w-full sm:w-auto text-sm sm:text-base">

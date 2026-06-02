@@ -9,12 +9,55 @@ import { auth, authProvider } from '@/firebase/firebaseconfig';
 import { useRouter } from 'next/navigation';
 import axios from 'axios';
 import { userService } from '@/services/firestoreService';
+import { clientPaymentService } from '@/services/paymentService';
+import { clearSessionCache } from '@/services/sessionService';
 import SagaWalkLogo from '@/components/SagaWalkLogo';
 
 function Login() {
     const router = useRouter();
     const [user, setUser] = useState('');
     const [isHovered, setIsHovered] = useState(false);
+    const [checkingSession, setCheckingSession] = useState(true); // Start true: assume we need to check
+    const [redirecting, setRedirecting] = useState(false);
+
+    /**
+     * Determine where to send an authenticated user.
+     * Checks subscription status and routes accordingly.
+     */
+    const routeAuthenticatedUser = async (firebaseUser) => {
+        try {
+            setRedirecting(true);
+
+            // Verify token with backend first
+            const token = await firebaseUser.getIdToken();
+            const res = await axios.post('/api/auth', {}, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+
+            if (res.status !== 200) {
+                // Backend rejected the token — session is invalid
+                setRedirecting(false);
+                setCheckingSession(false);
+                return;
+            }
+
+            // Check subscription status
+            const subStatus = await clientPaymentService.getSubscriptionStatus();
+
+            if (subStatus.hasSubscription) {
+                console.log('✅ Active subscription found, going to appbuilder');
+                router.push('/appbuilder');
+            } else {
+                console.log('⚠️ No subscription, going to pricing');
+                router.push('/pricing');
+            }
+        } catch (err) {
+            console.error('Session routing error:', err);
+            // Fail-open for routing: show login form instead of blocking
+            setRedirecting(false);
+            setCheckingSession(false);
+        }
+    };
 
     const sendTokenToBackend = async (token) => {
         try {
@@ -47,6 +90,9 @@ function Login() {
 
             console.log('Google sign-in successful:', user.email);
 
+            // Clear session cache so subscription data is fresh after sign-in
+            clearSessionCache();
+
             const token = await user.getIdToken();
             console.log('Token obtained successfully');
 
@@ -59,12 +105,62 @@ function Login() {
     }
 
     useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, (user) => {
-            setUser(user);
+        const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+            setUser(firebaseUser);
+
+            if (firebaseUser) {
+                // User is already signed in — auto-redirect
+                console.log('🔄 Existing session detected, routing...');
+                await routeAuthenticatedUser(firebaseUser);
+            } else {
+                // No existing session — show the login form
+                setCheckingSession(false);
+                setRedirecting(false);
+            }
         });
 
         return () => unsubscribe();
     }, []);
+
+    // Show loading overlay while checking existing session
+    if (checkingSession || redirecting) {
+        return (
+            <div className="relative min-h-screen bg-[#FAF8F3] overflow-hidden flex items-center justify-center px-4">
+                {/* Grid Background Pattern */}
+                <div
+                    className="absolute inset-0 opacity-[0.03]"
+                    style={{
+                        backgroundImage: `
+                            linear-gradient(to right, black 1px, transparent 1px),
+                            linear-gradient(to bottom, black 1px, transparent 1px)
+                        `,
+                        backgroundSize: '40px 40px'
+                    }}
+                />
+
+                <div className="relative w-full max-w-md">
+                    <div className="flex justify-center mb-8">
+                        <div className="border-4 border-black bg-white p-6 shadow-[8px_8px_0_0_rgba(0,0,0,1)]">
+                            <SagaWalkLogo className="w-16 h-16" showText={false} />
+                        </div>
+                    </div>
+
+                    <div className="bg-white border-4 border-black shadow-[8px_8px_0_0_rgba(0,0,0,1)] overflow-hidden">
+                        <div className="h-3 bg-[#00D9FF]" />
+                        <div className="p-8 flex flex-col items-center space-y-4">
+                            <div className="w-8 h-8 border-4 border-[#FF6B35] border-t-transparent animate-spin" />
+                            <p className="font-mono text-sm font-bold uppercase tracking-widest text-black/60">
+                                {redirecting ? 'Redirecting...' : 'Checking session...'}
+                            </p>
+                            <p className="font-sans text-xs text-black/40 text-center">
+                                Verifying your authentication securely
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="relative min-h-screen bg-[#FAF8F3] overflow-hidden flex items-center justify-center px-4">
@@ -188,3 +284,6 @@ function Login() {
 }
 
 export default Login;
+
+
+

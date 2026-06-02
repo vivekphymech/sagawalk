@@ -12,6 +12,8 @@ const { generateConvexContext } = require('./convexPrompt')
 const E2BManager = require('../parser/e2binteg')
 const MessageProcessor = require('../parser/messageProcessor')
 const HistorySummarizer = require('./historySummarizer')
+const PlanAgent = require('./planAgent');
+const BlueprintParser = require('./blueprintParser');
 const artDirector = require('../RichUIPrompts/artDirector')
 const { convexService } = require('../services/convexService')
 const app = express();
@@ -54,7 +56,16 @@ const { paymentService } = require('../services/paymentService');
 
 const authhandler = async (req, res, next) => {
   console.log('Attempting to authenticate user...');
-  const token = req.headers.authorization.split(' ')[1];
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).send({ error: 'unauthorized' });
+  }
+
+  const token = authHeader.slice('Bearer '.length).trim();
+  if (!token) {
+    return res.status(401).send({ error: 'unauthorized' });
+  }
+
   try {
     const decoded = await admin.auth().verifyIdToken(token);
     req.user = decoded;
@@ -77,6 +88,25 @@ const authhandler = async (req, res, next) => {
   } catch (err) {
     console.error('Authentication failed:', err);
     res.status(401).send({ error: 'unauthorized' })
+  }
+}
+
+const requireActiveSubscription = async (req, res, next) => {
+  try {
+    const subscription = await paymentService.getSubscriptionStatus(req.user.uid);
+    if (!subscription.hasSubscription) {
+      return res.status(402).json({
+        error: 'Active subscription required',
+        plan: subscription.plan || 'prototype',
+        expired: subscription.expired === true
+      });
+    }
+
+    req.subscription = subscription;
+    next();
+  } catch (err) {
+    console.error('[Payment] Subscription gate failed:', err.message);
+    res.status(402).json({ error: 'Active subscription required' });
   }
 }
 
@@ -322,11 +352,18 @@ async function getSandboxFiles(e2bManager) {
 }
 
 // API endpoint to get files from sandbox
-app.get('/api/files/:conversationId', async (req, res) => {
+app.get('/api/files/:conversationId', authhandler, requireActiveSubscription, async (req, res) => {
   const conversationId = req.params.conversationId;
   console.log(`[API] Getting files for conversation: ${conversationId}`);
 
   try {
+    if (!conversationId.startsWith('temp_')) {
+      const ownsConversation = await firestoreUtils.verifyConversationOwnership(conversationId, req.user.uid);
+      if (!ownsConversation) {
+        return res.status(403).json({ error: 'Unauthorized' });
+      }
+    }
+
     const e2bManager = activeSandboxes.get(conversationId);
 
     if (!e2bManager) {
@@ -344,8 +381,9 @@ app.get('/api/files/:conversationId', async (req, res) => {
 })
 
 // New streaming endpoint with security validation
-app.post('/api/stream-prompt', authhandler, async (req, res) => {
-  const { prompt, conversationId, components, convexEnabled } = req.body;
+app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (req, res) => {
+  const { prompt, conversationId, components } = req.body;
+  const convexEnabled = req.body.convexEnabled === true;
   const userId = req.user.uid;
   const requestId = `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
   const startTime = Date.now();
@@ -391,7 +429,13 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
     }
   } catch (usageErr) {
     console.error(`[STREAM-${requestId}] Usage check error:`, usageErr.message);
-    // Don't block on usage check errors — fail open but log
+    res.write(`data: ${JSON.stringify({
+      type: 'usage_limit',
+      message: 'Unable to verify your subscription. Please try again.',
+      requestId
+    })}\n\n`);
+    res.end();
+    return;
   }
   // ========================================
 
@@ -479,12 +523,40 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
     }
 
     const isFirstMessage = history.length <= 1;
-    
+
     // Crucial bugfix: If the client already saved this first message to Firestore, 
     // history will have a length of 1 (containing just 'user' role).
     // This causes Gemini to crash with consecutive 'user' messages. We clear it.
     if (history.length === 1 && history[0].role === 'user') {
-        history = [];
+      history = [];
+    }
+
+    const genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+
+    let blueprintXml = null;
+    if (isFirstMessage) {
+      res.write(`data: ${JSON.stringify({ type: 'status', message: 'Planning app architecture...', requestId })}\n\n`);
+      try {
+        const planAgent = new PlanAgent(genAI);
+        blueprintXml = await planAgent.generateBlueprint(prompt, {
+          convexEnabled,
+          components: sanitizedComponents
+        });
+        if (blueprintXml) {
+          console.log(`[STREAM-${requestId}] ✅ Blueprint generated successfully.`);
+          const parser = new BlueprintParser();
+          const parsed = parser.parse(blueprintXml);
+          if (parsed && parser.validate(parsed)) {
+            console.log(`[STREAM-${requestId}] Blueprint validated successfully.`);
+          } else {
+            console.warn(`[STREAM-${requestId}] Blueprint XML parsed but failed validation.`);
+          }
+        } else {
+          console.warn(`[STREAM-${requestId}] Blueprint generation returned null/empty.`);
+        }
+      } catch (planError) {
+        console.error(`[STREAM-${requestId}] ❌ Blueprint generation error:`, planError.message);
+      }
     }
 
     let fileContext = '';
@@ -569,8 +641,12 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
       finalPrompt = `${finalPrompt}\n---\n## CURRENT APP FILES (for context):\n${fileContext}\n\nIMPORTANT: Based on the user's request, modify the existing files or create new ones. If you modify a file, you MUST output the COMPLETE file content. Only output files that need to be changed.`;
     }
 
-    // Initialize Gemini AI
-    const genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    if (blueprintXml) {
+      const planAgent = new PlanAgent(null);
+      finalPrompt = planAgent.formatBlueprintForBuildAgent(blueprintXml, finalPrompt);
+    }
+
+    // Initialize Gemini AI (genAI already initialized above)
 
     // Initialize E2B Manager if not already active
     if (!e2bparse) {
@@ -589,9 +665,9 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
         const logResult = await e2bparse.sandbox.commands.run('cat /tmp/.convex_backend_logs 2>/dev/null || echo ""');
         const logOutput = logResult.stdout || '';
         if (logOutput.trim().length > 0) {
-            const recentLogs = logOutput.length > 3500 ? logOutput.substring(logOutput.length - 3500) : logOutput;
-            finalPrompt = `${finalPrompt}\n\n## RECENT CONVEX BACKEND LOGS\nThese are the recent logs streaming from the Convex production backend. Read them carefully to diagnose Server Errors or schema mismatches (e.g., missing fields during insert):\n\`\`\`\n${recentLogs}\n\`\`\`\n`;
-            console.log(`[STREAM-${requestId}] ✅ Appended Convex logs (${recentLogs.length} chars)`);
+          const recentLogs = logOutput.length > 3500 ? logOutput.substring(logOutput.length - 3500) : logOutput;
+          finalPrompt = `${finalPrompt}\n\n## RECENT CONVEX BACKEND LOGS\nThese are the recent logs streaming from the Convex production backend. Read them carefully to diagnose Server Errors or schema mismatches (e.g., missing fields during insert):\n\`\`\`\n${recentLogs}\n\`\`\`\n`;
+          console.log(`[STREAM-${requestId}] ✅ Appended Convex logs (${recentLogs.length} chars)`);
         }
       } catch (logErr) {
         console.warn(`[STREAM-${requestId}] ⚠️ Could not fetch background Convex logs:`, logErr.message);
@@ -672,6 +748,17 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
       ? `${system_prompt}\n\n${convexSystemPromptAddition}`
       : system_prompt;
 
+    if (!convexEnabled) {
+      systemContent += `
+
+## Convex Backend Is Disabled For This Request
+- Do not import from "convex/react", "@convex-dev/auth/react", or any "convex/*" module.
+- Do not create a "convex/" directory.
+- Do not import "convex/_generated/api" or any relative path ending in "convex/_generated/api".
+- If the user asks for persistence while Convex is disabled, implement local React state or mock data only.
+- App.tsx must only wire the Expo app, navigation, StatusBar, and global.css unless the user has explicitly enabled the Convex backend toggle.`;
+    }
+
     // Inject the custom design system for fresh apps
     if (artDirectorVibe) {
       systemContent += `\n\n## 🎨 CRITICAL: MANDATORY DESIGN SYSTEM\nYou must STRICTLY adhere to the following UI/UX rules designed specifically for this app:\n${artDirectorVibe}\n`;
@@ -704,7 +791,7 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
 
     // Generate content stream using Gemini API
     const stream = await genAI.models.generateContentStream({
-      model: 'gemini-3-flash-preview',
+      model: 'gemini-3.5-flash',
       contents: geminiContents,
       config: {
         systemInstruction: systemContent,
@@ -791,6 +878,17 @@ app.post('/api/stream-prompt', authhandler, async (req, res) => {
         })}\n\n`);
         // Don't throw — let the app still start without backend
       }
+    }
+
+    const convexApiPreflight = await e2bparse.ensureConvexGeneratedApi({ requestId, convexEnabled });
+    if (!convexApiPreflight.ok) {
+      console.warn(`[STREAM-${requestId}] Convex generated API preflight failed:`, convexApiPreflight.message);
+      res.write(`data: ${JSON.stringify({
+        type: 'build_error',
+        message: convexApiPreflight.message,
+        requestId
+      })}\n\n`);
+      throw new Error(convexApiPreflight.message);
     }
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Starting your app...', requestId })}\n\n`);

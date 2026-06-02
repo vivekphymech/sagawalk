@@ -27,6 +27,14 @@ function checkPaymentRateLimit(userId) {
   return { allowed: true };
 }
 
+function isRazorpayId(value, prefix) {
+  return typeof value === 'string' && value.length <= 64 && value.startsWith(prefix) && /^[A-Za-z0-9_]+$/.test(value);
+}
+
+function isRazorpaySignature(value) {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value);
+}
+
 /**
  * GET /api/payment/plans - Get available plans
  * Public endpoint (no auth required for viewing plans)
@@ -67,7 +75,7 @@ router.post('/create-order', async (req, res) => {
   }
 
   // Validate planId
-  if (!planId || typeof planId !== 'string') {
+  if (!planId || typeof planId !== 'string' || planId.length > 32 || !/^[a-z0-9_-]+$/.test(planId)) {
     return res.status(400).json({ error: 'planId is required' });
   }
 
@@ -93,18 +101,27 @@ router.post('/verify', async (req, res) => {
   const userId = req.user.uid;
   const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
 
+  const rateCheck = checkPaymentRateLimit(userId);
+  if (!rateCheck.allowed) {
+    return res.status(429).json({ error: 'Too many requests', resetIn: rateCheck.resetIn });
+  }
+
   // Validate required fields
   if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
     return res.status(400).json({ error: 'Missing payment verification data' });
   }
 
   // Basic format validation
-  if (typeof razorpay_order_id !== 'string' || !razorpay_order_id.startsWith('order_')) {
+  if (!isRazorpayId(razorpay_order_id, 'order_')) {
     return res.status(400).json({ error: 'Invalid order ID format' });
   }
 
-  if (typeof razorpay_payment_id !== 'string' || !razorpay_payment_id.startsWith('pay_')) {
+  if (!isRazorpayId(razorpay_payment_id, 'pay_')) {
     return res.status(400).json({ error: 'Invalid payment ID format' });
+  }
+
+  if (!isRazorpaySignature(razorpay_signature)) {
+    return res.status(400).json({ error: 'Invalid signature format' });
   }
 
   try {
@@ -175,33 +192,18 @@ router.get('/usage', async (req, res) => {
 router.post('/activate-free', async (req, res) => {
   const userId = req.user.uid;
 
+  const rateCheck = checkPaymentRateLimit(userId);
+  if (!rateCheck.allowed) {
+    return res.status(429).json({ error: 'Too many requests', resetIn: rateCheck.resetIn });
+  }
+
   try {
-    const admin = require('firebase-admin');
-    const db = admin.firestore();
-
-    await db.collection('users').doc(userId).update({
-      subscription: {
-        planId: 'prototype',
-        planName: 'Prototype',
-        status: 'active',
-        amount: 0,
-        currency: 'INR',
-        startedAt: admin.firestore.FieldValue.serverTimestamp(),
-        // Free plan doesn't expire
-        expiresAt: admin.firestore.Timestamp.fromDate(new Date('2099-12-31')),
-      },
-      usage: {
-        totalMessages: 0,
-        totalApps: 0,
-      },
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-
+    const result = await paymentService.activateFreePlan(userId);
     console.log(`[Payment] ✅ Free plan activated for user ${userId}`);
-    res.json({ success: true, planId: 'prototype', planName: 'Prototype' });
+    res.json(result);
   } catch (error) {
     console.error('[Payment] Free plan activation error:', error.message);
-    res.status(500).json({ error: 'Failed to activate free plan' });
+    res.status(400).json({ error: error.message });
   }
 });
 

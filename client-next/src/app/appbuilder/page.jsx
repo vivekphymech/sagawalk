@@ -44,6 +44,8 @@ function AiAppStudioInner() {
     const [toast, setToast] = useState({ isVisible: false, componentName: '' });
     const [cartBounce, setCartBounce] = useState(false);
     const [user, setUser] = useState(null);
+    const [authLoading, setAuthLoading] = useState(true);
+    const [accessReady, setAccessReady] = useState(false);
     const [showCart, setShowCart] = useState(false);
     const [cart, setCart] = useState([]);
 
@@ -178,88 +180,113 @@ function AiAppStudioInner() {
         };
     }, [isResizing, handleMouseMove, handleMouseUp]);
 
-    // Check user authentication and network status
+    // Auth gate: never render or hydrate builder state until Firebase has answered.
     useEffect(() => {
         const unsubscribe = auth.onAuthStateChanged((user) => {
             if (user) {
                 setUser(user);
                 setError(null);
-
-                const conversationId = searchParams.get('conversation');
-                if (conversationId) {
-                    console.log('💬 AppBuilder: Loading conversation from URL:', conversationId);
-                    loadConversationFromHistory(conversationId, user);
-                    sessionStorage.removeItem('tempProjectId'); // Clear temp ID when loading a real conversation
-                } else {
-                    // Check if user explicitly started a new chat (from History page)
-                    const shouldStartNew = sessionStorage.getItem('startNewChat');
-                    if (shouldStartNew) {
-                        sessionStorage.removeItem('startNewChat');
-                        setMessages([{ id: 1, role: "assistant", text: "Welcome! Let's build something beautiful. I'm here to help you create amazing mobile applications with just simple descriptions. What would you like to build today?" }]);
-                        setPreviewUrl(null);
-                        setStreamedFiles([]);
-                        setBuildError(null);
-                    }
-
-                    let tempId = sessionStorage.getItem('tempProjectId');
-                    if (!tempId) {
-                        tempId = generateTempId();
-                        sessionStorage.setItem('tempProjectId', tempId);
-                        console.log('✨ AppBuilder: No conversation found, creating temporary project ID:', tempId);
-                    }
-                    setCurrentConversationId(tempId);
-                }
             } else {
-                window.location.href = '/login';
+                setUser(null);
+                setAccessReady(false);
+                router.replace('/login');
             }
+            setAuthLoading(false);
         });
 
         return () => {
             unsubscribe();
         };
-    }, [searchParams]); // Re-run when URL params change
+    }, [router, setError]);
 
-    // Check subscription, usage, and Convex connection status on mount
+    // Payment gate: fail closed. The builder unlocks only after the server confirms an active subscription.
     useEffect(() => {
+        if (authLoading || !user) return;
+
+        let cancelled = false;
+
         const checkStatuses = async () => {
-            if (user) {
-                // Check subscription
-                try {
-                    const subStatus = await clientPaymentService.getSubscriptionStatus();
-                    setSubscriptionStatus(subStatus);
-                    
-                    // If user has NO subscription at all, redirect to pricing
-                    if (!subStatus.hasSubscription) {
-                        console.log('⚠️ No subscription found, redirecting to pricing');
-                        router.push('/pricing');
-                        return;
-                    }
-                } catch (err) {
-                    console.log('Subscription check:', err.message);
-                    setSubscriptionStatus({ hasSubscription: false, plan: 'prototype' });
-                } finally {
-                    setSubscriptionLoading(false);
+            setSubscriptionLoading(true);
+            setAccessReady(false);
+
+            try {
+                const subStatus = await clientPaymentService.getSubscriptionStatus();
+                if (cancelled) return;
+
+                setSubscriptionStatus(subStatus);
+
+                if (!subStatus.hasSubscription) {
+                    console.log('⚠️ No subscription found, redirecting to pricing');
+                    router.replace('/pricing');
+                    return;
                 }
 
-                // Check usage limits
+                setAccessReady(true);
+
                 try {
                     const usage = await clientPaymentService.getUsage();
-                    setUsageData(usage);
+                    if (!cancelled) setUsageData(usage);
                 } catch (err) {
                     console.log('Usage check:', err.message);
                 }
 
-                // Check Convex
                 try {
                     const status = await convexService.getStatus();
-                    setConvexConnected(status.connected);
+                    if (!cancelled) setConvexConnected(status.connected);
                 } catch (err) {
                     console.log('Convex status check:', err.message);
                 }
+            } catch (err) {
+                if (!cancelled) {
+                    console.log('Subscription check failed:', err.message);
+                    setSubscriptionStatus(null);
+                    router.replace('/pricing');
+                }
+            } finally {
+                if (!cancelled) {
+                    setSubscriptionLoading(false);
+                }
             }
         };
+
         checkStatuses();
-    }, [user]);
+
+        return () => {
+            cancelled = true;
+        };
+    }, [authLoading, user, router]);
+
+    // Builder state is initialized only after both auth and payment gates pass.
+    useEffect(() => {
+        if (!accessReady || !user) return;
+
+        const conversationId = searchParams.get('conversation');
+        if (conversationId) {
+            console.log('💬 AppBuilder: Loading conversation from URL:', conversationId);
+            loadConversationFromHistory(conversationId, user);
+            sessionStorage.removeItem('tempProjectId');
+            return;
+        }
+
+        const shouldStartNew = sessionStorage.getItem('startNewChat');
+        if (shouldStartNew) {
+            sessionStorage.removeItem('startNewChat');
+            setMessages([{ id: 1, role: "assistant", text: "Welcome! Let's build something beautiful. I'm here to help you create amazing mobile applications with just simple descriptions. What would you like to build today?" }]);
+            setPreviewUrl(null);
+            setStreamedFiles([]);
+            setBuildError(null);
+        }
+
+        let tempId = sessionStorage.getItem('tempProjectId');
+        if (!tempId) {
+            tempId = generateTempId();
+            sessionStorage.setItem('tempProjectId', tempId);
+            console.log('✨ AppBuilder: No conversation found, creating temporary project ID:', tempId);
+        }
+        setCurrentConversationId(tempId);
+    // Builder initialization must run after access unlocks; context setters are intentionally omitted.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [accessReady, user, searchParams]);
 
     const handleConvexToggle = async () => {
         if (!convexConnected) {
@@ -297,6 +324,11 @@ function AiAppStudioInner() {
 
 
     const handleSend = () => {
+        if (!accessReady || !subscriptionStatus?.hasSubscription) {
+            router.replace('/pricing');
+            return;
+        }
+
         // Check usage limits before sending
         if (usageData && usageData.limitReached) {
             setShowUpgradeModal(true);
@@ -346,6 +378,19 @@ function AiAppStudioInner() {
         }
         setShowCart(!showCart);
     };
+
+    if (authLoading || subscriptionLoading || !accessReady) {
+        return (
+            <div className="h-screen bg-[#FAF8F3] flex items-center justify-center">
+                <div className="border-4 border-black bg-white p-8 shadow-[8px_8px_0_0_#000]">
+                    <div className="flex items-center space-x-4">
+                        <div className="w-8 h-8 border-4 border-[#FF6B35] border-t-transparent animate-spin" />
+                        <span className="font-mono text-sm font-bold uppercase tracking-widest">Checking access...</span>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="h-screen bg-[#FAF8F3] text-black overflow-hidden font-mono">
@@ -508,7 +553,7 @@ function AiAppStudioInner() {
                                         Free Build Used
                                     </h2>
                                     <p className="text-sm text-black/60 font-mono leading-relaxed">
-                                        You've used your free app build. Upgrade to a paid plan for unlimited generation, follow-up prompts, and full code export.
+                                        You&apos;ve used your free app build. Upgrade to a paid plan for unlimited generation, follow-up prompts, and full code export.
                                     </p>
                                 </div>
 
