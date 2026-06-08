@@ -13,8 +13,8 @@
  */
 
 class PlanAgent {
-  constructor(genAI) {
-    this.genAI = genAI;
+  constructor(client) {
+    this.client = client;
   }
 
   /**
@@ -35,16 +35,16 @@ class PlanAgent {
 
       const systemPrompt = this._getPlanSystemPrompt(convexEnabled, components);
 
-      const response = await this.genAI.models.generateContent({
-        model: 'gemini-3.5-flash',
-        contents: userPrompt,
-        config: {
-          systemInstruction: systemPrompt,
-          temperature: 0.4, // Structured output needs lower temperature
-        }
+      const response = await this.client.chat.completions.create({
+        model: 'accounts/fireworks/models/kimi-k2p6',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        temperature: 0.4, // Structured output needs lower temperature
       });
 
-      const rawOutput = response.text;
+      const rawOutput = response.choices[0]?.message?.content || '';
       const duration = Date.now() - startTime;
 
       if (!rawOutput) {

@@ -253,6 +253,21 @@ export const GenerationProvider = ({ children }) => {
                         introText: updatedIntroText,
                         text: updatedIntroText,
                         currentPhase: 'intro',
+                        statusMessage: null,
+                        isStatus: false
+                      };
+                    }
+                    return msg;
+                  }));
+                  break;
+                case 'conclusion':
+                  setMessages(prev => prev.map(msg => {
+                    if (msg.id === assistantMessageId) {
+                      return {
+                        ...msg,
+                        conclusionText: (msg.conclusionText || '') + data.content,
+                        currentPhase: 'conclusion',
+                        statusMessage: null,
                         isStatus: false
                       };
                     }
@@ -286,7 +301,10 @@ export const GenerationProvider = ({ children }) => {
                           message: data.message,
                           type: data.processingType,
                           timestamp: new Date().toISOString()
-                        }]
+                        }],
+                        currentPhase: 'operations',
+                        statusMessage: null,
+                        isStatus: false
                       }
                       : msg
                   ));
@@ -301,10 +319,12 @@ export const GenerationProvider = ({ children }) => {
                         isStreaming: false,
                         isComplete: true,
                         isStatus: false,
+                        statusMessage: null,
                         expoUrl: data.expoUrl
                       }
                       : msg
                   ));
+                  setIsGenerating(false);
                   if (conversationIdToUse) {
                     setTimeout(() => {
                       setMessages(currentMessages => {

@@ -14,6 +14,7 @@ class E2BManager {
         this.sandboxCreationTime = null;
         this.operationStartTime = null;
         this.buildErrors = [];  // Captured bundling/build errors from Expo
+        this.isStopping = false;
 
         // Configuration options
         this.config = {
@@ -22,6 +23,8 @@ class E2BManager {
             operationTimeout: options.operationTimeout || 30000, // 30 seconds
             sandboxTimeout: options.sandboxTimeout || 60000, // 60 seconds
             expoTimeout: options.expoTimeout || 240000, // 4 minutes
+            sandboxLifetimeMs: options.sandboxLifetimeMs || 30 * 60 * 1000,
+            readySandboxLifetimeMs: options.readySandboxLifetimeMs || 60 * 60 * 1000,
             ...options
         };
     }
@@ -45,7 +48,7 @@ class E2BManager {
                     'This_one_sagawalk',
                     {
                         apiKey: 'e2b_6a5967b74886a621b8156ab8a260a1d2039d8417',
-                        timeoutMs: 60_0000,
+                        timeoutMs: this.config.sandboxLifetimeMs,
                     }),
                 this.config.sandboxTimeout,
                 'Sandbox creation timed out'
@@ -56,6 +59,7 @@ class E2BManager {
             this.sandboxCreationTime = duration;
 
             this.sandbox = sandbox;
+            this.isStopping = false;
 
             console.log(`[E2B] Sandbox created successfully in ${duration}ms`);
             console.log(`[E2B] Sandbox ID: ${this.sandbox.id || 'unknown'}`);
@@ -77,6 +81,7 @@ class E2BManager {
             return;
         }
         try {
+            this.isStopping = true;
             console.log('[E2B] Shutting down sandbox...');
             await this.sandbox.kill();
             this.sandbox = null;
@@ -85,6 +90,34 @@ class E2BManager {
             console.error('[E2B] Error stopping sandbox:', error);
             // Still set sandbox to null even if cleanup failed
             this.sandbox = null;
+        }
+    }
+
+    isExpectedBackgroundTermination(error) {
+        const message = String(error?.message || error || '').toLowerCase();
+        return this.isStopping || message.includes('terminated') || message.includes('sandbox timeout');
+    }
+
+    handleBackgroundCommandError(label, error) {
+        if (this.isExpectedBackgroundTermination(error)) {
+            console.log(`[E2B] ${label} stopped because the sandbox/process ended.`);
+            return;
+        }
+        console.error(`[E2B] ${label} failed:`, error?.message || error);
+    }
+
+    async renewSandboxLifetime(timeoutMs = this.config.readySandboxLifetimeMs) {
+        if (!this.sandbox || typeof this.sandbox.setTimeout !== 'function') {
+            return false;
+        }
+
+        try {
+            await this.sandbox.setTimeout(timeoutMs);
+            console.log(`[E2B] Sandbox lifetime renewed for ${Math.round(timeoutMs / 60000)} minutes.`);
+            return true;
+        } catch (error) {
+            console.warn('[E2B] Could not renew sandbox lifetime:', error.message);
+            return false;
         }
     }
 
@@ -319,7 +352,7 @@ class E2BManager {
                         }
                     },
                     timeoutMs: 0,
-                }).catch(err => console.error('[E2B] Background Expo command failed (ignore if sandbox stopped):', err.message));
+                }).catch(err => this.handleBackgroundCommandError('Background Expo command', err));
 
                 // 2️⃣ Get the host URL immediately (this is the tunnel/proxy URL, available right away)
                 const host = this.sandbox.getHost(8081);
@@ -342,6 +375,7 @@ class E2BManager {
                         if (statusCode === '200') {
                             console.log(`[E2B] ✅ Expo web server ready! (HTTP 200 after ${elapsed}s)`);
                             this.expoUrl = url;
+                            await this.renewSandboxLifetime();
                             clearTimeout(timeout);
                             resolve(this.expoUrl);
                             return;
@@ -371,18 +405,24 @@ class E2BManager {
         return [...this.buildErrors];
     }
 
+    clearBuildErrors() {
+        this.buildErrors = [];
+    }
+
     /**
      * Check for bundle errors by reading Expo's recent terminal output from the sandbox.
      * This is called AFTER the Expo URL is obtained to catch errors that occur during
      * the initial bundle (e.g., "Unable to resolve" errors that still yield HTTP 200).
      * @returns {Promise<string|null>} Error text if found, null otherwise
      */
-    async checkForBundleErrors() {
+    async checkForBundleErrors({ waitMs = 5000 } = {}) {
         if (!this.sandbox) return null;
 
         try {
             // Give Expo a moment to generate bundle errors after HTTP 200
-            await new Promise(res => setTimeout(res, 5000));
+            if (waitMs > 0) {
+                await new Promise(res => setTimeout(res, waitMs));
+            }
 
             // Check if there are any in-memory captured errors first
             if (this.buildErrors.length > 0) {
@@ -511,6 +551,17 @@ class E2BManager {
                     );
                     console.log(`[E2B] [Convex] SITE_URL set to ${siteUrl}`);
 
+                    // @convex-dev/auth modifies convex/tsconfig.json during setup.
+                    // Generated apps sometimes omit it, so create the standard local config first.
+                    await this.sandbox.commands.run(
+                        `cd /home/user && mkdir -p convex && if [ ! -f convex/tsconfig.json ]; then printf '%s\n' '{' '  "compilerOptions": {' '    "allowJs": true,' '    "strict": true,' '    "module": "ESNext",' '    "moduleResolution": "Bundler",' '    "jsx": "react-jsx",' '    "skipLibCheck": true,' '    "allowSyntheticDefaultImports": true,' '    "noEmit": true' '  },' '  "include": ["./**/*"],' '  "exclude": ["./_generated"]' '}' > convex/tsconfig.json; fi`,
+                        { timeoutMs: 10000 }
+                    );
+                    await this.sandbox.commands.run(
+                        `cd /home/user && node -e "const fs=require('fs');const p='convex/tsconfig.json';const c=JSON.parse(fs.readFileSync(p,'utf8'));c.compilerOptions=c.compilerOptions||{};if(String(c.compilerOptions.moduleResolution||'').toLowerCase()==='bundler'&&!c.compilerOptions.module)c.compilerOptions.module='ESNext';fs.writeFileSync(p,JSON.stringify(c,null,2)+'\\n');"`,
+                        { timeoutMs: 10000 }
+                    );
+
                     // Use the official @convex-dev/auth command to generate and set both JWT_PRIVATE_KEY and JWKS
                     console.log('[E2B] [Convex] Generating Convex Auth Keys (JWT_PRIVATE_KEY and JWKS)...');
                     // The url is like https://zealous-mandrill-469.convex.cloud
@@ -520,6 +571,10 @@ class E2BManager {
                         { timeoutMs: 30000 }
                     );
                     console.log('[E2B] [Convex] Auth keys generated successfully');
+                    await this.sandbox.commands.run(
+                        `cd /home/user && node -e "const fs=require('fs');const p='convex/tsconfig.json';const c=JSON.parse(fs.readFileSync(p,'utf8'));c.compilerOptions=c.compilerOptions||{};if(String(c.compilerOptions.moduleResolution||'').toLowerCase()==='bundler'&&!c.compilerOptions.module)c.compilerOptions.module='ESNext';fs.writeFileSync(p,JSON.stringify(c,null,2)+'\\n');"`,
+                        { timeoutMs: 10000 }
+                    );
                 } else {
                     console.warn('[E2B] [Convex] Could not generate AUTH_SECRET, auth may not work');
                 }
@@ -560,7 +615,7 @@ class E2BManager {
             this.sandbox.commands.run(
                 'cd /home/user && CONVEX_DEPLOY_KEY=$(cat .convex_deploy_key) nohup npx convex logs --prod >> /tmp/.convex_backend_logs 2>&1 &',
                 { timeoutMs: 0 }
-            ).catch(err => console.error('[E2B] [Convex] Background log stream failed:', err.message));
+            ).catch(err => this.handleBackgroundCommandError('[Convex] Background log stream', err));
 
             // 7. Immediately delete the deploy key file
             await this.sandbox.commands.run('rm -f /home/user/.convex_deploy_key');

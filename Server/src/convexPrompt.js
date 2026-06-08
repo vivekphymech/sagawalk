@@ -36,11 +36,33 @@ You MUST create a \`convex/\` directory at the project root with the following f
 \`\`\`
 convex/
 ├── _generated/       (auto-generated, DO NOT create)
+├── tsconfig.json     (Convex TypeScript config — REQUIRED)
 ├── schema.ts         (database schema — REQUIRED)
 ├── auth.ts           (auth configuration — REQUIRED for auth)
 ├── auth.config.ts    (auth providers — REQUIRED for auth)
 ├── [feature].ts      (queries/mutations per feature)
 └── http.ts           (HTTP actions for auth callback)
+\`\`\`
+
+### 0. Convex TypeScript Config (convex/tsconfig.json)
+
+You MUST create \`convex/tsconfig.json\`. The Convex Auth setup command modifies this file during deployment, so backend deploys can fail if it is missing.
+
+\`\`\`json
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "strict": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "skipLibCheck": true,
+    "allowSyntheticDefaultImports": true,
+    "noEmit": true
+  },
+  "include": ["./**/*"],
+  "exclude": ["./_generated"]
+}
 \`\`\`
 
 ### 1. Schema Definition (convex/schema.ts)

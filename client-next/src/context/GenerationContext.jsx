@@ -8,6 +8,12 @@ import { rateLimiter } from '@/utils/validation';
 import { auth } from '@/firebase/firebaseconfig';
 
 const GenerationContext = createContext();
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+
+const describePrompt = (prompt) => {
+  const cleaned = String(prompt || 'your app').replace(/\s+/g, ' ').trim();
+  return cleaned || 'your app';
+};
 
 export const useGeneration = () => useContext(GenerationContext);
 
@@ -59,7 +65,7 @@ export const GenerationProvider = ({ children }) => {
     setIsRestoring(true);
     try {
       const token = await user.getIdToken();
-      const response = await fetch(`/api/recreate-app/${conversationId}`, {
+      const response = await fetch(`${API_BASE_URL}/api/recreate-app/${conversationId}`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -236,7 +242,7 @@ export const GenerationProvider = ({ children }) => {
       // Get the user's ID token for authentication
       const token = await user.getIdToken();
 
-      const response = await fetch('/api/stream-prompt', {
+      const response = await fetch(`${API_BASE_URL}/api/stream-prompt`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -257,15 +263,90 @@ export const GenerationProvider = ({ children }) => {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
+      let rawResponseText = '';
+      let completionData = null;
+      let assistantMessageSaved = false;
       let currentAssistantMessage = {
         id: assistantMessageId,
         role: "assistant",
-        text: "",
+        text: `I’m building ${describePrompt(input)}.`,
+        introText: `I’m building ${describePrompt(input)}.`,
         isStreaming: true,
         processingSteps: [],
+        backendSteps: [],
       };
 
       setMessages(prev => [...prev, currentAssistantMessage]);
+
+      const saveAssistantMessage = (completeData, rawResponse = '') => {
+        if (!conversationIdToUse || !completeData || assistantMessageSaved) return;
+        assistantMessageSaved = true;
+
+        const currentMsg = messagesRef.current.find(msg => msg.id === assistantMessageId);
+        if (!currentMsg) return;
+
+        const cleanResponse = currentMsg.text || '';
+        messageService.addMessage(conversationIdToUse, {
+          role: 'assistant',
+          content: cleanResponse,
+          rawResponse,
+          introText: currentMsg.introText || '',
+          conclusionText: currentMsg.conclusionText || '',
+          processingSteps: currentMsg.processingSteps || [],
+          metadata: {
+            model: 'gemini-2.5-flash',
+            responseTime: Date.now() - parseInt(assistantMessageId),
+            streamedLength: currentMsg.text?.length || 0,
+            completeLength: cleanResponse.length
+          },
+          appGenerated: {
+            isComplete: true,
+            generationTime: Date.now() - parseInt(assistantMessageId),
+            expoUrl: completeData.expoUrl
+          }
+        }).then(() => {
+          conversationService.updateConversation(conversationIdToUse, {
+            hasGeneratedApp: true
+          });
+        }).catch(saveError => {
+          assistantMessageSaved = false;
+          console.error('Error saving assistant message:', saveError);
+        });
+      };
+
+      const finishGeneration = (data) => {
+        completionData = data;
+        const summary = data.appSummary
+          ? `Built ${describePrompt(data.appSummary.prompt)} with ${data.appSummary.files || 0} app file${data.appSummary.files === 1 ? '' : 's'}${data.convexUrl ? ' and connected Convex backend services' : ''}.`
+          : `Built ${describePrompt(input)} and prepared the live preview.`;
+        setCurrentRequestId(data.requestId);
+        setPreviewUrl(data.expoUrl);
+        setMessages(prev => prev.map(msg =>
+          {
+            if (msg.id !== assistantMessageId) return msg;
+            const fallbackOperations = data.appSummary && (!msg.processingSteps || msg.processingSteps.length === 0)
+              ? [{
+                id: Date.now() + Math.random(),
+                message: `Generated ${data.appSummary.files || 0} app file${data.appSummary.files === 1 ? '' : 's'}`,
+                type: 'file',
+                timestamp: new Date().toISOString()
+              }]
+              : msg.processingSteps;
+
+            return {
+              ...msg,
+              processingSteps: fallbackOperations,
+              isStreaming: false,
+              isComplete: true,
+              isStatus: false,
+              statusMessage: null,
+              conclusionText: msg.conclusionText || summary,
+              expoUrl: data.expoUrl
+            };
+          }
+        ));
+        setIsGenerating(false);
+      };
 
       while (true) {
         const { done, value } = await reader.read();
@@ -299,6 +380,7 @@ export const GenerationProvider = ({ children }) => {
                         introText: updatedIntroText,
                         text: updatedIntroText,
                         currentPhase: 'intro',
+                        statusMessage: null,
                         isStatus: false
                       };
                     }
@@ -312,6 +394,7 @@ export const GenerationProvider = ({ children }) => {
                         ...msg,
                         conclusionText: (msg.conclusionText || '') + data.content,
                         currentPhase: 'conclusion',
+                        statusMessage: null,
                         isStatus: false
                       };
                     }
@@ -345,7 +428,10 @@ export const GenerationProvider = ({ children }) => {
                           message: data.message,
                           type: data.processingType,
                           timestamp: new Date().toISOString()
-                        }]
+                        }],
+                        currentPhase: 'operations',
+                        statusMessage: null,
+                        isStatus: false
                       }
                       : msg
                   ));
@@ -366,7 +452,7 @@ export const GenerationProvider = ({ children }) => {
                     msg.id === assistantMessageId
                       ? {
                         ...msg,
-                        processingSteps: [...(msg.processingSteps || []), {
+                        backendSteps: [...(msg.backendSteps || []), {
                           id: Date.now() + Math.random(),
                           message: `🔥 ${data.message}`,
                           type: 'convex',
@@ -382,7 +468,7 @@ export const GenerationProvider = ({ children }) => {
                       ? {
                         ...msg,
                         convexUrl: data.convexUrl,
-                        processingSteps: [...(msg.processingSteps || []), {
+                        backendSteps: [...(msg.backendSteps || []), {
                           id: Date.now() + Math.random(),
                           message: `✅ ${data.message}`,
                           type: 'convex',
@@ -398,7 +484,7 @@ export const GenerationProvider = ({ children }) => {
                     msg.id === assistantMessageId
                       ? {
                         ...msg,
-                        processingSteps: [...(msg.processingSteps || []), {
+                        backendSteps: [...(msg.backendSteps || []), {
                           id: Date.now() + Math.random(),
                           message: `⚠️ ${data.message}`,
                           type: 'convex',
@@ -409,54 +495,13 @@ export const GenerationProvider = ({ children }) => {
                   ));
                   break;
                 case 'complete':
-                  setCurrentRequestId(data.requestId);
-                  setPreviewUrl(data.expoUrl);
-                  setMessages(prev => prev.map(msg =>
-                    msg.id === assistantMessageId
-                      ? {
-                        ...msg,
-                        isStreaming: false,
-                        isComplete: true,
-                        isStatus: false,
-                        expoUrl: data.expoUrl
-                      }
-                      : msg
-                  ));
-                  if (conversationIdToUse) {
-                    // Use setTimeout to let React finish updating state first
-                    setTimeout(() => {
-                      // Read the final message state WITHOUT using setMessages to avoid React 18 double-invocation
-                      const currentMsg = messagesRef.current.find(msg => msg.id === assistantMessageId);
-                      if (currentMsg && !currentMsg._saved) {
-                        // Mark as saved to prevent duplicate saves
-                        currentMsg._saved = true;
-                        const cleanResponse = currentMsg.text || '';
-                        messageService.addMessage(conversationIdToUse, {
-                          role: 'assistant',
-                          content: cleanResponse,
-                          rawResponse: data.fullResponse || '',
-                          introText: currentMsg.introText || '',
-                          conclusionText: currentMsg.conclusionText || '',
-                          processingSteps: currentMsg.processingSteps || [],
-                          metadata: {
-                            model: 'gemini-2.5-flash',
-                            responseTime: Date.now() - parseInt(assistantMessageId),
-                            streamedLength: currentMsg.text?.length || 0,
-                            completeLength: cleanResponse.length
-                          },
-                          appGenerated: {
-                            isComplete: true,
-                            generationTime: Date.now() - parseInt(assistantMessageId),
-                            expoUrl: data.expoUrl
-                          }
-                        }).then(() => {
-                          conversationService.updateConversation(conversationIdToUse, {
-                            hasGeneratedApp: true
-                          });
-                        });
-                      }
-                    }, 200);
-                  }
+                  finishGeneration(data);
+                  break;
+                case 'raw_response_chunk':
+                  rawResponseText += data.content || '';
+                  break;
+                case 'raw_response_complete':
+                  saveAssistantMessage(completionData, rawResponseText);
                   break;
                 case 'build_error':
                   // Bundle/build errors (e.g., "Unable to resolve expo-blur")
@@ -489,9 +534,10 @@ export const GenerationProvider = ({ children }) => {
                   setBuildError(data.message || 'An error occurred during build');
                   setMessages(prev => prev.map(msg =>
                     msg.id === assistantMessageId
-                      ? { ...msg, text: data.message, isStreaming: false, isError: true }
+                      ? { ...msg, text: data.message, isStreaming: false, isError: true, isStatus: false, statusMessage: null }
                       : msg
                   ));
+                  setIsGenerating(false);
                   break;
               }
             } catch (parseError) {
@@ -499,6 +545,24 @@ export const GenerationProvider = ({ children }) => {
             }
           }
         }
+      }
+      const finalLine = buffer.trim();
+      if (finalLine.startsWith('data: ')) {
+        try {
+          const data = JSON.parse(finalLine.slice(6));
+          if (data.type === 'complete') {
+            finishGeneration(data);
+          } else if (data.type === 'raw_response_chunk') {
+            rawResponseText += data.content || '';
+          } else if (data.type === 'raw_response_complete') {
+            saveAssistantMessage(completionData, rawResponseText);
+          }
+        } catch (parseError) {
+          console.error('Error parsing final SSE data:', parseError);
+        }
+      }
+      if (completionData && !assistantMessageSaved) {
+        saveAssistantMessage(completionData, rawResponseText);
       }
     } catch (error) {
       console.error('Error with streaming:', error);

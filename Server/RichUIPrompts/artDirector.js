@@ -1,13 +1,16 @@
-const { GoogleGenAI } = require('@google/genai');
+const OpenAI = require('openai');
 
 /**
  * Art Director - Pre-processor that generates high-end UI/UX design systems
- * Uses Gemini Flash to analyze the user's prompt and create a tailored aesthetic
+ * Uses Fireworks AI to analyze the user's prompt and create a tailored aesthetic
  * that is INDUSTRY-APPROPRIATE and unique per app.
  */
 class ArtDirector {
     constructor() {
-        this.genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+        this.client = new OpenAI({
+            apiKey: process.env.FIREWORKS_API_KEY,
+            baseURL: 'https://api.fireworks.ai/inference/v1',
+        });
     }
 
     /**
@@ -113,15 +116,13 @@ CRITICAL RULES:
 - Keep it under 400 words but make it incredibly rich in design fidelity
 - DO NOT default to dark mode unless the industry naturally calls for it (music, entertainment, fitness only)`;
 
-            const response = await this.genAI.models.generateContent({
-                model: 'gemini-3-flash-preview',
-                contents: prompt,
-                config: {
-                    temperature: 0.7, // Creative but controlled
-                }
+            const response = await this.client.chat.completions.create({
+                model: 'accounts/fireworks/models/kimi-k2p6',
+                messages: [{ role: 'user', content: prompt }],
+                temperature: 0.7, // Creative but controlled
             });
 
-            const designSystem = response.text ? response.text.trim() : null;
+            const designSystem = response.choices[0]?.message?.content?.trim() || null;
             return designSystem;
         } catch (error) {
             console.error('[ArtDirector] Failed to generate design system:', error);

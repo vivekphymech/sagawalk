@@ -3,7 +3,7 @@ const E2BManager = require('../parser/e2binteg');
 
 /**
  * Comprehensive file writing integration test
- * This test creates mock Gemini responses and tests the complete file writing pipeline
+ * This test creates mock AI responses and tests the complete file writing pipeline
  * to identify why files are being cut off in the sandbox
  */
 
@@ -22,8 +22,8 @@ class FileWritingTester {
         };
     }
 
-    // Mock Gemini responses with various file scenarios
-    getMockGeminiResponses() {
+    // Mock AI responses with various file scenarios
+    getMockAIResponses() {
         return [
             {
                 name: "simple_react_app",
@@ -907,7 +907,7 @@ cd /components-app && npm install
         console.log(`=== FOLDER END ===\n`);
     }
 
-    // Process a mock Gemini response with enhanced logging
+    // Process a mock AI response with enhanced logging
     async processResponseWithDetailedLogging(mockResponse) {
         console.log(`\n🧪 PROCESSING MOCK RESPONSE: ${mockResponse.name}`);
         console.log(`Description: ${mockResponse.description}`);
@@ -1039,10 +1039,10 @@ cd /components-app && npm install
             console.log(`✅ Sandbox started successfully\n`);
             
             // Get mock responses
-            const mockResponses = this.getMockGeminiResponses();
+            const mockResponses = this.getMockAIResponses();
             
             // Process each mock response
-            console.log(`3️⃣ Processing ${mockResponses.length} mock Gemini responses...\n`);
+            console.log(`3️⃣ Processing ${mockResponses.length} mock AI responses...\n`);
             for (const mockResponse of mockResponses) {
                 await this.processResponseWithDetailedLogging(mockResponse);
                 // Add a small delay between tests

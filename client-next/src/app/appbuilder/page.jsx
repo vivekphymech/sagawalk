@@ -772,11 +772,11 @@ function AiAppStudioInner() {
                                                             })}
                                                             className="text-[10px] font-bold uppercase tracking-wider hover:opacity-70"
                                                         >
-                                                            [{msg.processingSteps.length}] {expandedOps.has(msg.id) ? '▼' : '▶'}
+                                                            [{msg.processingSteps.length}] {(expandedOps.has(msg.id) || msg.isStreaming) ? '▼' : '▶'}
                                                         </button>
                                                     </div>
 
-                                                    {expandedOps.has(msg.id) && (
+                                                    {(expandedOps.has(msg.id) || msg.isStreaming) && (
                                                         <>
                                                             {/* Progress Bar */}
                                                             <div className="mb-3 border-2 border-black h-3 bg-white relative overflow-hidden">
@@ -895,7 +895,7 @@ function AiAppStudioInner() {
                             ))}
 
                             {/* Typing Indicator */}
-                            {isGenerating && (
+                            {isGenerating && !messages.some(msg => msg.role === 'assistant' && msg.isStreaming) && (
                                 <motion.div
                                     initial={{ opacity: 0, y: 10 }}
                                     animate={{ opacity: 1, y: 0 }}

@@ -3,7 +3,7 @@
  * 
  * This demonstrates the complete flow:
  * 1. Create E2B Manager with buffered processing
- * 2. Send chunks over time (simulating Gemini stream)
+ * 2. Send chunks over time (simulating AI stream)
  * 3. Show how chunks are buffered for 10 seconds
  * 4. Show processing starting after 10 seconds
  * 5. Show continued accumulation while processing
@@ -14,8 +14,8 @@ const E2BManager = require('../parser/e2binteg');
 async function demoBufferedProcessing() {
     console.log('🎬 Buffered Processing Demo with E2B Integration');
     console.log('='.repeat(60));
-    console.log('This demo simulates your Gemini streaming scenario:');
-    console.log('• Chunks arrive over time from Gemini');
+    console.log('This demo simulates your AI streaming scenario:');
+    console.log('• Chunks arrive over time from AI');
     console.log('• First 10 seconds: chunks are buffered');
     console.log('• After 10 seconds: processing starts');
     console.log('• New chunks continue to be processed as they arrive');
@@ -38,7 +38,7 @@ async function demoBufferedProcessing() {
         console.log('✅ E2B sandbox ready!');
         console.log('');
 
-        // Simulate chunks arriving over time (like from Gemini)
+        // Simulate chunks arriving over time (like from AI stream)
         const demoChunks = [
             // Early chunks (0-9 seconds) - will be buffered
             { delay: 1000, content: 'Here is a simple React to-do app:' },
@@ -97,7 +97,7 @@ async function demoBufferedProcessing() {
         console.log('  3. After 10 seconds: New chunks processed immediately');
         console.log('  4. All chunks were processed without loss');
         console.log('');
-        console.log('💡 This is exactly how your Gemini streaming will work now!');
+        console.log('💡 This is exactly how your AI streaming will work now!');
 
     } catch (error) {
         console.error('❌ Demo failed:', error.message);

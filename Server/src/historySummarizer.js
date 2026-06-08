@@ -1,12 +1,15 @@
-const { GoogleGenAI } = require('@google/genai');
+const OpenAI = require('openai');
 
 /**
  * History Summarizer - Intelligent conversation history optimization
- * Uses Gemini AI to compress old messages while preserving context quality
+ * Uses Fireworks AI to compress old messages while preserving context quality
  */
 class HistorySummarizer {
     constructor() {
-        this.genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+        this.client = new OpenAI({
+            apiKey: process.env.FIREWORKS_API_KEY,
+            baseURL: 'https://api.fireworks.ai/inference/v1',
+        });
         this.recentMessagesCount = 4; // Keep last 2 user-AI pairs in full
         this.summaryCache = new Map(); // Cache summaries to avoid re-processing
     }
@@ -58,7 +61,7 @@ class HistorySummarizer {
     }
 
     /**
-     * Uses Gemini (gemini-2.0-flash) to summarize old messages
+     * Uses Fireworks AI to summarize old messages
      */
     async generateSummary(messages) {
         try {
@@ -87,15 +90,14 @@ ${conversationText}
 
 SUMMARY:`;
 
-            const response = await this.genAI.models.generateContent({
-                model: 'gemini-3-flash-preview', 
-                config: {
-                    temperature: 0.3,
-                    maxOutputTokens: 600
-                }
+            const response = await this.client.chat.completions.create({
+                model: 'accounts/fireworks/models/kimi-k2p6',
+                messages: [{ role: 'user', content: prompt }],
+                temperature: 0.3,
+                max_tokens: 600,
             });
 
-            return response.text;
+            return response.choices[0].message.content;
 
         } catch (error) {
             console.error('[Summarizer] ❌ Failed to generate AI summary:', error.message);
@@ -112,11 +114,11 @@ SUMMARY:`;
         const formatted = [];
 
         messages.forEach((msg, index) => {
-            const role = msg.role === 'model' ? 'AI' : 'User';
-            let content = msg.parts[0].text;
+            const role = msg.role === 'assistant' ? 'AI' : 'User';
+            let content = msg.content;
 
             // For AI responses, extract only key info (not full code)
-            if (msg.role === 'model') {
+            if (msg.role === 'assistant') {
                 content = this.extractKeyInfoFromAIResponse(content);
             }
 
@@ -190,8 +192,8 @@ SUMMARY:`;
      */
     getSummaryKey(messages) {
         // Simple hash based on message count and first/last content
-        const firstContent = messages[0]?.parts[0]?.text?.substring(0, 50) || '';
-        const lastContent = messages[messages.length - 1]?.parts[0]?.text?.substring(0, 50) || '';
+        const firstContent = messages[0]?.content?.substring(0, 50) || '';
+        const lastContent = messages[messages.length - 1]?.content?.substring(0, 50) || '';
         return `${messages.length}_${firstContent}_${lastContent}`.replace(/\s/g, '_');
     }
 
@@ -203,14 +205,14 @@ SUMMARY:`;
 
         messages.forEach((msg, i) => {
             if (msg.role === 'user') {
-                const cleaned = this.cleanUserMessage(msg.parts[0].text);
+                const cleaned = this.cleanUserMessage(msg.content);
                 lines.push(`- Message ${i + 1}: ${cleaned}`);
-            } else if (msg.role === 'model') {
+            } else if (msg.role === 'assistant') {
                 // Extract file names only
                 const fileRegex = /<sagawalkArtifact type="file" filePath="([^"]+)"/g;
                 const files = [];
                 let match;
-                while ((match = fileRegex.exec(msg.parts[0].text)) !== null) {
+                while ((match = fileRegex.exec(msg.content)) !== null) {
                     files.push(match[1]);
                 }
                 if (files.length > 0) {

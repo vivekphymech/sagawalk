@@ -1,5 +1,8 @@
-import { GoogleGenAI } from "@google/genai";
-const ai = new GoogleGenAI({ apiKey: "AIzaSyCvzw-0zL9gHYlTfpIE4TX5oNzAmrON2Ro" });
+// DEPRECATED: This test file was written for the old Gemini SDK (@google/genai)
+// The project has migrated to Fireworks AI via the OpenAI SDK.
+// This file is kept for reference only.
+// import { GoogleGenAI } from "@google/genai";
+// const ai = new GoogleGenAI({ apiKey: "..." });
 
 const system_prompt = `# System Prompt for AI Mobile App Generator
 

@@ -181,6 +181,7 @@ class MessageProcessor extends EventEmitter {
 
             // Clean up any XML tags before emitting
             let cleanConclusion = this.conclusionText.trim();
+            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact[^>]*>[\s\S]*$/g, '');
             cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact[^>]*>.*?<\/sagawalkArtifact>/gs, '');
             cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact.*?>/gs, '');
             cleanConclusion = cleanConclusion.replace(/<sagawalk.*?>/gs, '');
@@ -228,6 +229,7 @@ class MessageProcessor extends EventEmitter {
         } else if (this.phase === 'conclusion' && !this.hasEmittedConclusion && this.conclusionText.trim()) {
             // If we're already in conclusion phase but haven't emitted yet, process and emit once
             let cleanConclusion = this.conclusionText.trim();
+            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact[^>]*>[\s\S]*$/g, '');
             cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact[^>]*>.*?<\/sagawalkArtifact>/gs, '');
             cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact.*?>/gs, '');
             cleanConclusion = cleanConclusion.replace(/<sagawalk.*?>/gs, '');

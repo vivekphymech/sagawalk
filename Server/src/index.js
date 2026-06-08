@@ -5,13 +5,19 @@ const cors = require('cors')
 const admin = require('firebase-admin')
 const key = require('../config/firebase-service-key.json')
 const axios = require('axios')
-const { GoogleGenAI } = require('@google/genai');
+const OpenAI = require('openai');
 const system_prompt = require('./systemprompt')
 const { generateComponentContext, generateComponentReminder } = require('./componentPrompt')
 const { generateConvexContext } = require('./convexPrompt')
 const E2BManager = require('../parser/e2binteg')
 const MessageProcessor = require('../parser/messageProcessor')
 const HistorySummarizer = require('./historySummarizer')
+const {
+  buildProjectContext,
+  collectBuildDiagnostics,
+  extractHealingDetails
+} = require('./selfHealing')
+const { getChoiceContent, getResponseContent } = require('./aiStreamUtils')
 const PlanAgent = require('./planAgent');
 const BlueprintParser = require('./blueprintParser');
 const artDirector = require('../RichUIPrompts/artDirector')
@@ -511,8 +517,8 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
         const { messages } = await conversationService.getConversationForRecreation(conversationId);
         if (messages && messages.length > 0) {
           history = messages.map(msg => ({
-            role: msg.role === 'assistant' ? 'model' : msg.role,
-            parts: [{ text: msg.content }]  // Use clean content, NOT rawResponse — keeps tokens lean
+            role: msg.role === 'assistant' ? 'assistant' : msg.role,
+            content: msg.content  // Use clean content, NOT rawResponse — keeps tokens lean
           }));
           chatHistories.set(conversationId, history);
           console.log(`[STREAM-${requestId}] ✅ Loaded ${history.length} messages from Firestore`);
@@ -526,18 +532,21 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
 
     // Crucial bugfix: If the client already saved this first message to Firestore, 
     // history will have a length of 1 (containing just 'user' role).
-    // This causes Gemini to crash with consecutive 'user' messages. We clear it.
+    // This causes consecutive 'user' messages which is invalid. We clear it.
     if (history.length === 1 && history[0].role === 'user') {
       history = [];
     }
 
-    const genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const fireworksClient = new OpenAI({
+      apiKey: process.env.FIREWORKS_API_KEY,
+      baseURL: 'https://api.fireworks.ai/inference/v1',
+    });
 
     let blueprintXml = null;
     if (isFirstMessage) {
       res.write(`data: ${JSON.stringify({ type: 'status', message: 'Planning app architecture...', requestId })}\n\n`);
       try {
-        const planAgent = new PlanAgent(genAI);
+        const planAgent = new PlanAgent(fireworksClient);
         blueprintXml = await planAgent.generateBlueprint(prompt, {
           convexEnabled,
           components: sanitizedComponents
@@ -646,7 +655,7 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
       finalPrompt = planAgent.formatBlueprintForBuildAgent(blueprintXml, finalPrompt);
     }
 
-    // Initialize Gemini AI (genAI already initialized above)
+    // Fireworks AI client already initialized above
 
     // Initialize E2B Manager if not already active
     if (!e2bparse) {
@@ -676,6 +685,11 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
 
     // Set up message processor for text/XML separation
     const messageProcessor = new MessageProcessor();
+    const generatedArtifacts = {
+      file: 0,
+      folder: 0,
+      shell: 0
+    };
 
     // Listen for intro text from message processor
     messageProcessor.on('introText', (text) => {
@@ -703,6 +717,9 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
 
     // Listen for processing events from the artifact processor
     e2bparse.parser.on('processing', ({ type, message, filePath, command, content }) => {
+      if (Object.prototype.hasOwnProperty.call(generatedArtifacts, type)) {
+        generatedArtifacts[type] += 1;
+      }
       res.write(`data: ${JSON.stringify({ type: 'processing', message, processingType: type, filePath, command, requestId })}\n\n`);
 
       // Stream file content to client when a file is created
@@ -743,7 +760,7 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Generating your app with AI...', requestId })}\n\n`);
 
-    // Prepare messages for Gemini with optimized history
+    // Prepare messages for Fireworks AI with optimized history
     let systemContent = convexSystemPromptAddition
       ? `${system_prompt}\n\n${convexSystemPromptAddition}`
       : system_prompt;
@@ -769,60 +786,97 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
       systemContent += `\n\n## Previous Conversation Summary\n\n${optimizedHistory.summary}\n\n---\n`;
     }
 
-    // Build Gemini contents array (history + current message)
-    const geminiContents = [];
+    // Build messages array (history + current message)
+    const chatMessages = [{ role: 'system', content: systemContent }];
 
-    // Add recent messages in full (Gemini uses 'user' and 'model' roles)
+    // Add recent messages in full (OpenAI uses 'user' and 'assistant' roles)
     optimizedHistory.recentMessages.forEach(msg => {
-      geminiContents.push({
-        role: msg.role === 'model' ? 'model' : 'user',
-        parts: [{ text: msg.parts[0].text }]
+      chatMessages.push({
+        role: msg.role === 'assistant' ? 'assistant' : 'user',
+        content: msg.content
       });
     });
 
     // Add current user message
-    geminiContents.push({ role: 'user', parts: [{ text: finalPrompt }] });
+    chatMessages.push({ role: 'user', content: finalPrompt });
 
     // Log token estimates
-    const allText = systemContent + geminiContents.map(m => m.parts[0].text).join('');
+    const allText = chatMessages.map(m => m.content).join('');
     const totalTokenEstimate = historySummarizer.estimateTokens(allText);
     console.log(`[STREAM-${requestId}] 📈 Total context tokens (estimated): ${totalTokenEstimate}`);
     console.log(`[STREAM-${requestId}] 📋 Message breakdown: System(1+summary) + Recent(${optimizedHistory.recentMessages.length}) + Current(1)`);
 
-    // Generate content stream using Gemini API
-    const stream = await genAI.models.generateContentStream({
-      model: 'gemini-3.5-flash',
-      contents: geminiContents,
-      config: {
-        systemInstruction: systemContent,
-      }
-    });
+    const processGeneratedContent = async (content) => {
+      if (!content) return;
+      modelResponse += content;
+      chunkCount++;
 
-    // Process stream
+      // Process chunk through message processor for text/XML separation
+      messageProcessor.processChunk(content);
+
+      // Also process through E2B for actual file operations
+      await e2bparse.processChunk(content);
+    };
+
     let chunkCount = 0;
     let modelResponse = '';
 
+    // Generate content stream using Fireworks AI (OpenAI-compatible API)
+    const stream = await fireworksClient.chat.completions.create({
+      model: 'accounts/fireworks/models/kimi-k2p6',
+      messages: chatMessages,
+      stream: true,
+      max_tokens: 30000,
+    });
+
     for await (const chunk of stream) {
-      const content = chunk.text;
-
-      if (content) {
-        modelResponse += content;
-        chunkCount++;
-
-        // Process chunk through message processor for text/XML separation
-        messageProcessor.processChunk(content);
-
-        // Also process through E2B for actual file operations
-        await e2bparse.processChunk(content);
+      const choice = chunk.choices?.[0];
+      const content = getChoiceContent(choice);
+      if (!content && choice?.finish_reason) {
+        console.log(`[STREAM-${requestId}] Stream finish_reason: ${choice.finish_reason}`);
       }
+      await processGeneratedContent(content);
+    }
+
+    if (!modelResponse.trim()) {
+      console.warn(`[STREAM-${requestId}] ⚠️ Streaming generation returned empty output. Retrying once without streaming...`);
+      res.write(`data: ${JSON.stringify({ type: 'status', message: 'AI stream was empty. Retrying generation...', requestId })}\n\n`);
+      const fallbackResponse = await fireworksClient.chat.completions.create({
+        model: 'accounts/fireworks/models/kimi-k2p6',
+        messages: chatMessages,
+        stream: false,
+        max_tokens: 30000,
+      });
+      const fallbackContent = getResponseContent(fallbackResponse);
+      console.log(`[STREAM-${requestId}] Non-stream fallback length: ${fallbackContent.length}, finish_reason: ${fallbackResponse.choices?.[0]?.finish_reason || 'unknown'}`);
+      await processGeneratedContent(fallbackContent);
+    }
+    console.log(`[STREAM-${requestId}] 📝 Writing ex.md — modelResponse length: ${modelResponse.length} chars, chunkCount: ${chunkCount}`);
+    if (modelResponse.length === 0) {
+      console.warn(`[STREAM-${requestId}] ⚠️ modelResponse is EMPTY — nothing to write to ex.md`);
     }
     fs.writeFileSync(`./ex.md`, modelResponse);
+    console.log(`[STREAM-${requestId}] ✅ ex.md written successfully`);
 
     // Finalize message processing
     messageProcessor.finalize();
 
+    const hasGeneratedAppArtifacts = generatedArtifacts.file > 0;
+    if (!hasGeneratedAppArtifacts) {
+      const noArtifactMessage = modelResponse.trim()
+        ? 'The AI response did not include any app files to build. Please retry the prompt.'
+        : 'The AI returned an empty response. Please retry the prompt.';
+      console.error(`[STREAM-${requestId}] ${noArtifactMessage}`);
+      res.write(`data: ${JSON.stringify({
+        type: 'error',
+        message: noArtifactMessage,
+        requestId
+      })}\n\n`);
+      throw new Error(noArtifactMessage);
+    }
+
     // Update chat history
-    const newHistory = [...history, { role: "user", parts: [{ text: finalPrompt }] }, { role: "model", parts: [{ text: modelResponse }] }];
+    let newHistory = [...history, { role: "user", content: finalPrompt }, { role: "assistant", content: modelResponse }];
     chatHistories.set(conversationId, newHistory);
 
     // ==========================================
@@ -977,35 +1031,152 @@ if (typeof window !== 'undefined' && window.parent !== window) {
     console.log(`[STREAM-${requestId}] Expo URL received: ${thexpourl}`);
 
     // Check for build/bundling errors AFTER Expo URL is ready
-    // Expo returns HTTP 200 even for bundling failures (e.g., "Unable to resolve expo-blur")
-    // so we need to actively check for errors in stdout/stderr
+    let errorDetails = '';
+    let healAttempted = false;
+    let healingDetails = '';
+
     try {
-      const bundleErrorText = await e2bparse.checkForBundleErrors();
-      if (bundleErrorText) {
-        console.log(`[STREAM-${requestId}] ⚠️ Bundle error detected, sending to client`);
-        // Sanitize: strip absolute paths from sandbox and limit length
-        const sanitizedError = bundleErrorText
-          .replace(/\/home\/user\//g, '')
-          .substring(0, 1500);
-        res.write(`data: ${JSON.stringify({
-          type: 'build_error',
-          message: sanitizedError,
-          requestId
-        })}\n\n`);
-      }
-    } catch (bundleCheckErr) {
-      console.warn(`[STREAM-${requestId}] Could not check for bundle errors:`, bundleCheckErr.message);
+      errorDetails = await collectBuildDiagnostics(e2bparse);
+    } catch (checkErr) {
+      console.warn(`[STREAM-${requestId}] Error checking build:`, checkErr.message);
     }
 
-    // Send completion with full AI response
+    if (errorDetails) {
+      console.log(`[STREAM-${requestId}] ⚠️ Build errors found! Starting self-healing...`);
+      healAttempted = true;
+      res.write(`data: ${JSON.stringify({ type: 'status', message: '⚠️ Detected compilation error. Automatically healing with AI...', requestId })}\n\n`);
+
+      try {
+        const files = await getSandboxFiles(e2bparse);
+        const currentFilesText = buildProjectContext(files, errorDetails);
+
+        // Reuse the main systemContent and append self-healing specific instructions
+        const healingSystemContent = systemContent + `
+
+## SYSTEM AUTO-REPAIR MODE
+The application just generated has compilation/TypeScript errors.
+Your task is to fix these errors. You will receive the exact error details and the current state of files.
+Analyze the errors, locate the root cause, and output the corrected file(s) using the <sagawalkArtifact type="file" filePath="..."> tags.
+You MUST follow all the design, package, and coding guidelines from the main prompt.
+Only modify the files that have errors or are necessary to resolve the issue. Keep other files unchanged.
+Do not claim success; the server will verify the repair after applying it.`;
+
+        // Build the contents array by appending the faulty model response and the error feedback
+        const healingMessages = [
+          { role: 'system', content: healingSystemContent },
+          ...chatMessages.slice(1), // skip old system message
+          {
+            role: 'assistant',
+            content: 'The generated app files are represented by the current project state in the next message.'
+          },
+          {
+            role: 'user',
+            content: `## COMPILATION/TYPESCRIPT ERRORS DETECTED
+The following errors were encountered when compiling the app:
+\`\`\`
+${errorDetails}
+\`\`\`
+
+## CURRENT PROJECT STATE
+${currentFilesText}
+
+## INSTRUCTIONS
+Analyze the errors above, determine which files need correction, and output the corrected file(s) using <sagawalkArtifact type="file" filePath="..."> tags.
+Only output files that require modification. Keep other files unchanged.`
+          }
+        ];
+
+        const healingStream = await fireworksClient.chat.completions.create({
+          model: 'accounts/fireworks/models/kimi-k2p6',
+          messages: healingMessages,
+          stream: true,
+          max_tokens: 30000,
+          temperature: 0.2
+        });
+
+        let healingResponseText = '';
+        for await (const chunk of healingStream) {
+          const content = getChoiceContent(chunk.choices?.[0]);
+          if (content) {
+            healingResponseText += content;
+            await e2bparse.processChunk(content);
+          }
+        }
+
+        console.log(`[STREAM-${requestId}] Self-healing AI response received.`);
+
+        if (!healingResponseText.includes('<sagawalkArtifact')) {
+          throw new Error('Repair model returned no artifacts');
+        }
+        healingDetails = extractHealingDetails(healingResponseText);
+
+        // Persist repair artifacts so recreation and future follow-ups retain the fixed files.
+        modelResponse += `\n\n${healingResponseText}`;
+        newHistory = [...history, { role: "user", content: finalPrompt }, { role: "assistant", content: modelResponse }];
+        chatHistories.set(conversationId, newHistory);
+
+        // Recheck for errors
+        console.log(`[STREAM-${requestId}] 🔍 Rechecking build status after self-healing...`);
+        const postHealErrorDetails = await collectBuildDiagnostics(e2bparse, { clearBundleErrors: true });
+
+        if (!postHealErrorDetails) {
+          console.log(`[STREAM-${requestId}] ✅ Self-healing successful! App compiles perfectly now.`);
+          res.write(`data: ${JSON.stringify({ type: 'status', message: '✅ Compilation error successfully fixed!', requestId })}\n\n`);
+          errorDetails = '';
+        } else {
+          console.warn(`[STREAM-${requestId}] ❌ Self-healing attempt did not resolve all errors.`);
+          errorDetails = postHealErrorDetails;
+        }
+      } catch (healingError) {
+        console.error(`[STREAM-${requestId}] ❌ Error during self-healing:`, healingError.message);
+      }
+    }
+
+    if (errorDetails) {
+      console.log(`[STREAM-${requestId}] ⚠️ Sending remaining build error to client`);
+      const sanitizedError = errorDetails
+        .replace(/\/home\/user\//g, '')
+        .substring(0, 1500);
+      res.write(`data: ${JSON.stringify({
+        type: 'build_error',
+        message: sanitizedError,
+        requestId
+      })}\n\n`);
+    }
+
+    let completionMessage = 'Your app is ready! 🎉';
+    if (convexDeployResult?.success) {
+      completionMessage = 'Your app with Convex backend is ready! 🎉🔥';
+    }
+    if (healAttempted && !errorDetails) {
+      completionMessage += ` (Auto-healed: ${healingDetails})`;
+    }
+
+    // Send the small completion event first so the UI can unblock immediately.
+    // The raw artifact response can be large, so it is streamed separately below.
     res.write(`data: ${JSON.stringify({
       type: 'complete',
       expoUrl: thexpourl,
       requestId,
-      message: convexDeployResult?.success ? 'Your app with Convex backend is ready! 🎉🔥' : 'Your app is ready! 🎉',
-      fullResponse: modelResponse,
+      message: completionMessage,
+      appSummary: {
+        files: generatedArtifacts.file,
+        folders: generatedArtifacts.folder,
+        commands: generatedArtifacts.shell,
+        prompt
+      },
       convexUrl: convexDeployResult?.convexUrl || null
     })}\n\n`);
+
+    const rawResponseChunkSize = 50000;
+    for (let i = 0; i < modelResponse.length; i += rawResponseChunkSize) {
+      res.write(`data: ${JSON.stringify({
+        type: 'raw_response_chunk',
+        requestId,
+        content: modelResponse.slice(i, i + rawResponseChunkSize)
+      })}\n\n`);
+    }
+    res.write(`data: ${JSON.stringify({ type: 'raw_response_complete', requestId })}\n\n`);
 
     // Store the sandbox instance for later file access
     activeSandboxes.set(conversationId, e2bparse);
@@ -1054,11 +1225,13 @@ app.post('/api/recreate-app/:conversationId', authhandler, async (req, res) => {
   // Set up Server-Sent Events for real-time updates
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache',
+    'Cache-Control': 'no-cache, no-transform',
     'Connection': 'keep-alive',
+    'X-Accel-Buffering': 'no',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Cache-Control'
   });
+  res.flushHeaders();
 
   let e2bparse = null;
 
@@ -1114,9 +1287,9 @@ app.post('/api/recreate-app/:conversationId', authhandler, async (req, res) => {
     const history = [];
     for (const msg of recreationData.messages) {
       if (msg.role === 'user') {
-        history.push({ role: "user", parts: [{ text: msg.content }] });
+        history.push({ role: "user", content: msg.content });
       } else if (msg.role === 'assistant') {
-        history.push({ role: "model", parts: [{ text: msg.content }] });
+        history.push({ role: "assistant", content: msg.content });
         // Use rawResponse (full AI output with XML) for file parsing
         // Fall back to content if rawResponse isn't available (older conversations)
         const responseToProcess = msg.rawResponse || msg.content;

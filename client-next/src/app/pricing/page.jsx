@@ -81,11 +81,13 @@ function PricingPageInner() {
         setCurrentPlan(subData.plan || 'prototype');
         setSubscription(subData);
 
-        // Auto-redirect: if user already has an active subscription,
+        // Auto-redirect: if user already has an active PAID subscription,
         // skip the pricing page and go straight to the app builder.
-        // ?force=true bypasses this (for plan upgrades).
-        if (subData.hasSubscription && !forceShowPricing) {
-          console.log('✅ Active subscription found, auto-redirecting to appbuilder');
+        // Free (prototype) users should always see pricing so they can upgrade.
+        // ?force=true bypasses this (for plan upgrades / downgrades).
+        const isPaidPlan = subData.hasSubscription && subData.plan && subData.plan !== 'prototype';
+        if (isPaidPlan && !forceShowPricing) {
+          console.log('✅ Active paid subscription found, auto-redirecting to appbuilder');
           setAutoRedirecting(true);
           router.push('/appbuilder');
           return;
