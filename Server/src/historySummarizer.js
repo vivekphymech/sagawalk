@@ -2,13 +2,13 @@ const OpenAI = require('openai');
 
 /**
  * History Summarizer - Intelligent conversation history optimization
- * Uses Fireworks AI to compress old messages while preserving context quality
+ * Uses Baseten AI to compress old messages while preserving context quality
  */
 class HistorySummarizer {
     constructor() {
         this.client = new OpenAI({
-            apiKey: process.env.FIREWORKS_API_KEY,
-            baseURL: 'https://api.fireworks.ai/inference/v1',
+            apiKey: process.env.BASETEN_API_KEY,
+            baseURL: 'https://inference.baseten.co/v1',
         });
         this.recentMessagesCount = 4; // Keep last 2 user-AI pairs in full
         this.summaryCache = new Map(); // Cache summaries to avoid re-processing
@@ -61,7 +61,7 @@ class HistorySummarizer {
     }
 
     /**
-     * Uses Fireworks AI to summarize old messages
+     * Uses Baseten AI to summarize old messages
      */
     async generateSummary(messages) {
         try {
@@ -91,7 +91,7 @@ ${conversationText}
 SUMMARY:`;
 
             const response = await this.client.chat.completions.create({
-                model: 'accounts/fireworks/models/kimi-k2p6',
+                model: 'moonshotai/Kimi-K2.6',
                 messages: [{ role: 'user', content: prompt }],
                 temperature: 0.3,
                 max_tokens: 600,

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, AlertTriangle, Wrench, X } from 'lucide-react';
 
-export default function PhonePreview({ previewUrl, isGenerating, buildError, onFixError }) {
+export default function PhonePreview({ previewUrl, isGenerating, buildError, onFixError, setBuildError }) {
     const [iframeKey, setIframeKey] = useState(0);
     // Status bar mode: 'light' = white icons, 'dark' = black icons
     // Default to light (white icons) as most apps have dark/colored headers
@@ -13,6 +13,7 @@ export default function PhonePreview({ previewUrl, isGenerating, buildError, onF
     const handleReload = () => {
         setIframeKey(prev => prev + 1);
         setRuntimeErrors([]); // Clear errors on reload
+        if (setBuildError) setBuildError(null); // Clear compilation errors on reload
     };
 
     // Bump iframeKey when previewUrl changes (new generation completed)

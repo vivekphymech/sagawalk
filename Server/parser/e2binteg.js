@@ -677,6 +677,15 @@ class E2BManager {
         }, 'processChunk', { chunkSize });
     }
 
+    /**
+     * Reset the parser's internal buffer to prevent incomplete/truncated artifacts
+     * from bleeding into subsequent processing phases (e.g., self-healing).
+     * @returns {string|null} The discarded buffer content, if any
+     */
+    resetParserBuffer() {
+        return this.parser.resetBuffer();
+    }
+
     // Utility methods for retry and timeout logic
     async executeWithRetry(operation, operationName = 'operation', context = {}) {
         let lastError;

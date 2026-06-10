@@ -63,6 +63,9 @@ export const GenerationProvider = ({ children }) => {
 
     console.log('🔄 Restoring project state for conversation:', conversationId);
     setIsRestoring(true);
+    setBuildError(null); // Clear any old build errors
+    setPreviewUrl(null); // Clear preview to show loading state
+    let hasReceivedBuildError = false;
     try {
       const token = await user.getIdToken();
       const response = await fetch(`${API_BASE_URL}/api/recreate-app/${conversationId}`, {
@@ -98,9 +101,16 @@ export const GenerationProvider = ({ children }) => {
           if (line.startsWith('data: ')) {
             try {
               const data = JSON.parse(line.slice(6));
+              if (data.type === 'build_error') {
+                hasReceivedBuildError = true;
+                setBuildError(data.message || 'Build error detected');
+              }
               if (data.type === 'complete' && !abortController.signal.aborted) {
                 console.log('✅ Project state restored:', data.expoUrl);
                 setPreviewUrl(data.expoUrl);
+                if (!hasReceivedBuildError) {
+                  setBuildError(null);
+                }
               }
             } catch (e) {
               // Ignore parse errors
@@ -266,11 +276,12 @@ export const GenerationProvider = ({ children }) => {
       let rawResponseText = '';
       let completionData = null;
       let assistantMessageSaved = false;
+      let hasReceivedBuildError = false;
       let currentAssistantMessage = {
         id: assistantMessageId,
         role: "assistant",
-        text: `I’m building ${describePrompt(input)}.`,
-        introText: `I’m building ${describePrompt(input)}.`,
+        text: '',
+        introText: '',
         isStreaming: true,
         processingSteps: [],
         backendSteps: [],
@@ -316,35 +327,31 @@ export const GenerationProvider = ({ children }) => {
 
       const finishGeneration = (data) => {
         completionData = data;
-        const summary = data.appSummary
-          ? `Built ${describePrompt(data.appSummary.prompt)} with ${data.appSummary.files || 0} app file${data.appSummary.files === 1 ? '' : 's'}${data.convexUrl ? ' and connected Convex backend services' : ''}.`
-          : `Built ${describePrompt(input)} and prepared the live preview.`;
         setCurrentRequestId(data.requestId);
         setPreviewUrl(data.expoUrl);
-        setMessages(prev => prev.map(msg =>
-          {
-            if (msg.id !== assistantMessageId) return msg;
-            const fallbackOperations = data.appSummary && (!msg.processingSteps || msg.processingSteps.length === 0)
-              ? [{
-                id: Date.now() + Math.random(),
-                message: `Generated ${data.appSummary.files || 0} app file${data.appSummary.files === 1 ? '' : 's'}`,
-                type: 'file',
-                timestamp: new Date().toISOString()
-              }]
-              : msg.processingSteps;
+        setMessages(prev => prev.map(msg => {
+          if (msg.id !== assistantMessageId) return msg;
 
-            return {
-              ...msg,
-              processingSteps: fallbackOperations,
-              isStreaming: false,
-              isComplete: true,
-              isStatus: false,
-              statusMessage: null,
-              conclusionText: msg.conclusionText || summary,
-              expoUrl: data.expoUrl
-            };
+          // Use model-streamed conclusion if available; otherwise a clean generic fallback
+          let finalConclusion = msg.conclusionText || '';
+          if (!finalConclusion) {
+            const files = data.appSummary?.files || 0;
+            const hasConvex = !!data.convexUrl;
+            finalConclusion = files > 0
+              ? `Generated ${files} file${files === 1 ? '' : 's'}${hasConvex ? ' with Convex backend' : ''}. Your app is ready!`
+              : 'Your app is ready!';
           }
-        ));
+
+          return {
+            ...msg,
+            isStreaming: false,
+            isComplete: true,
+            isStatus: false,
+            statusMessage: null,
+            conclusionText: finalConclusion,
+            expoUrl: data.expoUrl
+          };
+        }));
         setIsGenerating(false);
       };
 
@@ -479,6 +486,7 @@ export const GenerationProvider = ({ children }) => {
                   ));
                   break;
                 case 'convex_error':
+                  hasReceivedBuildError = true;
                   setBuildError(data.details || data.message || 'Convex deployment error');
                   setMessages(prev => prev.map(msg =>
                     msg.id === assistantMessageId
@@ -495,6 +503,9 @@ export const GenerationProvider = ({ children }) => {
                   ));
                   break;
                 case 'complete':
+                  if (!hasReceivedBuildError) {
+                    setBuildError(null);
+                  }
                   finishGeneration(data);
                   break;
                 case 'raw_response_chunk':
@@ -506,6 +517,7 @@ export const GenerationProvider = ({ children }) => {
                 case 'build_error':
                   // Bundle/build errors (e.g., "Unable to resolve expo-blur")
                   // These come from the Expo bundler and are displayed in PhonePreview
+                  hasReceivedBuildError = true;
                   setBuildError(data.message || 'Build error detected');
                   setMessages(prev => prev.map(msg =>
                     msg.id === assistantMessageId
@@ -531,6 +543,7 @@ export const GenerationProvider = ({ children }) => {
                   setIsGenerating(false);
                   break;
                 case 'error':
+                  hasReceivedBuildError = true;
                   setBuildError(data.message || 'An error occurred during build');
                   setMessages(prev => prev.map(msg =>
                     msg.id === assistantMessageId
@@ -551,6 +564,9 @@ export const GenerationProvider = ({ children }) => {
         try {
           const data = JSON.parse(finalLine.slice(6));
           if (data.type === 'complete') {
+            if (!hasReceivedBuildError) {
+              setBuildError(null);
+            }
             finishGeneration(data);
           } else if (data.type === 'raw_response_chunk') {
             rawResponseText += data.content || '';

@@ -36,7 +36,7 @@ class PlanAgent {
       const systemPrompt = this._getPlanSystemPrompt(convexEnabled, components);
 
       const response = await this.client.chat.completions.create({
-        model: 'accounts/fireworks/models/kimi-k2p6',
+        model: 'moonshotai/Kimi-K2.6',
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
@@ -168,7 +168,9 @@ ${componentList}
     <screen name="PascalCaseScreenName" type="auth|tab|stack|stack-modal|drawer">
       <!-- tabLabel and tabIcon only for type="tab" -->
       <elements>
-        <element type="header|input|button|text|image|list|card|chart|stat-card|avatar|form|map|search-bar|fab|divider|badge|toggle|slider|date-picker|empty-state" />
+        <element type="header|hero-dashboard|input|button|text|image|list|card|chart|stat-card|avatar|form|map|search-bar|fab|divider|badge|toggle|slider|date-picker|empty-state|skeleton-loader" />
+        <!-- hero-dashboard: A visually dominant greeting + stat row + featured item section for the main screen -->
+        <!-- skeleton-loader: A shimmer placeholder component matching the card layout for loading states -->
         <!-- For forms, nest fields inside: -->
         <element type="form">
           <field name="fieldName" type="text|number|email|password|date|select|textarea|toggle" required="true|false" />
@@ -216,6 +218,13 @@ ${componentList}
     <install>package-name</install>
   </dependencies>
 
+  <!-- OPTIONAL but STRONGLY recommended: Onboarding flow for first-time users -->
+  <onboarding>
+    <slide icon="IoniconName" title="Welcome Headline" subtitle="Brief value proposition" accentColor="#hexFromPalette" />
+    <slide icon="IoniconName" title="Feature Highlight" subtitle="What makes this app special" accentColor="#hexFromPalette" />
+    <slide icon="IoniconName" title="Get Started" subtitle="Final CTA slide" accentColor="#hexFromPalette" />
+  </onboarding>
+
   <!-- OPTIONAL: References to user's selected custom components -->
   <components>
     <useComponent name="ComponentName" for="where-to-use-it" />
@@ -232,6 +241,8 @@ ${componentList}
    - A clear navigation structure
    - A descriptive app name and slug
    - Proper data models matching the features
+   - A \`hero-dashboard\` element on the main/home screen (the first tab screen)
+   - An onboarding section with 2-3 slides (unless the user explicitly says no onboarding)
 
 3. **Auth screens**: If the app needs user accounts, include a LoginScreen/SignUpScreen with type="auth". ${convexEnabled ? 'With Convex, always include auth.' : 'With local backend, auth can be simulated.'}
 
@@ -252,7 +263,7 @@ ${componentList}
    - \`id:tableName\` → v.id("tableName")
    - Add \`optional="true"\` for optional fields
 
-8. **Dependencies**: Only list third-party packages that are NOT pre-installed. Pre-installed packages include: expo, react, react-native, nativewind, react-native-reanimated, react-native-safe-area-context, react-native-web, @react-navigation/native, @react-navigation/native-stack, @react-navigation/bottom-tabs, @expo/vector-icons. Common packages that NEED to be listed: react-native-chart-kit, expo-linear-gradient, expo-blur, expo-image, expo-haptics, react-native-maps, lottie-react-native.
+8. **Dependencies**: Only list third-party packages that are NOT pre-installed. Pre-installed packages include: expo, react, react-native, nativewind, react-native-reanimated, react-native-safe-area-context, react-native-web, @react-navigation/native, @react-navigation/native-stack, @react-navigation/bottom-tabs, @expo/vector-icons. Common packages that NEED to be listed: react-native-chart-kit, expo-linear-gradient, expo-blur, expo-image, expo-haptics, react-native-maps, lottie-react-native. IMPORTANT: ALWAYS include \`expo-linear-gradient\`, \`expo-haptics\`, and \`expo-blur\` in the dependencies for every app — these are essential for premium UI quality.
 
 9. **App naming**: If the user gives a name, use it. If not, create a creative, catchy name that fits the app's purpose (e.g., "FitPulse" for fitness, "BiteMap" for food delivery, "NoteFlow" for productivity).
 

@@ -1185,6 +1185,7 @@ function AiAppStudioInner() {
                             previewUrl={previewUrl}
                             isGenerating={isGenerating}
                             buildError={buildError}
+                            setBuildError={setBuildError}
                             onFixError={(errorMsg) => {
                                 setBuildError(null);
                                 setInput(`Fix this error:\n${errorMsg}`);

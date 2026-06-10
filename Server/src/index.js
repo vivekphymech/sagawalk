@@ -11,13 +11,13 @@ const { generateComponentContext, generateComponentReminder } = require('./compo
 const { generateConvexContext } = require('./convexPrompt')
 const E2BManager = require('../parser/e2binteg')
 const MessageProcessor = require('../parser/messageProcessor')
+const { getChoiceContent, getResponseContent } = require('./aiStreamUtils')
 const HistorySummarizer = require('./historySummarizer')
 const {
   buildProjectContext,
   collectBuildDiagnostics,
   extractHealingDetails
 } = require('./selfHealing')
-const { getChoiceContent, getResponseContent } = require('./aiStreamUtils')
 const PlanAgent = require('./planAgent');
 const BlueprintParser = require('./blueprintParser');
 const artDirector = require('../RichUIPrompts/artDirector')
@@ -537,16 +537,16 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
       history = [];
     }
 
-    const fireworksClient = new OpenAI({
-      apiKey: process.env.FIREWORKS_API_KEY,
-      baseURL: 'https://api.fireworks.ai/inference/v1',
+    const basetenClient = new OpenAI({
+      apiKey: process.env.BASETEN_API_KEY,
+      baseURL: 'https://inference.baseten.co/v1',
     });
 
     let blueprintXml = null;
     if (isFirstMessage) {
       res.write(`data: ${JSON.stringify({ type: 'status', message: 'Planning app architecture...', requestId })}\n\n`);
       try {
-        const planAgent = new PlanAgent(fireworksClient);
+        const planAgent = new PlanAgent(basetenClient);
         blueprintXml = await planAgent.generateBlueprint(prompt, {
           convexEnabled,
           components: sanitizedComponents
@@ -655,7 +655,7 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
       finalPrompt = planAgent.formatBlueprintForBuildAgent(blueprintXml, finalPrompt);
     }
 
-    // Fireworks AI client already initialized above
+    // Baseten AI client already initialized above
 
     // Initialize E2B Manager if not already active
     if (!e2bparse) {
@@ -709,11 +709,9 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
       res.write(`data: ${JSON.stringify({ type: 'phase', from, to, requestId })}\n\n`);
     });
 
-    // Listen for XML processing events from message processor
-    messageProcessor.on('xmlProcessing', ({ type, filePath }) => {
-      const message = messageProcessor.getProcessingMessage(type, filePath);
-      res.write(`data: ${JSON.stringify({ type: 'processing', message, processingType: type, filePath, requestId })}\n\n`);
-    });
+    // NOTE: xmlProcessing events from messageProcessor are intentionally NOT sent
+    // to the client — the e2bparse.parser 'processing' events below are the
+    // authoritative source and already cover file/folder/shell operations.
 
     // Listen for processing events from the artifact processor
     e2bparse.parser.on('processing', ({ type, message, filePath, command, content }) => {
@@ -760,7 +758,7 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Generating your app with AI...', requestId })}\n\n`);
 
-    // Prepare messages for Fireworks AI with optimized history
+    // Prepare messages for Baseten AI with optimized history
     let systemContent = convexSystemPromptAddition
       ? `${system_prompt}\n\n${convexSystemPromptAddition}`
       : system_prompt;
@@ -806,74 +804,38 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
     console.log(`[STREAM-${requestId}] 📈 Total context tokens (estimated): ${totalTokenEstimate}`);
     console.log(`[STREAM-${requestId}] 📋 Message breakdown: System(1+summary) + Recent(${optimizedHistory.recentMessages.length}) + Current(1)`);
 
-    const processGeneratedContent = async (content) => {
-      if (!content) return;
-      modelResponse += content;
-      chunkCount++;
-
-      // Process chunk through message processor for text/XML separation
-      messageProcessor.processChunk(content);
-
-      // Also process through E2B for actual file operations
-      await e2bparse.processChunk(content);
-    };
-
-    let chunkCount = 0;
-    let modelResponse = '';
-
-    // Generate content stream using Fireworks AI (OpenAI-compatible API)
-    const stream = await fireworksClient.chat.completions.create({
-      model: 'accounts/fireworks/models/kimi-k2p6',
+    // Generate content stream using Baseten (OpenAI-compatible API)
+    const stream = await basetenClient.chat.completions.create({
+      model: 'moonshotai/Kimi-K2.6',
       messages: chatMessages,
       stream: true,
       max_tokens: 30000,
     });
 
-    for await (const chunk of stream) {
-      const choice = chunk.choices?.[0];
-      const content = getChoiceContent(choice);
-      if (!content && choice?.finish_reason) {
-        console.log(`[STREAM-${requestId}] Stream finish_reason: ${choice.finish_reason}`);
-      }
-      await processGeneratedContent(content);
-    }
+    // Process stream
+    let chunkCount = 0;
+    let modelResponse = '';
 
-    if (!modelResponse.trim()) {
-      console.warn(`[STREAM-${requestId}] ⚠️ Streaming generation returned empty output. Retrying once without streaming...`);
-      res.write(`data: ${JSON.stringify({ type: 'status', message: 'AI stream was empty. Retrying generation...', requestId })}\n\n`);
-      const fallbackResponse = await fireworksClient.chat.completions.create({
-        model: 'accounts/fireworks/models/kimi-k2p6',
-        messages: chatMessages,
-        stream: false,
-        max_tokens: 30000,
-      });
-      const fallbackContent = getResponseContent(fallbackResponse);
-      console.log(`[STREAM-${requestId}] Non-stream fallback length: ${fallbackContent.length}, finish_reason: ${fallbackResponse.choices?.[0]?.finish_reason || 'unknown'}`);
-      await processGeneratedContent(fallbackContent);
+    for await (const chunk of stream) {
+      const content = chunk.choices[0]?.delta?.content || '';
+
+      if (content) {
+        modelResponse += content;
+        chunkCount++;
+
+        // Process chunk through message processor for text/XML separation
+        messageProcessor.processChunk(content);
+
+        // Also process through E2B for actual file operations
+        await e2bparse.processChunk(content);
+      }
     }
-    console.log(`[STREAM-${requestId}] 📝 Writing ex.md — modelResponse length: ${modelResponse.length} chars, chunkCount: ${chunkCount}`);
-    if (modelResponse.length === 0) {
-      console.warn(`[STREAM-${requestId}] ⚠️ modelResponse is EMPTY — nothing to write to ex.md`);
-    }
+    // Finalize the message processor so accumulated conclusion text gets emitted
+    messageProcessor.finalize();
+
     fs.writeFileSync(`./ex.md`, modelResponse);
     console.log(`[STREAM-${requestId}] ✅ ex.md written successfully`);
 
-    // Finalize message processing
-    messageProcessor.finalize();
-
-    const hasGeneratedAppArtifacts = generatedArtifacts.file > 0;
-    if (!hasGeneratedAppArtifacts) {
-      const noArtifactMessage = modelResponse.trim()
-        ? 'The AI response did not include any app files to build. Please retry the prompt.'
-        : 'The AI returned an empty response. Please retry the prompt.';
-      console.error(`[STREAM-${requestId}] ${noArtifactMessage}`);
-      res.write(`data: ${JSON.stringify({
-        type: 'error',
-        message: noArtifactMessage,
-        requestId
-      })}\n\n`);
-      throw new Error(noArtifactMessage);
-    }
 
     // Update chat history
     let newHistory = [...history, { role: "user", content: finalPrompt }, { role: "assistant", content: modelResponse }];
@@ -1050,6 +1012,17 @@ if (typeof window !== 'undefined' && window.parent !== window) {
         const files = await getSandboxFiles(e2bparse);
         const currentFilesText = buildProjectContext(files, errorDetails);
 
+        // CRITICAL: Reset the parser buffer before self-healing.
+        // If the model's initial response was truncated mid-artifact (e.g., file
+        // cut off without </sagawalkArtifact> closing tag), the leftover buffer
+        // would be prepended to the healing response, corrupting the healed file.
+        const discardedBuffer = e2bparse.resetParserBuffer();
+        if (discardedBuffer) {
+          console.log(`[STREAM-${requestId}] 🧹 Cleared ${discardedBuffer.length} chars of incomplete parser buffer before healing`);
+        }
+        // Also clear build errors so we get a clean slate for post-heal check
+        e2bparse.clearBuildErrors();
+
         // Reuse the main systemContent and append self-healing specific instructions
         const healingSystemContent = systemContent + `
 
@@ -1059,7 +1032,11 @@ Your task is to fix these errors. You will receive the exact error details and t
 Analyze the errors, locate the root cause, and output the corrected file(s) using the <sagawalkArtifact type="file" filePath="..."> tags.
 You MUST follow all the design, package, and coding guidelines from the main prompt.
 Only modify the files that have errors or are necessary to resolve the issue. Keep other files unchanged.
-Do not claim success; the server will verify the repair after applying it.`;
+
+CRITICAL RULES:
+1. DO NOT output ANY conversational, introductory, or concluding text outside the <sagawalkArtifact> tags (e.g. do not say "Here is the fix:", "I have modified...", or "Let me know if this works"). Start your response directly with the first <sagawalkArtifact> tag.
+2. Every modification to a file MUST be wrapped in a full <sagawalkArtifact type="file" filePath="...">...</sagawalkArtifact> tag.
+3. Keep the artifact output clean and complete. Do not truncate the content inside the artifact tags.`;
 
         // Build the contents array by appending the faulty model response and the error feedback
         const healingMessages = [
@@ -1082,12 +1059,13 @@ ${currentFilesText}
 
 ## INSTRUCTIONS
 Analyze the errors above, determine which files need correction, and output the corrected file(s) using <sagawalkArtifact type="file" filePath="..."> tags.
-Only output files that require modification. Keep other files unchanged.`
+Only modify files that require correction. Keep other files unchanged.
+DO NOT write any intro or explanation text before or after the artifact. Output ONLY the artifact tag(s) containing the fully corrected files.`
           }
         ];
 
-        const healingStream = await fireworksClient.chat.completions.create({
-          model: 'accounts/fireworks/models/kimi-k2p6',
+        const healingStream = await basetenClient.chat.completions.create({
+          model: 'moonshotai/Kimi-K2.6',
           messages: healingMessages,
           stream: true,
           max_tokens: 30000,
@@ -1096,7 +1074,7 @@ Only output files that require modification. Keep other files unchanged.`
 
         let healingResponseText = '';
         for await (const chunk of healingStream) {
-          const content = getChoiceContent(chunk.choices?.[0]);
+          const content = chunk.choices[0]?.delta?.content || '';
           if (content) {
             healingResponseText += content;
             await e2bparse.processChunk(content);
@@ -1123,6 +1101,36 @@ Only output files that require modification. Keep other files unchanged.`
           console.log(`[STREAM-${requestId}] ✅ Self-healing successful! App compiles perfectly now.`);
           res.write(`data: ${JSON.stringify({ type: 'status', message: '✅ Compilation error successfully fixed!', requestId })}\n\n`);
           errorDetails = '';
+
+          // Re-deploy Convex backend if enabled — the healed files need to be pushed
+          if (convexEnabled) {
+            try {
+              res.write(`data: ${JSON.stringify({ type: 'convex_deploying', message: 'Re-deploying healed Convex backend...', requestId })}\n\n`);
+              console.log(`[STREAM-${requestId}] 🔥 Re-deploying Convex after self-healing...`);
+
+              const convexProjectData = await convexService.setupProjectForApp(userId, 'healed', conversationId);
+              convexDeployResult = await e2bparse.deployConvexBackend(
+                convexProjectData.deployKey,
+                convexProjectData.convexUrl,
+                true // isUpdate — project already exists
+              );
+
+              if (convexDeployResult.success) {
+                res.write(`data: ${JSON.stringify({
+                  type: 'convex_deployed',
+                  message: 'Convex backend re-deployed successfully after fix! ✅',
+                  convexUrl: convexProjectData.convexUrl,
+                  requestId
+                })}\n\n`);
+                console.log(`[STREAM-${requestId}] ✅ Convex re-deployed after healing in ${convexDeployResult.duration}ms`);
+              } else {
+                console.warn(`[STREAM-${requestId}] ⚠️ Convex re-deploy had warnings after healing`);
+              }
+            } catch (redeployErr) {
+              console.error(`[STREAM-${requestId}] ❌ Convex re-deploy after healing failed:`, redeployErr.message);
+              // Don't fail — the app might still work on the frontend
+            }
+          }
         } else {
           console.warn(`[STREAM-${requestId}] ❌ Self-healing attempt did not resolve all errors.`);
           errorDetails = postHealErrorDetails;

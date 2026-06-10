@@ -73,6 +73,22 @@ class StreamingArtifactProcessor extends EventEmitter {
         }
     }
 
+    /**
+     * Reset the internal buffer, discarding any incomplete/truncated artifact.
+     * Call this between generation phases (e.g., before self-healing) to prevent
+     * leftover partial artifacts from corrupting subsequent responses.
+     * @returns {string|null} The discarded buffer content, if any
+     */
+    resetBuffer() {
+        const discarded = this.buffer;
+        if (discarded && discarded.trim().length > 0) {
+            const hasPartialArtifact = discarded.includes('<sagawalkArtifact');
+            console.log(`[Parser] ⚠️ Resetting buffer with ${discarded.length} chars of leftover content${hasPartialArtifact ? ' (contains incomplete artifact)' : ''}`);
+        }
+        this.buffer = '';
+        return discarded || null;
+    }
+
     // Helper method to extract attribute values without XML parsing
     extractAttribute(tag, attributeName) {
         const regex = new RegExp(`${attributeName}\s*=\s*["']([^"']*)["']`, 'i'); // for pattern matching within strings.

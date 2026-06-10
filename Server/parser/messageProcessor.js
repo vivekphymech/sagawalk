@@ -104,6 +104,11 @@ class MessageProcessor extends EventEmitter {
             // Emit processing event
             this.emit('xmlProcessing', { type, filePath, xmlTag });
 
+            // Reset conclusion text — only text AFTER the last artifact matters.
+            // This prevents the model's "thinking" text between artifact batches
+            // from being included in the summary.
+            this.conclusionText = '';
+
             processedUpTo = xmlEnd;
         }
 
