@@ -305,7 +305,14 @@ class ConvexService {
         if (!response.ok) {
             const errorBody = await response.text();
             console.error('[ConvexService] Create project failed:', response.status, errorBody);
-            throw new Error(`Failed to create Convex project: ${response.status}`);
+            let parsedError;
+            try {
+                parsedError = JSON.parse(errorBody);
+            } catch (e) {}
+            if (parsedError && parsedError.code === 'DeploymentQuotaReached') {
+                throw new Error('DeploymentQuotaReached: Your team\'s deployment quota of 40 has been reached. Please check your Convex account to delete unused projects or upgrade your plan.');
+            }
+            throw new Error(`Failed to create Convex project: ${response.status}${parsedError && parsedError.message ? ` - ${parsedError.message}` : ''}`);
         }
 
         const data = await response.json();

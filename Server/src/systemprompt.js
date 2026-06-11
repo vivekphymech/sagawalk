@@ -141,6 +141,7 @@ Every app you generate MUST look like a real, published app — not a generic pr
 - Primary buttons: filled background with rounded corners (\`rounded-xl\` minimum), sufficient height (\`h-12\` to \`h-14\`)
 - Secondary buttons: outlined or ghost style with matching border-radius
 - Cards and list items: subtle shadow or border for depth (\`shadow-sm\` or \`border border-zinc-100\`)
+- **NO NAVIGATION DEAD-ENDS**: Every interactive element that navigates (cards, buttons, icons, list items) MUST have a real, working navigation handler. For example, tapping a card in a list screen MUST navigate to a detail screen passing the item ID, and tapping "Create Account" or "Sign Up" in an auth screen MUST navigate to the registration screen. Do not write no-op placeholder handlers or leave screens disconnected.
 
 ### Spacing & Layout
 - Screen content padding: minimum \`px-4\` (not edge-to-edge text)

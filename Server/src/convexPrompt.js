@@ -78,17 +78,17 @@ export default defineSchema({
   // Auth tables (required for Convex Auth)
   ...authTables,
 
-  // ✅ REQUIRED: Users table to store the app users
-  users: defineTable({
+  // ✅ RECOMMENDED: Store custom user fields in a separate profiles table to avoid schema collisions with authTables.users
+  profiles: defineTable({
+    userId: v.id("users"), // Foreign key to users table
     name: v.optional(v.string()),
     email: v.optional(v.string()),
-    image: v.optional(v.string()),
-    // Add other user profile fields as needed
-  }).index("by_email", ["email"]),
+    // Add other user profile/custom fields as needed
+  }).index("by_user", ["userId"]),
 
   // Your app tables (MUST reference users table id if it belongs to a user)
   todos: defineTable({
-    userId: v.id("users"), // Foreign key to users table
+    userId: v.id("users"), // Foreign key to users table (always link directly to users table)
     text: v.string(),
     completed: v.boolean(),
     createdAt: v.number(),
@@ -135,7 +135,7 @@ export default http;
 
 ### 4b. User Initialization (convex/users.ts)
 
-You MUST create a \`convex/users.ts\` file to handle storing the user in the database after they sign in. Convex Auth handles the session, but you need to explicitly create the user record in your own \`users\` table.
+You MUST create a \`convex/users.ts\` file to handle storing user profiles in the database after they sign in. Convex Auth automatically handles session and user creation inside the internal \`users\` table, but you should create a linked record in your \`profiles\` table for application-specific custom fields.
 
 \`\`\`typescript
 import { mutation, query } from "./_generated/server";
@@ -148,14 +148,27 @@ export const storeUser = mutation({
     const userId = await getAuthUserId(ctx);
     if (!userId) return null;
 
-    // Check if user is already stored
+    // Fetch the authenticated user document created by Convex Auth
     const user = await ctx.db.get(userId);
-    if (user !== null) {
-      return user._id;
+    if (user === null) return null;
+
+    // Check if the corresponding profile is already initialized
+    const profile = await ctx.db
+      .query("profiles")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .unique();
+
+    if (profile === null) {
+      // Create a profile record containing the auth information and initial defaults
+      await ctx.db.insert("profiles", {
+        userId,
+        name: user.name ?? "Anonymous",
+        email: user.email,
+        createdAt: Date.now(),
+        // Add default values for custom fields here if needed
+      });
     }
     
-    // Auth handles the user creation internally, so the ID exists.
-    // If you need to store extra profile data upon initial login, do it here.
     return userId;
   },
 });
@@ -165,7 +178,12 @@ export const getMe = query({
   handler: async (ctx) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) return null;
-    return await ctx.db.get(userId);
+    
+    // Return the profile info linked to this user
+    return await ctx.db
+      .query("profiles")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .unique();
   },
 });
 \`\`\`
@@ -415,11 +433,14 @@ function RootLayout() {
 11. **NEVER** hardcode the Convex URL — always use the environment variable
 12. **NEVER** log or expose sensitive data (passwords, tokens, internal IDs) in error messages
 13. **NEVER** use string concatenation to build queries — always use Convex's query builder with \`.withIndex()\`
+13a. **NEVER** call an exported mutation or query wrapper from inside another mutation or query in the backend code (e.g. \`await myMutation.handler(ctx)\` is banned). Exported mutations/queries are wrapped in \`RegisteredMutation\` types and do not expose their handler. Instead, write standard JavaScript/TypeScript helper functions (e.g., \`async function doSeed(ctx: MutationCtx) { ... }\`) and call them directly from the mutations.
+13b. **NEVER** import mock data, constants, components, or styles from outside the \`convex/\` directory (e.g. from the \`app/\` folder) inside your Convex files. The Convex bundler runs in an isolated environment and cannot access client files. Define any mock or seed data directly within the \`convex/\` directory (e.g., inline in \`convex/seed.ts\` or in a file like \`convex/mockData.ts\`).
 
 **Schema & Performance:**
 14. **ALWAYS** use typed schemas with \`defineSchema\` and \`defineTable\`
 15. **ALWAYS** create indexes for fields used in queries (e.g., \`by_user\` for userId lookups)
 16. **ALWAYS** use \`.withIndex()\` for queries — NEVER scan entire tables without an index
+17. **NEVER** redefine the \`users\` table directly inside \`defineSchema\` after spreading \`...authTables\` (unless you include all expected auth fields like \`emailVerificationTime\`, \`phone\`, \`phoneVerificationTime\`, \`isAnonymous\`). Instead, use a separate \`profiles\` table linked via \`userId: v.id("users")\` to store custom user fields (e.g. role, settings, bio, etc.). This avoids typescript and runtime schema collisions with the Convex Auth library.
 
 **React Native Specifics:**
 18. For React Native, use \`ConvexReactClient\` (NOT \`ConvexClient\` — that's for Node.js)
@@ -427,27 +448,50 @@ function RootLayout() {
 20. **NEVER** import from \`convex/_generated/api\` in App.tsx, navigators (like AppNavigator.tsx), or the root entry point — the \`_generated/\` folder is created asynchronously during deployment and will not exist when the bundler first runs. Only import \`api\` from \`convex/_generated/api\` inside SCREEN and FEATURE components (e.g., HomeScreen.tsx, TodoList.tsx) that are rendered later.
 21. In App.tsx or navigation files, only import from \`convex/react\` and \`@convex-dev/auth/react\` — these are npm packages that always exist.
 22. If App.tsx needs a user initialization mutation, create \`app/components/UserInitializer.tsx\` for the \`api.users.storeUser\` import and render \`<UserInitializer>\` from App.tsx.
+22a. **NEVER** copy or duplicate query results from \`useQuery\` into local React \`useState\` variables. Convex queries are fully reactive; when database writes happen via mutations, \`useQuery\` triggers automatically and reactively updates components. Mirroring data in local state leads to UI/state synchronization bugs.
+22b. **ALWAYS** validate numeric inputs on the client before passing them to mutations. Text inputs in React Native return string values. Always parse them using \`parseFloat\` or \`parseInt\` and verify that \`!Number.isNaN(parsedValue)\` holds. If validation fails, abort the mutation call and alert/warn the user.
 
 **Error Handling:**
 23. **ALWAYS** return user-friendly error messages — never expose stack traces or internal details
 24. **ALWAYS** wrap mutation handlers in try-catch and return clean errors
 25. For mutations that create records, **ALWAYS** return the created document ID
 
-**TypeScript Safety (CRITICAL — deployment will fail without this):**
-26. When a query/mutation argument is optional (e.g., \`v.optional(v.string())\`), you MUST narrow the type before using it in \`.withIndex()\` or \`.eq()\`. Example:
-    \`\`\`ts
-    // ❌ WRONG — causes TS2345: 'string | undefined' not assignable to 'string'
-    .withIndex("by_category", (q) => q.eq("category", args.category))
-    
-    // ✅ CORRECT — narrow with an if-check first
-    let query = ctx.db.query("items");
-    if (args.category !== undefined) {
-      query = query.withIndex("by_category", (q) => q.eq("category", args.category));
-    }
-    \`\`\`
-27. **NEVER** pass optional args directly into \`.eq()\`, \`.gte()\`, \`.lte()\` — always check for \`undefined\` first
-28. **ALWAYS** use \`--typecheck=disable\` in deploy commands to prevent deployment failures from minor type issues. The deploy command should be: \`npx convex deploy --typecheck=disable --cmd "echo CONVEX_DEPLOY_SUCCESS"\`
+**TypeScript & Convex API Safety (CRITICAL — deployment will fail without this):**
+26. **Query vs QueryInitializer Type Reassignment**: When initializing a query with \`ctx.db.query("table")\`, the inferred type is \`QueryInitializer\`. Chaining methods like \`.withIndex(...)\` or \`.filter(...)\` returns a \`Query\`. You **MUST NOT** declare a variable as a \`QueryInitializer\` and reassign it to a \`Query\`.
+    * ❌ **WRONG** (causes TS2739 'missing properties' error):
+      \`\`\`ts
+      let query = ctx.db.query("items");
+      if (args.category !== undefined) {
+        query = query.withIndex("by_category", (q) => q.eq("category", args.category));
+      }
+      \`\`\`
+    * ✅ **CORRECT** (chain directly, or use distinct variables, or use ternary to let TypeScript infer the base \`Query\` union type):
+      \`\`\`ts
+      const baseQuery = ctx.db.query("items");
+      const query = args.category !== undefined
+        ? baseQuery.withIndex("by_category", (q) => q.eq("category", args.category))
+        : baseQuery;
+      \`\`\`
+27. **Optional Argument Narrowing**: When query/mutation arguments are optional (e.g., \`v.optional(v.string())\`), their TypeScript type is \`string | undefined\`. You **MUST NOT** pass them directly into \`.eq()\`, \`.gte()\`, \`.lte()\`, etc., because indices require exact matching types (not \`undefined\`).
+    * ❌ **WRONG** (causes TS2345: 'string | undefined' not assignable to 'string'):
+      \`\`\`ts
+      const query = ctx.db.query("products")
+        .withIndex("by_category", (q) => q.eq("categoryId", args.categoryId));
+      \`\`\`
+    * ✅ **CORRECT** (destructure the optional argument, check if it is not undefined, and only run the index lookup inside the guarded branch):
+      \`\`\`ts
+      const { categoryId } = args;
+      const baseQuery = ctx.db.query("products");
+      const query = categoryId !== undefined
+        ? baseQuery.withIndex("by_category", (q) => q.eq("categoryId", categoryId))
+        : baseQuery;
+      \`\`\`
+28. **Database Writes in Queries vs Mutations**:
+    * **Queries** only have read access to the database (via \`DatabaseReader\`). You **MUST NOT** call write operations (\`insert\`, \`patch\`, \`replace\`, \`delete\`) on \`ctx.db\` inside a \`query\` handler.
+    * **Mutations** have write access (via \`DatabaseWriter\`). All inserts, updates, and deletes **MUST** reside inside a \`mutation\` handler.
+29. **ALWAYS** use \`--typecheck=disable\` in deploy commands to prevent deployment failures from minor type issues. The deploy command should be: \`npx convex deploy --typecheck=disable --cmd "echo CONVEX_DEPLOY_SUCCESS"\`
 `;
 };
 
 module.exports = { generateConvexContext };
+

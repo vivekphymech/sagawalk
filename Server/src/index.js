@@ -288,6 +288,11 @@ app.post('/api/convex/setup-project', authhandler, async (req, res) => {
     });
   } catch (error) {
     console.error('[Convex] Setup project error:', error.message);
+    if (error.message.includes('DeploymentQuotaReached')) {
+      return res.status(400).json({ 
+        error: 'Your Convex project limit of 40 has been reached. Please check your Convex account to delete unused projects or upgrade your plan.' 
+      });
+    }
     res.status(500).json({ error: 'Failed to setup Convex project' });
   }
 });
@@ -886,13 +891,19 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
         }
       } catch (convexErr) {
         console.error(`[STREAM-${requestId}] ❌ Convex deploy failed:`, convexErr.message);
+        const isQuotaError = convexErr.message.includes('DeploymentQuotaReached');
         res.write(`data: ${JSON.stringify({
           type: 'convex_error',
-          message: 'Convex backend deploy failed — app will work without backend',
+          message: isQuotaError
+            ? 'Your Convex project limit of 40 has been reached. Please check your Convex account to delete unused projects or upgrade your plan.'
+            : 'Convex backend deploy failed — app will work without backend',
           details: convexErr.message,
           requestId
         })}\n\n`);
-        // Don't throw — let the app still start without backend
+        if (isQuotaError) {
+          throw new Error('Your Convex project quota of 40 has been reached. Please check your Convex account to delete unused projects or upgrade your plan.');
+        }
+        // Don't throw for other errors — let the app still start without backend
       }
     }
 
@@ -1322,7 +1333,10 @@ app.post('/api/recreate-app/:conversationId', authhandler, async (req, res) => {
         console.log(`[RECREATE-${requestId}] Convex backend deployed`);
       }
     } catch (convexErr) {
-      console.warn(`[RECREATE-${requestId}] Convex deploy skipped:`, convexErr.message);
+      console.warn(`[RECREATE-${requestId}] Convex deploy failed/skipped:`, convexErr.message);
+      if (convexErr.message.includes('DeploymentQuotaReached')) {
+        throw new Error('Your Convex project quota of 40 has been reached. Please check your Convex account to delete unused projects or upgrade your plan.');
+      }
     }
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Starting your app...', requestId })}\n\n`);
