@@ -17,6 +17,7 @@ import { projectService } from "@/services/projectService";
 import PhonePreview from "@/components/PhonePreview";
 import CodeViewer from "@/components/CodeViewer";
 import ComponentShowcase from "@/components/ComponentShowcase";
+import PlanningStageVisualizer from "@/components/PlanningStageVisualizer";
 
 import SagaWalkLogo from "@/components/SagaWalkLogo";
 import ProfileDropdown from "@/components/ProfileDropdown";
@@ -103,10 +104,10 @@ function AiAppStudioInner() {
 
     const handleScroll = useCallback(() => {
         if (isAutoScrolling.current) return;
-        
+
         const container = messagesContainerRef.current;
         if (!container) return;
-        
+
         const { scrollTop, scrollHeight, clientHeight } = container;
         const distanceToBottom = scrollHeight - scrollTop - clientHeight;
         isUserScrolledOffBottom.current = distanceToBottom > 150;
@@ -116,7 +117,7 @@ function AiAppStudioInner() {
         isAutoScrolling.current = true;
         isUserScrolledOffBottom.current = false; // Reset the manual scroll flag since we are forcing it to the bottom
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-        
+
         clearTimeout(scrollTimeoutRef.current);
         scrollTimeoutRef.current = setTimeout(() => {
             isAutoScrolling.current = false;
@@ -284,8 +285,8 @@ function AiAppStudioInner() {
             console.log('✨ AppBuilder: No conversation found, creating temporary project ID:', tempId);
         }
         setCurrentConversationId(tempId);
-    // Builder initialization must run after access unlocks; context setters are intentionally omitted.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+        // Builder initialization must run after access unlocks; context setters are intentionally omitted.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [accessReady, user, searchParams]);
 
     const handleConvexToggle = async () => {
@@ -540,13 +541,13 @@ function AiAppStudioInner() {
                             >
                                 <X size={18} strokeWidth={3} />
                             </button>
-                            
+
                             <div className="p-8 text-center space-y-6">
                                 {/* Icon */}
                                 <div className="inline-flex items-center justify-center w-16 h-16 border-3 border-black bg-[#00D9FF]">
                                     <Crown size={28} strokeWidth={2.5} className="text-black" />
                                 </div>
-                                
+
                                 {/* Title */}
                                 <div>
                                     <h2 className="text-2xl font-bold uppercase tracking-tighter text-black mb-2">
@@ -628,7 +629,7 @@ function AiAppStudioInner() {
                         </div>
 
                         <div className="w-px h-8 bg-black mx-2" />
-                        
+
                         {/* Profile Dropdown */}
                         <ProfileDropdown user={user} />
                     </div>
@@ -692,7 +693,7 @@ function AiAppStudioInner() {
                                     }}
                                     className="flex justify-end"
                                 >
-                                    <div className={`relative ${msg.role === "user" ? "max-w-[80%]" : "max-w-[95%]"}`}>
+                                    <div className={`relative ${msg.role === "user" ? "max-w-[80%]" : "max-w-[95%] w-full"}`}>
                                         {/* Message Container */}
                                         <div className={`te-pixel-border p-4 ${msg.role === "user"
                                             ? "bg-[#FF6B35] text-white"
@@ -700,7 +701,7 @@ function AiAppStudioInner() {
                                                 ? "bg-[#FF6B35]/10 border-[#FF6B35]"
                                                 : "bg-white"
                                             }`}>
-                                            {msg.statusMessage && (
+                                            {msg.statusMessage && (msg.introText || msg.text) && (
                                                 <div className="flex items-center space-x-2 mb-3 pb-2 border-b-2 border-current/20">
                                                     <div className="w-2 h-2 bg-[#00D9FF] animate-pulse" />
                                                     <span className="text-[10px] uppercase tracking-wider">{msg.statusMessage}</span>
@@ -709,6 +710,10 @@ function AiAppStudioInner() {
 
                                             {/* Message Content */}
                                             <div className="text-sm leading-relaxed font-medium">
+                                                {msg.role === 'assistant' && !msg.introText && !msg.text && msg.statusMessage && (
+                                                    <PlanningStageVisualizer statusMessage={msg.statusMessage} />
+                                                )}
+
                                                 {msg.introText && (
                                                     <div className="mb-3">
                                                         {msg.introText.split('\n').map((line, lineIndex) => {
@@ -945,13 +950,12 @@ function AiAppStudioInner() {
                                 <button
                                     onClick={usageData?.limitReached ? () => setShowUpgradeModal(true) : handleSend}
                                     disabled={isGenerating || (!usageData?.limitReached && !input.trim())}
-                                    className={`absolute bottom-5 right-5 flex items-center justify-center p-2 transition-all duration-200 border-2 ${
-                                        usageData?.limitReached
+                                    className={`absolute bottom-5 right-5 flex items-center justify-center p-2 transition-all duration-200 border-2 ${usageData?.limitReached
                                             ? 'bg-[#FF6B35] border-[#FF6B35] text-white hover:bg-[#FF8F5C] cursor-pointer'
-                                            : !isGenerating && input.trim() 
-                                                ? 'bg-black border-black text-white hover:bg-[#FF6B35] hover:border-[#FF6B35] hover:-translate-y-0.5 hover:shadow-[3px_3px_0px_#000]' 
+                                            : !isGenerating && input.trim()
+                                                ? 'bg-black border-black text-white hover:bg-[#FF6B35] hover:border-[#FF6B35] hover:-translate-y-0.5 hover:shadow-[3px_3px_0px_#000]'
                                                 : 'bg-transparent border-transparent text-black/20 cursor-not-allowed'
-                                    }`}
+                                        }`}
                                 >
                                     {isGenerating ? (
                                         <div className="w-4 h-4 border-2 border-current border-t-transparent animate-spin rounded-full" />
@@ -976,8 +980,7 @@ function AiAppStudioInner() {
                                 <button
                                     onClick={handleConvexToggle}
                                     disabled={convexLoading || isGenerating}
-                                    className={`flex items-center gap-2.5 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-all duration-300 rounded-sm border ${
-                                        convexEnabled && convexConnected
+                                    className={`flex items-center gap-2.5 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-all duration-300 rounded-sm border ${convexEnabled && convexConnected
                                             ? 'bg-white text-black border-black shadow-[2px_2px_0px_rgba(0,0,0,1)] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[1px_1px_0px_rgba(0,0,0,1)]'
                                             : convexConnected
                                                 ? 'bg-[#F5F5F5] text-[#888888] border-[#CCCCCC] shadow-[1px_1px_0px_rgba(0,0,0,0.1)] hover:bg-[#EAEAEA]'
@@ -990,7 +993,7 @@ function AiAppStudioInner() {
                                     ) : (
                                         <Database className="w-3.5 h-3.5" strokeWidth={2.5} />
                                     )}
-                                    
+
                                     <span>
                                         {convexLoading
                                             ? 'CONNECTING'
@@ -1002,15 +1005,13 @@ function AiAppStudioInner() {
 
                                     {/* Visual Toggle Switch (Pill) */}
                                     {convexConnected && (
-                                        <div 
-                                            className={`relative w-7 h-4 ml-1 rounded-full transition-colors duration-300 shadow-inner border border-black/10 ${
-                                                convexEnabled ? 'bg-[#FF8A00]' : 'bg-gray-300'
-                                            }`}
+                                        <div
+                                            className={`relative w-7 h-4 ml-1 rounded-full transition-colors duration-300 shadow-inner border border-black/10 ${convexEnabled ? 'bg-[#FF8A00]' : 'bg-gray-300'
+                                                }`}
                                         >
-                                            <div 
-                                                className={`absolute top-[1px] left-[1px] w-[12px] h-[12px] rounded-full shadow-sm transition-transform duration-300 bg-white ${
-                                                    convexEnabled ? 'translate-x-3' : 'translate-x-0'
-                                                }`} 
+                                            <div
+                                                className={`absolute top-[1px] left-[1px] w-[12px] h-[12px] rounded-full shadow-sm transition-transform duration-300 bg-white ${convexEnabled ? 'translate-x-3' : 'translate-x-0'
+                                                    }`}
                                             />
                                         </div>
                                     )}
