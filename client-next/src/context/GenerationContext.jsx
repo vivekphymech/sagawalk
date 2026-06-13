@@ -285,6 +285,9 @@ export const GenerationProvider = ({ children }) => {
         isStreaming: true,
         processingSteps: [],
         backendSteps: [],
+        selfHealingState: null,
+        selfHealingError: null,
+        selfHealingDetails: null,
       };
 
       setMessages(prev => [...prev, currentAssistantMessage]);
@@ -370,6 +373,70 @@ export const GenerationProvider = ({ children }) => {
               const data = JSON.parse(line.slice(6));
 
               switch (data.type) {
+                case 'self_healing_start':
+                  // Clear the buildError so it is hidden on the phone preview during self-healing
+                  setBuildError(null);
+                  // Show a clean "Build error detected" card — no raw error details shown
+                  setMessages(prev => prev.map(msg =>
+                    msg.id === assistantMessageId
+                      ? {
+                          ...msg,
+                          selfHealingState: 'error_detected',
+                          selfHealingError: null,
+                          selfHealingDetails: null,
+                          selfHealingActiveFile: null,
+                          statusMessage: null,
+                          isStatus: false
+                        }
+                      : msg
+                  ));
+                  break;
+                case 'self_healing_progress':
+                  setMessages(prev => prev.map(msg =>
+                    msg.id === assistantMessageId
+                      ? {
+                          ...msg,
+                          selfHealingState: 'healing',
+                          statusMessage: null,
+                          isStatus: false
+                        }
+                      : msg
+                  ));
+                  break;
+                case 'self_healing_success':
+                  // Card disappears, healed files will show as processing steps
+                  setBuildError(null);
+                  setMessages(prev => prev.map(msg =>
+                    msg.id === assistantMessageId
+                      ? {
+                          ...msg,
+                          selfHealingState: null,
+                          selfHealingError: null,
+                          selfHealingDetails: null,
+                          selfHealingActiveFile: null,
+                          statusMessage: null,
+                          isStatus: false
+                        }
+                      : msg
+                  ));
+                  break;
+                case 'self_healing_failure':
+                  // Card disappears silently, remaining errors only shown in phone preview
+                  setBuildError(data.errorDetails);
+                  setMessages(prev => prev.map(msg =>
+                    msg.id === assistantMessageId
+                      ? {
+                          ...msg,
+                          selfHealingState: null,
+                          selfHealingError: null,
+                          selfHealingDetails: null,
+                          selfHealingActiveFile: null,
+                          statusMessage: null,
+                          isStatus: false
+                        }
+                      : msg
+                  ));
+                  break;
                 case 'status':
                   setMessages(prev => prev.map(msg =>
                     msg.id === assistantMessageId
@@ -438,7 +505,8 @@ export const GenerationProvider = ({ children }) => {
                         }],
                         currentPhase: 'operations',
                         statusMessage: null,
-                        isStatus: false
+                        isStatus: false,
+                        selfHealingActiveFile: data.processingType === 'file' ? data.filePath : msg.selfHealingActiveFile
                       }
                       : msg
                   ));
@@ -515,23 +583,9 @@ export const GenerationProvider = ({ children }) => {
                   saveAssistantMessage(completionData, rawResponseText);
                   break;
                 case 'build_error':
-                  // Bundle/build errors (e.g., "Unable to resolve expo-blur")
-                  // These come from the Expo bundler and are displayed in PhonePreview
+                  // Remaining build errors only go to phone preview — no chat UI clutter
                   hasReceivedBuildError = true;
                   setBuildError(data.message || 'Build error detected');
-                  setMessages(prev => prev.map(msg =>
-                    msg.id === assistantMessageId
-                      ? {
-                        ...msg,
-                        processingSteps: [...(msg.processingSteps || []), {
-                          id: Date.now() + Math.random(),
-                          message: `⚠️ Build error detected — see phone preview`,
-                          type: 'build_error',
-                          timestamp: new Date().toISOString()
-                        }]
-                      }
-                      : msg
-                  ));
                   break;
                 case 'usage_limit':
                   setError(data.message || 'Usage limit reached. Please upgrade your plan.');

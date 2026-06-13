@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, AlertTriangle, Wrench, X } from 'lucide-react';
 
-export default function PhonePreview({ previewUrl, isGenerating, buildError, onFixError, setBuildError }) {
+export default function PhonePreview({ previewUrl, isGenerating, isRestoring, buildError, onFixError, setBuildError }) {
     const [iframeKey, setIframeKey] = useState(0);
     // Status bar mode: 'light' = white icons, 'dark' = black icons
     // Default to light (white icons) as most apps have dark/colored headers
@@ -121,7 +121,7 @@ export default function PhonePreview({ previewUrl, isGenerating, buildError, onF
                     </div>
 
                     {/* App Content - fills entire screen, app extends behind status bar */}
-                    {buildError && !previewUrl ? (
+                    {buildError && !previewUrl && !isGenerating && !isRestoring ? (
                         <div className="flex flex-col items-center justify-center h-full bg-gradient-to-br from-[#1a0808] to-[#2a1010] text-center p-6">
                             <div className="w-14 h-14 mb-5 rounded-2xl bg-red-500/15 border border-red-500/30 flex items-center justify-center">
                                 <AlertTriangle className="w-7 h-7 text-red-400" />
@@ -178,21 +178,23 @@ export default function PhonePreview({ previewUrl, isGenerating, buildError, onF
                                 }
                             `}</style>
                             <div className="w-16 h-16 mb-4 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center shadow-lg breathing-icon">
-                                {isGenerating ? (
+                                {isGenerating || isRestoring ? (
                                     <div className="w-8 h-8 border-2 border-orange-500/50 border-t-orange-500 rounded-full animate-spin" />
                                 ) : (
                                     <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-orange-500 to-red-500 opacity-80" />
                                 )}
                             </div>
                             <h3 className="text-white font-medium text-lg mb-2">
-                                {isGenerating ? "Building App..." : "Ready to Preview"}
+                                {isGenerating ? "Building App..." : isRestoring ? "Restoring App..." : "Ready to Preview"}
                             </h3>
                             <p className="text-gray-400 text-sm font-light leading-relaxed">
                                 {isGenerating
                                     ? "Your AI-generated app is being compiled."
+                                    : isRestoring
+                                    ? "Restoring project state from history."
                                     : "Waiting for prompt..."}
                             </p>
-                            {!isGenerating && (
+                            {!isGenerating && !isRestoring && (
                                 <p className="text-gray-500 text-xs mt-2 font-light">
                                     Your app will appear here
                                 </p>
@@ -201,7 +203,7 @@ export default function PhonePreview({ previewUrl, isGenerating, buildError, onF
                     )}
 
                     {/* Build Error Overlay — shown when preview URL exists but bundler has errors */}
-                    {buildError && previewUrl && (
+                    {buildError && previewUrl && !isGenerating && !isRestoring && (
                         <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/85 backdrop-blur-sm text-center p-5">
                             <div className="w-12 h-12 mb-4 rounded-xl bg-red-500/15 border border-red-500/30 flex items-center justify-center">
                                 <AlertTriangle className="w-6 h-6 text-red-400" />

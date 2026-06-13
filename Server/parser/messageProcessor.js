@@ -4,6 +4,7 @@ class MessageProcessor extends EventEmitter {
     constructor() {
         super();
         this.buffer = '';
+        this.fullResponse = '';
         this.currentTextChunk = '';
         this.isProcessingXML = false;
         this.phase = 'intro'; // 'intro', 'operations', 'conclusion'
@@ -18,6 +19,7 @@ class MessageProcessor extends EventEmitter {
     }
 
     processChunk(chunk) {
+        this.fullResponse += chunk;
         this.buffer += chunk;
 
         // Process the buffer to extract text and XML
@@ -170,55 +172,99 @@ class MessageProcessor extends EventEmitter {
     }
 
     finalize() {
-        // Process any remaining buffer content
-        if (this.buffer.trim()) {
-            console.log('MessageProcessor: Processing final buffer content:', this.buffer.substring(0, 100) + '...');
-            // Only process remaining buffer if we're not already in conclusion phase
-            if (this.phase !== 'conclusion') {
-                this.handleTextContent(this.buffer);
-            }
-        }
-
-        // Transition to conclusion phase and emit any accumulated conclusion text
-        if (this.phase === 'operations' && this.conclusionText.trim() && !this.hasEmittedConclusion) {
+        // Transition to conclusion phase and emit only the final conclusion text
+        if (this.phase === 'operations' && !this.hasEmittedConclusion) {
             this.phase = 'conclusion';
             this.emit('phaseTransition', { from: 'operations', to: 'conclusion' });
 
-            // Clean up any XML tags before emitting
-            let cleanConclusion = this.conclusionText.trim();
-            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact[^>]*>[\s\S]*$/g, '');
-            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact[^>]*>.*?<\/sagawalkArtifact>/gs, '');
-            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact.*?>/gs, '');
-            cleanConclusion = cleanConclusion.replace(/<sagawalk.*?>/gs, '');
-            cleanConclusion = cleanConclusion.replace(/<sag.*?>/gs, '');
-            cleanConclusion = cleanConclusion.replace(/<\/sag.*?>/gs, '');
+            // Extract only the text that occurs AFTER the last XML tag (complete or incomplete)
+            let cleanConclusion = '';
+            const lowerResponse = this.fullResponse.toLowerCase();
+            const lastClosing = lowerResponse.lastIndexOf('</sagawalkartifact>');
+            
+            // Look for any variation of the opening tag (complete or partial)
+            let lastOpening = lowerResponse.lastIndexOf('<sagawalkartifact');
+            if (lastOpening === -1) {
+                lastOpening = lowerResponse.lastIndexOf('<sagawalk');
+            }
+            if (lastOpening === -1) {
+                lastOpening = lowerResponse.lastIndexOf('<sag');
+            }
+
+            let lastBoundary = -1;
+            if (lastClosing !== -1) {
+                lastBoundary = lastClosing + '</sagawalkArtifact>'.length;
+            }
+            if (lastOpening !== -1 && lastOpening > lastBoundary) {
+                lastBoundary = lastOpening;
+            }
+
+            if (lastBoundary !== -1 && lastBoundary < this.fullResponse.length) {
+                cleanConclusion = this.fullResponse.slice(lastBoundary).trim();
+            } else if (lastBoundary === -1) {
+                cleanConclusion = this.fullResponse.trim();
+            }
+
+            // Clean up any partial or remaining XML tags (case-insensitive)
+            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact[\s\S]*$/gi, '');
+            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact[^>]*>.*?<\/sagawalkArtifact>/gis, '');
+            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact.*?>/gis, '');
+            cleanConclusion = cleanConclusion.replace(/<sagawalk.*?>/gis, '');
+            cleanConclusion = cleanConclusion.replace(/<sag.*?>/gis, '');
+            cleanConclusion = cleanConclusion.replace(/<\/sag.*?>/gis, '');
+            cleanConclusion = cleanConclusion.replace(/<sag[\s\S]*$/gi, '');
+            cleanConclusion = cleanConclusion.trim();
+
+            // Strip any thinking monologue that occurs before the final summary
+            const summaryMarkers = [
+                /everything looks (?:good|complete|ready|correct)\.?\s*let me (?:provide the|give a|summarize|write a) (?:final\s+)?summary/i,
+                /everything looks (?:good|complete|ready|correct)\.?\s*(?:i'll|i will) (?:finalize|summarize)/i,
+                /let me (?:provide the|give a|summarize|write a) (?:final\s+)?summary/i,
+                /i'll (?:finalize|summarize)/i,
+                /i will (?:finalize|summarize)/i,
+                /summary of changes/i,
+                /here is a summary/i,
+                /to summarize/i,
+                /in summary/i
+            ];
+
+            let earliestMarkerIdx = -1;
+            let markerLength = 0;
+
+            for (const marker of summaryMarkers) {
+                const match = cleanConclusion.match(marker);
+                if (match && match.index !== undefined) {
+                    if (earliestMarkerIdx === -1 || match.index < earliestMarkerIdx) {
+                        earliestMarkerIdx = match.index;
+                        markerLength = match[0].length;
+                    }
+                }
+            }
+
+            if (earliestMarkerIdx !== -1) {
+                cleanConclusion = cleanConclusion.slice(earliestMarkerIdx + markerLength).trim();
+            }
 
             // Process the conclusion text to remove duplicates
-            // First, identify if this is a bullet point list (common in summaries)
             if (cleanConclusion.includes('•')) {
-                // Extract the header text (usually "This creates a..." or similar)
                 const headerMatch = cleanConclusion.match(/^(.*?)(?=\n\s*•)/s);
                 const headerText = headerMatch ? headerMatch[1].trim() : '';
 
-                // Extract all bullet points and their content
                 const bulletPointPattern = /•\s*(.*?)(?=\n\s*•|\n\s*\n|$)/gs;
-                const bulletPoints = new Map(); // Use Map to maintain order but prevent duplicates
+                const bulletPoints = new Map();
 
                 let match;
                 while ((match = bulletPointPattern.exec(cleanConclusion)) !== null) {
                     const pointContent = match[1].trim();
-                    // Use the first sentence or the whole content as key to detect duplicates
                     const key = pointContent.split('.')[0].trim();
                     if (!bulletPoints.has(key)) {
                         bulletPoints.set(key, pointContent);
                     }
                 }
 
-                // Extract footer text (usually "App Ready!" or similar)
                 const footerMatch = cleanConclusion.match(/(\n\s*\n.*?)$/s);
                 const footerText = footerMatch ? footerMatch[1].trim() : 'App Ready! 🎉\n\nLIVE\n\nYour app is now running and ready to preview';
 
-                // Reconstruct the conclusion with unique bullet points
                 cleanConclusion = headerText + '\n\n';
                 bulletPoints.forEach(point => {
                     cleanConclusion += '• ' + point + '\n\n';
@@ -226,23 +272,58 @@ class MessageProcessor extends EventEmitter {
                 cleanConclusion += footerText;
             }
 
-            // Emit the cleaned conclusion text only once
-            this.emit('conclusionText', cleanConclusion);
-            this.hasEmittedConclusion = true;
-            // Clear the conclusion text to prevent re-emission
+            if (cleanConclusion.trim()) {
+                this.emit('conclusionText', cleanConclusion.trim());
+                this.hasEmittedConclusion = true;
+            }
             this.conclusionText = '';
         } else if (this.phase === 'conclusion' && !this.hasEmittedConclusion && this.conclusionText.trim()) {
-            // If we're already in conclusion phase but haven't emitted yet, process and emit once
             let cleanConclusion = this.conclusionText.trim();
-            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact[^>]*>[\s\S]*$/g, '');
-            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact[^>]*>.*?<\/sagawalkArtifact>/gs, '');
-            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact.*?>/gs, '');
-            cleanConclusion = cleanConclusion.replace(/<sagawalk.*?>/gs, '');
-            cleanConclusion = cleanConclusion.replace(/<sag.*?>/gs, '');
-            cleanConclusion = cleanConclusion.replace(/<\/sag.*?>/gs, '');
+            
+            // Clean up any partial or remaining XML tags (case-insensitive)
+            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact[\s\S]*$/gi, '');
+            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact[^>]*>.*?<\/sagawalkArtifact>/gis, '');
+            cleanConclusion = cleanConclusion.replace(/<sagawalkArtifact.*?>/gis, '');
+            cleanConclusion = cleanConclusion.replace(/<sagawalk.*?>/gis, '');
+            cleanConclusion = cleanConclusion.replace(/<sag.*?>/gis, '');
+            cleanConclusion = cleanConclusion.replace(/<\/sag.*?>/gis, '');
+            cleanConclusion = cleanConclusion.replace(/<sag[\s\S]*$/gi, '');
+            cleanConclusion = cleanConclusion.trim();
 
-            this.emit('conclusionText', cleanConclusion);
-            this.hasEmittedConclusion = true;
+            // Strip any thinking monologue that occurs before the final summary
+            const summaryMarkers = [
+                /everything looks (?:good|complete|ready|correct)\.?\s*let me (?:provide the|give a|summarize|write a) (?:final\s+)?summary/i,
+                /everything looks (?:good|complete|ready|correct)\.?\s*(?:i'll|i will) (?:finalize|summarize)/i,
+                /let me (?:provide the|give a|summarize|write a) (?:final\s+)?summary/i,
+                /i'll (?:finalize|summarize)/i,
+                /i will (?:finalize|summarize)/i,
+                /summary of changes/i,
+                /here is a summary/i,
+                /to summarize/i,
+                /in summary/i
+            ];
+
+            let earliestMarkerIdx = -1;
+            let markerLength = 0;
+
+            for (const marker of summaryMarkers) {
+                const match = cleanConclusion.match(marker);
+                if (match && match.index !== undefined) {
+                    if (earliestMarkerIdx === -1 || match.index < earliestMarkerIdx) {
+                        earliestMarkerIdx = match.index;
+                        markerLength = match[0].length;
+                    }
+                }
+            }
+
+            if (earliestMarkerIdx !== -1) {
+                cleanConclusion = cleanConclusion.slice(earliestMarkerIdx + markerLength).trim();
+            }
+
+            if (cleanConclusion) {
+                this.emit('conclusionText', cleanConclusion);
+                this.hasEmittedConclusion = true;
+            }
             this.conclusionText = '';
         }
 

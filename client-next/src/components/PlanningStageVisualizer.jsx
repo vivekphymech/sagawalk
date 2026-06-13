@@ -206,10 +206,15 @@ const PlanningStageVisualizer = ({ statusMessage = "" }) => {
                             <span className="leading-none">{statusMessage || 'Initializing...'}</span>
                         </div>
                         
-                        <div className="border-2 border-black h-4 bg-[#FAF8F3] relative overflow-hidden">
-                            <div className="h-full bg-black/10 animate-[pulse-slow_2s_infinite]" style={{ width: '45%' }} />
-                            <span className="absolute inset-0 flex items-center justify-center text-[9px] font-black text-black">
-                                45% COMPLETED
+                        <div className="border-2 border-black h-6 bg-white relative overflow-hidden shadow-[2px_2px_0_0_#000] rounded-sm">
+                            <motion.div 
+                                className="h-full bg-[#FF6B35]" 
+                                initial={{ width: '0%' }}
+                                animate={{ width: '45%' }}
+                                transition={{ duration: 1.5, ease: 'easeOut' }}
+                            />
+                            <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold tracking-wider text-black uppercase">
+                                45% Completed
                             </span>
                         </div>
                     </div>

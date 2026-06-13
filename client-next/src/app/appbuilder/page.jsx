@@ -18,6 +18,7 @@ import PhonePreview from "@/components/PhonePreview";
 import CodeViewer from "@/components/CodeViewer";
 import ComponentShowcase from "@/components/ComponentShowcase";
 import PlanningStageVisualizer from "@/components/PlanningStageVisualizer";
+import SelfHealingVisualizer from "@/components/SelfHealingVisualizer";
 
 import SagaWalkLogo from "@/components/SagaWalkLogo";
 import ProfileDropdown from "@/components/ProfileDropdown";
@@ -695,7 +696,7 @@ function AiAppStudioInner() {
                                 >
                                     <div className={`relative ${msg.role === "user" ? "max-w-[80%]" : "max-w-[95%] w-full"}`}>
                                         {/* Message Container */}
-                                        <div className={`te-pixel-border p-4 ${msg.role === "user"
+                                        <div className={`te-pixel-border p-4 break-words ${msg.role === "user"
                                             ? "bg-[#FF6B35] text-white"
                                             : msg.isError
                                                 ? "bg-[#FF6B35]/10 border-[#FF6B35]"
@@ -709,8 +710,8 @@ function AiAppStudioInner() {
                                             )}
 
                                             {/* Message Content */}
-                                            <div className="text-sm leading-relaxed font-medium">
-                                                {msg.role === 'assistant' && !msg.introText && !msg.text && msg.statusMessage && (
+                                            <div className="text-sm leading-relaxed font-medium break-words whitespace-pre-wrap">
+                                                {msg.role === 'assistant' && !msg.introText && !msg.text && msg.statusMessage && !msg.selfHealingState && (
                                                     <PlanningStageVisualizer statusMessage={msg.statusMessage} />
                                                 )}
 
@@ -834,7 +835,6 @@ function AiAppStudioInner() {
                                                 </div>
                                             )}
 
-                                            {/* Conclusion Text */}
                                             {msg.conclusionText && (
                                                 <div className="mt-4 pt-3 border-t-2 border-current/20">
                                                     <div className="flex items-center space-x-2 mb-2">
@@ -847,6 +847,18 @@ function AiAppStudioInner() {
                                                             return <div key={lineIndex} className="mb-1">{line}</div>;
                                                         })}
                                                     </div>
+                                                </div>
+                                            )}
+
+                                            {/* Self-Healing Card — appears after operations, after conclusion */}
+                                            {msg.selfHealingState && (
+                                                <div className="mt-4 pt-3 border-t-2 border-current/20">
+                                                    <SelfHealingVisualizer 
+                                                        state={msg.selfHealingState}
+                                                        errorLogs={msg.selfHealingError}
+                                                        healingDetails={msg.selfHealingDetails}
+                                                        activeFile={msg.selfHealingActiveFile}
+                                                    />
                                                 </div>
                                             )}
 
@@ -1185,6 +1197,7 @@ function AiAppStudioInner() {
                         <PhonePreview
                             previewUrl={previewUrl}
                             isGenerating={isGenerating}
+                            isRestoring={isRestoring}
                             buildError={buildError}
                             setBuildError={setBuildError}
                             onFixError={(errorMsg) => {

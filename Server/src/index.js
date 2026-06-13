@@ -289,8 +289,8 @@ app.post('/api/convex/setup-project', authhandler, async (req, res) => {
   } catch (error) {
     console.error('[Convex] Setup project error:', error.message);
     if (error.message.includes('DeploymentQuotaReached')) {
-      return res.status(400).json({ 
-        error: 'Your Convex project limit of 40 has been reached. Please check your Convex account to delete unused projects or upgrade your plan.' 
+      return res.status(400).json({
+        error: 'Your Convex project limit of 40 has been reached. Please check your Convex account to delete unused projects or upgrade your plan.'
       });
     }
     res.status(500).json({ error: 'Failed to setup Convex project' });
@@ -814,7 +814,7 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
       model: 'moonshotai/Kimi-K2.6',
       messages: chatMessages,
       stream: true,
-      max_tokens: 30000,
+      max_tokens: 70000,
     });
 
     // Process stream
@@ -892,16 +892,24 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
       } catch (convexErr) {
         console.error(`[STREAM-${requestId}] ❌ Convex deploy failed:`, convexErr.message);
         const isQuotaError = convexErr.message.includes('DeploymentQuotaReached');
+        const isNetworkError = convexErr.message.includes('fetch failed') || convexErr.message.includes('ENOTFOUND') || convexErr.message.includes('ECONNREFUSED') || convexErr.message.includes('ETIMEDOUT');
+
         res.write(`data: ${JSON.stringify({
           type: 'convex_error',
           message: isQuotaError
             ? 'Your Convex project limit of 40 has been reached. Please check your Convex account to delete unused projects or upgrade your plan.'
-            : 'Convex backend deploy failed — app will work without backend',
+            : isNetworkError
+              ? 'Convex API connection error. The server could not connect to Convex API. Please verify the network and try again.'
+              : 'Convex backend deploy failed — app will work without backend',
           details: convexErr.message,
           requestId
         })}\n\n`);
-        if (isQuotaError) {
-          throw new Error('Your Convex project quota of 40 has been reached. Please check your Convex account to delete unused projects or upgrade your plan.');
+
+        if (isQuotaError || isNetworkError) {
+          throw new Error(isQuotaError
+            ? 'Your Convex project quota of 40 has been reached. Please check your Convex account to delete unused projects or upgrade your plan.'
+            : 'Convex API connection error (fetch failed). The server failed to reachapi.convex.dev. Please check your internet connection and try again.'
+          );
         }
         // Don't throw for other errors — let the app still start without backend
       }
@@ -1017,7 +1025,18 @@ if (typeof window !== 'undefined' && window.parent !== window) {
     if (errorDetails) {
       console.log(`[STREAM-${requestId}] ⚠️ Build errors found! Starting self-healing...`);
       healAttempted = true;
-      res.write(`data: ${JSON.stringify({ type: 'status', message: '⚠️ Detected compilation error. Automatically healing with AI...', requestId })}\n\n`);
+
+      const sanitizedError = errorDetails
+        .replace(/\/home\/user\//g, '')
+        .substring(0, 1500);
+
+      // Emit self_healing_start event to display compile logs in client
+      res.write(`data: ${JSON.stringify({
+        type: 'self_healing_start',
+        errorDetails: sanitizedError,
+        message: '⚠️ Detected compilation error. Automatically healing with AI...',
+        requestId
+      })}\n\n`);
 
       try {
         const files = await getSandboxFiles(e2bparse);
@@ -1075,6 +1094,12 @@ DO NOT write any intro or explanation text before or after the artifact. Output 
           }
         ];
 
+        res.write(`data: ${JSON.stringify({
+          type: 'self_healing_progress',
+          message: 'Self-healing: Analyzing project context and generating fix...',
+          requestId
+        })}\n\n`);
+
         const healingStream = await basetenClient.chat.completions.create({
           model: 'moonshotai/Kimi-K2.6',
           messages: healingMessages,
@@ -1106,11 +1131,22 @@ DO NOT write any intro or explanation text before or after the artifact. Output 
 
         // Recheck for errors
         console.log(`[STREAM-${requestId}] 🔍 Rechecking build status after self-healing...`);
+        res.write(`data: ${JSON.stringify({
+          type: 'self_healing_progress',
+          message: 'Self-healing: Applying code fixes and verifying build...',
+          requestId
+        })}\n\n`);
+
         const postHealErrorDetails = await collectBuildDiagnostics(e2bparse, { clearBundleErrors: true });
 
         if (!postHealErrorDetails) {
           console.log(`[STREAM-${requestId}] ✅ Self-healing successful! App compiles perfectly now.`);
-          res.write(`data: ${JSON.stringify({ type: 'status', message: '✅ Compilation error successfully fixed!', requestId })}\n\n`);
+          res.write(`data: ${JSON.stringify({
+            type: 'self_healing_success',
+            message: '✅ Compilation error successfully fixed!',
+            healingDetails: healingDetails || 'Applied targeted compilation fixes',
+            requestId
+          })}\n\n`);
           errorDetails = '';
 
           // Re-deploy Convex backend if enabled — the healed files need to be pushed
@@ -1145,9 +1181,26 @@ DO NOT write any intro or explanation text before or after the artifact. Output 
         } else {
           console.warn(`[STREAM-${requestId}] ❌ Self-healing attempt did not resolve all errors.`);
           errorDetails = postHealErrorDetails;
+
+          const postHealSanitizedError = postHealErrorDetails
+            .replace(/\/home\/user\//g, '')
+            .substring(0, 1500);
+
+          res.write(`data: ${JSON.stringify({
+            type: 'self_healing_failure',
+            message: '❌ Self-healing attempt did not resolve all errors.',
+            errorDetails: postHealSanitizedError,
+            requestId
+          })}\n\n`);
         }
       } catch (healingError) {
         console.error(`[STREAM-${requestId}] ❌ Error during self-healing:`, healingError.message);
+        res.write(`data: ${JSON.stringify({
+          type: 'self_healing_failure',
+          message: '❌ Self-healing engine encountered an internal error.',
+          errorDetails: healingError.message,
+          requestId
+        })}\n\n`);
       }
     }
 
@@ -1336,6 +1389,9 @@ app.post('/api/recreate-app/:conversationId', authhandler, async (req, res) => {
       console.warn(`[RECREATE-${requestId}] Convex deploy failed/skipped:`, convexErr.message);
       if (convexErr.message.includes('DeploymentQuotaReached')) {
         throw new Error('Your Convex project quota of 40 has been reached. Please check your Convex account to delete unused projects or upgrade your plan.');
+      }
+      if (convexErr.message.includes('fetch failed') || convexErr.message.includes('ENOTFOUND') || convexErr.message.includes('ECONNREFUSED') || convexErr.message.includes('ETIMEDOUT')) {
+        throw new Error('Convex API connection error (fetch failed). The server failed to reach api.convex.dev. Please check your internet connection and try again.');
       }
     }
 

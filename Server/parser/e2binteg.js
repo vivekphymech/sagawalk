@@ -483,7 +483,7 @@ class E2BManager {
         try {
             // 0. Kill existing background log streams to release CLI locks
             console.log('[E2B] [Convex] Closing previous background streams...');
-            await this.sandbox.commands.run('pkill -f "convex logs" || true', { timeoutMs: 5000 }).catch(e => {});
+            await this.sandbox.commands.run('pkill -f "convex logs" || true', { timeoutMs: 5000 }).catch(e => { });
 
             // 1. Convex packages are PRE-INSTALLED in the Docker template.
             // On a fresh deploy, just verify they exist (fast no-op).
@@ -622,9 +622,9 @@ class E2BManager {
             console.log('[E2B] [Convex] Deploy key file cleaned up');
 
             // 7. Check if deploy was successful
-            const success = output.includes('CONVEX_DEPLOY_SUCCESS') || 
-                           output.includes('Successfully deployed') ||
-                           (!output.includes('error:') && !output.includes('Error:') && !output.includes('✖'));
+            const success = output.includes('CONVEX_DEPLOY_SUCCESS') ||
+                output.includes('Successfully deployed') ||
+                (!output.includes('error:') && !output.includes('Error:') && !output.includes('✖'));
 
             if (!success) {
                 console.error('[E2B] [Convex] Deploy FAILED. Full output:', output.substring(0, 2000));

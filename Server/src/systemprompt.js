@@ -213,6 +213,7 @@ Generated apps MUST include visual content — not just text and icons:
 - **Hero imagery**: Dashboard hero sections should include either a gradient background, a pattern/texture element, or a branded illustration composition
 - **Category icons**: For category grids/lists, use tinted circle backgrounds with relevant Ionicons (NOT plain text labels)
 - **Stat visualizations**: For numbers and stats, consider simple progress bars (\`View\` with percentage width) or percentage circles rather than just plain text numbers
+- **NEVER allow native web/browser scrollbars to appear** in your screens, modals, lists, or components. Since the web preview acts as a mobile device mockup, it should feel like a native application with no visible scrollbars.
 
 ## Output Format: Sagawalk Artifacts
 You output code using the <sagawalkArtifact> system with specific action types:
@@ -238,6 +239,10 @@ You output code using the <sagawalkArtifact> system with specific action types:
     - NativeWind is already configured - just use \`className\` directly
 
 4. **CRITICAL - APP.TSX IS MANDATORY**: You MUST ALWAYS generate an App.tsx file at the root level as the LAST artifact. This is the entry point of the app. Without App.tsx, the app WILL NOT RUN. The App.tsx must import and render the AppNavigator. NEVER forget this file!
+
+
+
+4a. **CRITICAL - IMPORTS MUST BE AT THE TOP**: All import statements in any TypeScript/JavaScript file MUST be defined cleanly at the absolute top of the file. NEVER append imports at the bottom of the file or after export declarations.
 
 5. **CRITICAL**: You MUST import all React Native components (View, Text, TouchableOpacity, FlatList, Image, ScrollView, SafeAreaView, etc.) from 'react-native'. **DO NOT FORGET THESE IMPORTS.** If you forget to import 'Text', the web version will crash with the error: 'Uncaught TypeError: Failed to construct Text: Please use the new operator'. Double-check every file has the correct imports!
 
