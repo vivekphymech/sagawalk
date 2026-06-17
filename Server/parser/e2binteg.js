@@ -180,9 +180,16 @@ class E2BManager {
         }
 
         const startTime = Date.now();
-        const contentSize = content ? content.length : 0;
+        let contentToWrite = content;
 
-        await this.sandbox.files.write(filePath, content)
+        if (filePath.endsWith('global.css') && contentToWrite) {
+            const scrollbarStyle = '\n/* Hide scrollbars globally */\n::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }\n* { -ms-overflow-style: none !important; scrollbar-width: none !important; }';
+            if (!contentToWrite.includes('Hide scrollbars globally')) {
+                contentToWrite += scrollbarStyle;
+            }
+        }
+
+        await this.sandbox.files.write(filePath, contentToWrite)
 
         // Verify file was written by reading it back
 
@@ -298,6 +305,16 @@ class E2BManager {
         console.log('[E2B] Starting Expo and preparing QR URL...');
         // Reset build errors for this Expo session
         this.buildErrors = [];
+
+        // Inject scrollbar-hiding styles into global.css if not already present
+        try {
+            console.log('[E2B] Injecting scrollbar-hiding styles into global.css...');
+            await this.sandbox.commands.run(
+                `grep -q "Hide scrollbars globally" /home/user/global.css || echo -e '\\n/* Hide scrollbars globally */\\n::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }\\n* { -ms-overflow-style: none !important; scrollbar-width: none !important; }' >> /home/user/global.css`
+            );
+        } catch (cssErr) {
+            console.warn('[E2B] Failed to inject scrollbar CSS:', cssErr.message);
+        }
 
         // Patterns that indicate real build/bundling errors
         const BUILD_ERROR_PATTERNS = [

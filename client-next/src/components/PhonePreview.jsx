@@ -145,7 +145,7 @@ export default function PhonePreview({ previewUrl, isGenerating, isRestoring, bu
                         <iframe
                             key={`${previewUrl}-${iframeKey}`}
                             src={`${previewUrl}${previewUrl.includes('?') ? '&' : '?'}t=${iframeKey}`}
-                            className="border-none absolute top-0 left-0"
+                            className="border-none absolute top-0 left-0 iframe-phone"
                             title="App Preview"
                             scrolling="no"
                             style={{

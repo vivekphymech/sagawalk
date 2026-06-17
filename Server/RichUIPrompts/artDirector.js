@@ -1,203 +1,496 @@
 const OpenAI = require('openai');
+const { spawnSync } = require('child_process');
+const path = require('path');
 
-/**
- * Art Director - Pre-processor that generates high-end UI/UX design systems
- * Uses Baseten AI to analyze the user's prompt and create a tailored aesthetic
- * that is INDUSTRY-APPROPRIATE and unique per app.
- */
+// Bulletproof fallback codes
+const FALLBACK_TOKENS = `// app/theme/tokens.ts — Auto-generated design tokens
+import { Platform } from 'react-native';
+
+const colors = {
+  background: '#F8FAFC',
+  surface: '#FFFFFF',
+  elevated: '#FFFFFF',
+  primary: '#2563EB',
+  secondary: '#3B82F6',
+  accent: '#F97316',
+  textPrimary: '#1E293B',
+  textSecondary: '#64748B',
+  textMuted: '#94A3B8',
+  border: '#E2E8F0',
+  gradientStart: '#2563EB',
+  gradientEnd: '#3B82F6',
+  success: '#22C55E',
+  error: '#EF4444',
+  cardBg: '#FFFFFF',
+  cardBorder: '#E2E8F0',
+  inputBg: '#F1F5F9',
+  navBg: '#FFFFFF',
+  navBorder: '#E2E8F0',
+  navActive: '#2563EB',
+  navInactive: '#94A3B8',
+};
+
+const spacing = {
+  screenEdge: 16,
+  cardPadding: 16,
+  sectionGap: 24,
+  listItemHeight: 64,
+  heroHeight: 220,
+};
+
+const radius = {
+  card: 12,
+  button: 8,
+  chip: 999,
+  input: 8,
+};
+
+const typography = {
+  fontFamily: "System",
+  fontFamilyBold: "System",
+  fontFamilyMono: "monospace",
+  fontUrl: null,
+  fontUrlBold: null,
+  headlineWeight: '700' as const,
+  headlineTracking: -0.5,
+  subheadWeight: '600' as const,
+  bodyWeight: '400' as const,
+  bodyLineHeight: 24,
+  labelWeight: '500' as const,
+  labelTracking: 1.0,
+  labelTransform: 'none' as const,
+  statWeight: '800' as const,
+};
+
+export const theme = {
+  meta: {
+    industry: 'General',
+    styleName: 'Sleek Minimal',
+    darkMode: false,
+  },
+  colors,
+  spacing,
+  radius,
+  typography,
+  statusBarStyle: 'dark-content' as const,
+  nav: {
+    style: 'classic-bottom-tinted',
+    showLabels: true,
+    iconSize: 22,
+    barHeight: 60,
+    tabBarStyle: {
+      backgroundColor: '#FFFFFF',
+      borderTopWidth: 1,
+      borderTopColor: '#E2E8F0',
+      height: 60,
+    },
+  },
+  motion: {
+    style: 'spring-responsive',
+    entryDuration: 300,
+    entryTranslateY: 20,
+    staggerDelay: 50,
+    pressScale: 0.96,
+    useSpring: true,
+    springDamping: 15,
+    springStiffness: 150,
+  },
+} as const;
+`;
+
+const FALLBACK_COMPONENTS = `// app/theme/components.tsx — Auto-generated styled components
+import React from 'react';
+import { View, Text, TouchableOpacity, Platform } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { theme } from './tokens';
+
+interface CardProps { children: React.ReactNode; style?: any; }
+export function Card({ children, style }: CardProps) {
+  return (
+    <View style={[{
+      backgroundColor: theme.colors.cardBg,
+      borderWidth: 1,
+      borderColor: theme.colors.cardBorder,
+      borderRadius: theme.radius.card,
+      padding: theme.spacing.cardPadding,
+    }, style]}>
+      {children}
+    </View>
+  );
+}
+
+interface ListRowProps { title: string; subtitle?: string; rightValue?: string; icon?: string; isActive?: boolean; onPress?: () => void; }
+export function ListRow({ title, subtitle, rightValue, icon, onPress }: ListRowProps) {
+  return (
+    <TouchableOpacity onPress={onPress} activeOpacity={0.7}
+      style={{ height: theme.spacing.listItemHeight, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
+      {icon ? <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: theme.colors.surface, alignItems: 'center', justifyContent: 'center', marginRight: 14 }}><Ionicons name={icon as any} size={18} color={theme.colors.primary} /></View> : null}
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: theme.colors.textPrimary, fontWeight: theme.typography.subheadWeight, fontSize: 15, fontFamily: theme.typography.fontFamilyBold }}>{title}</Text>
+        {subtitle ? <Text style={{ color: theme.colors.textMuted, fontSize: 13, marginTop: 2, fontFamily: theme.typography.fontFamily }}>{subtitle}</Text> : null}
+      </View>
+      {rightValue ? <Text style={{ color: theme.colors.textSecondary, fontWeight: theme.typography.statWeight, fontSize: 14, fontFamily: theme.typography.fontFamilyBold }}>{rightValue}</Text> : null}
+    </TouchableOpacity>
+  );
+}
+
+interface EmptyStateProps { icon?: string; title: string; subtitle?: string; actionLabel?: string; onAction?: () => void; }
+export function EmptyState({ icon = 'add-circle-outline', title, subtitle, actionLabel, onAction }: EmptyStateProps) {
+  return (
+    <View style={{ alignItems: 'center', paddingVertical: 48, paddingHorizontal: theme.spacing.screenEdge }}>
+      <Ionicons name={icon as any} size={48} color={theme.colors.textMuted} style={{ marginBottom: 16 }} />
+      <Text style={{ color: theme.colors.textPrimary, fontWeight: theme.typography.headlineWeight, fontSize: 17, marginBottom: 6, fontFamily: theme.typography.fontFamilyBold }}>{title}</Text>
+      {subtitle ? <Text style={{ color: theme.colors.textMuted, fontSize: 14, textAlign: 'center', lineHeight: 20, marginBottom: 20, fontFamily: theme.typography.fontFamily }}>{subtitle}</Text> : null}
+      {actionLabel && onAction ? (
+        <TouchableOpacity onPress={onAction} activeOpacity={0.8} style={{ backgroundColor: theme.colors.primary, borderRadius: theme.radius.button, paddingHorizontal: 24, paddingVertical: 12 }}>
+          <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 14, fontFamily: theme.typography.fontFamilyBold }}>{actionLabel}</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
+
+interface HeroSectionProps { greeting: string; subtitle?: string; children?: React.ReactNode; }
+export function HeroSection({ greeting, subtitle, children }: HeroSectionProps) {
+  return (
+    <View style={{ paddingHorizontal: theme.spacing.screenEdge, paddingTop: 16, paddingBottom: 24 }}>
+      <Text style={{ color: theme.colors.textPrimary, fontWeight: theme.typography.headlineWeight, fontSize: 32, letterSpacing: theme.typography.headlineTracking, fontFamily: theme.typography.fontFamilyBold }}>{greeting}</Text>
+      {subtitle ? <Text style={{ color: theme.colors.textSecondary, fontSize: 15, marginTop: 6, fontFamily: theme.typography.fontFamily }}>{subtitle}</Text> : null}
+      {children ? <View style={{ marginTop: 20 }}>{children}</View> : null}
+    </View>
+  );
+}
+
+interface StatDisplayProps { value: string | number; label: string; color?: string; progress?: number; }
+export function StatDisplay({ value, label, color }: StatDisplayProps) {
+  const displayColor = color || theme.colors.primary;
+  return (
+    <View style={{ 
+      backgroundColor: theme.colors.surface, 
+      borderWidth: 1, 
+      borderColor: theme.colors.border, 
+      borderRadius: theme.radius.card, 
+      paddingVertical: 14, 
+      paddingHorizontal: 16, 
+      flex: 1,
+    }}>
+      <Text style={{ fontSize: 32, fontWeight: '900', color: displayColor, fontFamily: theme.typography.fontFamilyBold }}>{value}</Text>
+      <Text style={{ fontSize: 9, fontWeight: '700', letterSpacing: 1.2, color: theme.colors.textMuted, marginTop: 4, textTransform: 'uppercase', fontFamily: theme.typography.fontFamilyBold }}>{label}</Text>
+    </View>
+  );
+}
+`;
+
+const FALLBACK_RULES = `DESIGN THEME USAGE RULES:
+1. IMPORT: Every screen file MUST start with: import { theme } from '../theme/tokens';
+2. IMPORT: Every screen with cards/lists MUST import components: import { Card, ListRow, EmptyState, HeroSection, StatDisplay } from '../theme/components';
+3. BACKGROUNDS: Use theme.colors.background for all screen backgrounds. Use theme.colors.surface for secondary surfaces.
+4. TEXT: Use theme.colors.textPrimary for headings, theme.colors.textSecondary for body.
+5. CARDS: Use the <Card> component for ALL content cards.
+`;
+
 class ArtDirector {
-    constructor() {
-        this.client = new OpenAI({
-            apiKey: process.env.BASETEN_API_KEY,
-            baseURL: 'https://inference.baseten.co/v1',
-        });
-    }
+  constructor() {
+    this.client = new OpenAI({
+      apiKey: process.env.BASETEN_API_KEY,
+      baseURL: 'https://inference.baseten.co/v1',
+    });
+  }
 
-    /**
-     * Generates a unique, industry-appropriate design system based on the user's app idea.
-     * @param {string} userPrompt - The user's prompt describing the app
-     * @returns {Promise<string>} - The design instructions to inject into the main prompt
-     */
-    async getDesignSystem(userPrompt) {
-        try {
-            // Generate a uniqueness seed to ensure variation across same-industry apps
-            const uniqueSeed = this._generateUniqueSeed();
+  /**
+   * Retrieves the design system JSON from the UI/UX Pro Max Python script
+   */
+  _getProMaxDesignSystem(prompt) {
+    try {
+      const scriptsDir = path.resolve(__dirname, '../ui-ux-skill/scripts');
+      const pythonCode = `import sys; sys.path.append(sys.argv[1]); from design_system import DesignSystemGenerator; import json; print(json.dumps(DesignSystemGenerator().generate(sys.argv[2]), ensure_ascii=True))`;
 
-            const prompt = `You are an elite UI/UX Art Director for mobile applications who designs apps that look like they belong on the real App Store — polished, professional, and perfectly suited to their industry.
-
-The user wants to build an app described as: "${userPrompt}"
-
-Your UNIQUENESS SEED for this specific app is: ${uniqueSeed}
-Use this seed to subtly influence your color, typography, and layout choices so that even two apps in the same industry look distinct from each other.
-
-## YOUR PROCESS
-
-### STEP 1: INDUSTRY IDENTIFICATION
-First, identify which industry/domain this app belongs to. Then apply the REAL-WORLD design conventions that actual top-rated apps in that industry use. Here are the baseline expectations users have:
-
-**Healthcare / Medical / Wellness**
-- Real apps: Calm, Headspace, MyChart, Zocdoc
-- Users expect: Clean whites, soft blues/teals/greens, generous whitespace, high readability, rounded corners (rounded-2xl+), soft shadows, trustworthy and calming feel, never dark/aggressive
-- Avoid: Dark mode defaults, neon colors, sharp edges, monospace fonts, brutalist styling
-
-**E-Commerce / Shopping / Marketplace**
-- Real apps: Amazon, ASOS, Etsy, Nike SNKRS, Shopify storefronts
-- Users expect: Product-focused layout, prominent CTAs, warm inviting tones OR sleek modern blacks (depends on brand), card-based product grids, clear pricing, star ratings, cart-friendly design
-- Avoid: Terminal aesthetics, overly minimal (need visual richness), monospace fonts
-
-**Finance / Banking / Crypto**
-- Real apps: Robinhood, Revolut, Wise, Mint
-- Users expect: Professional, structured, data-rich but clean, navy/deep-blue/green trust palettes, clear number formatting, subtle gradients, modern sans-serif, feels secure
-- Avoid: Playful colors, cartoon styling, brutalist harsh edges
-
-**Fitness / Sports / Health Tracking**
-- Real apps: Strava, Nike Run Club, Peloton, MyFitnessPal
-- Users expect: Energetic, bold typography, vibrant accent colors (lime, orange, electric blue), dark mode acceptable here, progress indicators, motivational feel
-- Avoid: Pastel/soft feels, overly corporate, static/flat
-
-**Education / Learning / Kids**
-- Real apps: Duolingo, Khan Academy, Quizlet, ABCmouse
-- If for kids: Bright, playful, rounded (rounded-full), cartoon-friendly colors, large touch targets, fun micro-interactions
-- If for adults: Clean, structured, focused, calming blues/neutrals, progress-oriented
-- Avoid: Dark/aggressive styling, small text, complex layouts for kids
-
-**Food / Restaurant / Delivery**
-- Real apps: UberEats, DoorDash, OpenTable, Yelp
-- Users expect: Warm appetizing colors (warm whites, oranges, reds, creams), imagery-first, card-based menus, clear CTAs for ordering, generous spacing
-- Avoid: Cold blues, clinical/sterile whites, monospace/technical fonts
-
-**Social / Community / Chat**
-- Real apps: Instagram, Discord, WhatsApp, Reddit
-- Users expect: Familiar social patterns, avatar-based UI, feed/card layouts, floating action buttons, engaging micro-interactions, vibrant accent colors
-- Avoid: Overly corporate, stiff/formal, brutalist
-
-**Productivity / Business / Tools**
-- Real apps: Notion, Linear, Slack, Todoist
-- Users expect: Clean, minimal, professional, whitespace-heavy, clear hierarchy, subtle borders, neutral palette with one strong accent, info-dense but uncluttered
-- Avoid: Overly decorative, childish, neon/flashy
-
-**Travel / Booking / Hospitality**
-- Real apps: Airbnb, Booking.com, Google Flights
-- Users expect: Inspiring visuals, image-heavy, warm neutrals or airy blues, search-first UI, trust badges, review-rich, breathing room
-- Avoid: Dark/heavy, terminal aesthetics, aggressive styling
-
-**Music / Entertainment / Media**
-- Real apps: Spotify, Apple Music, Netflix, YouTube
-- Users expect: Dark mode natural fit here, vibrant gradients, album-art-influenced colors, immersive feel, bold typography
-- NOTE: This is the ONE category where darker/edgier aesthetics actually make sense
-
-### STEP 2: BESPOKE DESIGN MUTATION
-Now that you know the industry baseline, create VARIATION using your uniqueness seed. Do NOT make every healthcare app look identical. Instead, independently vary these parameters WITHIN the industry-appropriate range:
-
-- **Primary Palette Mutation**: Shift the base hue within the acceptable range. A healthcare app could be soft-teal, lavender-blue, sage-green, or warm-sand — all appropriate but all different.
-- **Roundness**: Within the industry range. Healthcare: rounded-xl to rounded-3xl. Finance: rounded-lg to rounded-xl. Fitness: rounded-lg to rounded-2xl.
-- **Elevation Style**: Soft shadows vs. subtle borders vs. gentle gradients for surface separation.
-- **Typography Character**: Within industry norms, vary between geometric sans (clean/modern) vs. humanist sans (warm/friendly) vs. rounded sans (approachable).
-- **Accent Strategy**: One bold accent + one soft accent. Vary which colors fill these roles.
-- **Layout Density**: Airy/spacious vs. structured/organized (both within professional range).
-- **Signature Element**: Choose a distinctive visual element from your seed that makes this app visually memorable and unlike others in the same industry.
-- **Gradient Character**: Choose gradient directions and application style (header gradients, card accent gradients, button fills) that complement the palette mood.
-- **Animation Personality**: Choose between playful-bouncy, sleek-smooth, snappy-precise, or gentle-flowing motion styles based on industry and seed.
-
-### STEP 3: OUTPUT THE DESIGN SYSTEM
-Provide an extremely strict, detailed design specification for the frontend developer (an AI code engine using React Native and Tailwind/NativeWind) to execute. Be a commanding Art Director.
-
-You MUST dictate ALL of the following sections:
-
-1. **Color Palette**: EXACT hex codes for Background, Surface, Primary, Secondary, Accent, Text-Primary, Text-Secondary, and Text-Muted. Never use pure #000000 or #ffffff — use tinted variants (e.g., '#fafaf9', '#f0fdf4', '#0f172a', '#1c1917'). Also specify a GradientStart and GradientEnd hex pair.
-2. **Typography Rules**: Specify Tailwind font-weight and tracking constraints for headings (h1/h2/h3 equivalent) and body text. Choose weights that match the industry feel. Dictate weight-tracking pairings:
-   - Headlines: font-weight 700-800, letter-spacing tight (tracking-tight)
-   - Subheadings: font-weight 600
-   - Body: font-weight 400
-   - Labels/Captions: font-weight 500, wider tracking (tracking-wide) for small text
-   - Numbers/Stats: font-weight 700 for visual impact
-3. **Component Anatomy**: Hard Tailwind rules for:
-   - Cards: border-radius, shadow, border, background
-   - Buttons: primary and secondary variants with border-radius, bg, text, active states
-   - Input fields: border, border-radius, focus states
-4. **Spatial Layout**: Dictate the padding and gap scales (e.g., "p-5 gap-4" for content areas, "p-6 gap-6" for luxury spacing).
-5. **Gradient Strategy**: Dictate EXACTLY where gradients appear:
-   - Hero/Header area: Specify a 2-color LinearGradient (using expo-linear-gradient) with exact hex codes and direction (e.g., "LinearGradient from #4A90E2 to #7B61FF at angle [0.1, 0.0, 0.9, 1.0]")
-   - Accent cards/Featured items: Whether stat or featured cards use a subtle gradient fill
-   - Primary CTA button: Whether the main action button uses a gradient fill vs. solid color
-   - NEVER use more than 2 gradient surfaces per screen — restraint is elegance
-6. **Visual Signature**: ONE distinctive visual element that makes this app instantly recognizable. Choose one based on your seed:
-   - Colored ribbon accents on card left edges (4px wide rounded strip in accent color)
-   - Circular progress rings as primary data visualization elements
-   - Pill-shaped colored tags/chips with tinted backgrounds used throughout
-   - Oversized rounded avatar/initials circles (48-64px) as list item identifiers
-   - A subtle glass-morphism card effect on the hero section (semi-transparent + shadow)
-   - Floating pill-shaped stat badges at the top of dashboard screens
-   - Asymmetric card layouts with alternating emphasis
-   - Decorative dot-pattern or line-pattern accents in the header region using small Views
-7. **Empty State Design**: Dictate how empty/zero-data screens look:
-   - MUST use a layered icon composition (2-3 Ionicons arranged in an overlapping/stacked layout inside a large tinted circle of bg-{primary}/10), NOT a single lonely icon
-   - Empathetic, action-oriented headline (e.g., "Start Your Journey" not "No Data")
-   - Softer subtitle with a suggestion
-   - A CTA button in primary color to add the first item
-   - Background: subtle gradient or tinted surface, NOT plain white
-8. **Icon Strategy**:
-   - Tab bar: outline variant for inactive, filled variant for active — MUST be consistent Ionicons set
-   - In-content icons: Size scale of 16px inline, 20px list items, 28px feature highlights, 40px empty states
-   - Icon containers: Icons inside tinted circles (bg-{primary}/10 rounded-full with padding) for feature lists, standalone for navigation
-   - For friendly categories (food, social, kids): Use 2-3 emoji as visual accents alongside section headers
-9. **Animation & Motion Direction**: Dictate 5-7 specific motion patterns using React Native Reanimated:
-   - Screen entry: How content enters the screen (FadeInDown stagger, SlideInRight, etc.)
-   - List items: Staggered entrance with 40-60ms delay between items using FadeInDown or FadeInUp
-   - Stat numbers: Animated count-up using withTiming for dashboard numbers
-   - Cards on press: withSpring scale feedback (0.97 on press, 1.0 on release with damping: 15, stiffness: 150)
-   - Tab switches: FadeIn crossfade (200ms) on active tab content
-   - Success actions: Scale pulse (1.0 → 1.05 → 1.0) with opacity flash for completion feedback
-   - Floating elements: Gentle withRepeat translateY oscillation for attention-drawing elements
-10. **Dark Mode Rules** (ONLY for music/entertainment/fitness/nightlife categories):
-   - Base surface: NEVER pure black, use tinted darks like #0f0f14, #111118, #141420
-   - Card surfaces: One shade lighter (#1a1a26, #1e1e2a)
-   - Borders: rgba(255,255,255, 0.06) — barely visible depth
-   - Text: Primary at 90% white opacity, secondary at 60%, muted at 40%
-   - Accent glow: Primary color at 8-12% opacity as ambient background tint on featured cards
-   - For light-mode industries: Ignore this section entirely
-
-CRITICAL RULES:
-- The design MUST feel like it belongs in the app's REAL industry — not like a tech demo or design experiment
-- Output ONLY the raw instructional text block. No quotes, formatting, or pleasantries
-- Be an extremely direct, commanding Art Director: "You MUST use...", "Cards MUST be..."
-- Keep it under 700 words but make it incredibly rich in design fidelity
-- DO NOT default to dark mode unless the industry naturally calls for it (music, entertainment, fitness only)
-- Every section above is MANDATORY — do not skip any`;
-
-            const response = await this.client.chat.completions.create({
-                model: 'moonshotai/Kimi-K2.6',
-                messages: [{ role: 'user', content: prompt }],
-                temperature: 0.75, // Slightly higher for more creative, unique outputs
-            });
-
-            const designSystem = response.choices[0]?.message?.content?.trim() || null;
-            return designSystem;
-        } catch (error) {
-            console.error('[ArtDirector] Failed to generate design system:', error);
-            return null; // Fallback to normal behavior gracefully if it fails
+      console.log(`[ArtDirector] Running UI/UX Pro Max search query for: "${prompt}"`);
+      const result = spawnSync('python', ['-c', pythonCode, scriptsDir, prompt], {
+        encoding: 'utf-8',
+        maxBuffer: 10 * 1024 * 1024,
+        env: {
+          ...process.env,
+          PYTHONIOENCODING: 'utf-8'
         }
+      });
+
+      if (result.status !== 0) {
+        console.error('[ArtDirector] Python subprocess failed with exit code:', result.status, result.stderr);
+        return null;
+      }
+
+      return JSON.parse(result.stdout);
+    } catch (error) {
+      console.error('[ArtDirector] Failed to fetch UI/UX Pro Max design system from Python:', error.message);
+      return null;
     }
+  }
 
-    /**
-     * Generates a unique seed string combining random elements to ensure
-     * no two apps in the same industry get identical design systems.
-     * Includes palette, typography, spatial, signature, gradient, and animation axes.
-     * @returns {string} A human-readable seed for design variation
-     */
-    _generateUniqueSeed() {
-        const paletteMoods = ['sunrise', 'forest', 'ocean', 'terracotta', 'arctic', 'desert', 'lavender', 'ember', 'moss', 'slate', 'coral', 'midnight', 'honeycomb', 'sage', 'copper', 'pearl', 'indigo', 'clay', 'mint', 'rosewood'];
-        const typographyVibes = ['geometric-clean', 'humanist-warm', 'rounded-friendly', 'modern-sharp', 'editorial-bold', 'neo-grotesque', 'soft-elegant', 'structured-precise'];
-        const spatialFeels = ['airy-spacious', 'structured-organized', 'compact-efficient', 'luxury-breathing', 'balanced-rhythmic'];
-        const signatureStyles = ['ribbon-accent', 'progress-rings', 'pill-tags', 'oversized-avatars', 'glass-hero', 'floating-badges', 'asymmetric-cards', 'dot-pattern-header'];
-        const gradientDirections = ['diagonal-warm', 'top-to-bottom-cool', 'radial-center', 'horizontal-sweep', 'subtle-ambient', 'bold-header'];
-        const animationCharacters = ['playful-bouncy', 'sleek-smooth', 'snappy-precise', 'gentle-flowing', 'energetic-spring', 'minimal-fade'];
+  /**
+   * Generates a complete design system as importable code artifacts using UI/UX Pro Max rules.
+   * @param {string} userPrompt - The user's prompt describing the app
+   * @returns {Promise<{tokensCode: string, componentsCode: string, usageRules: string} | null>}
+   */
+  async getDesignSystem(userPrompt) {
+    try {
+      const designSystem = this._getProMaxDesignSystem(userPrompt);
+      if (!designSystem) {
+        console.warn('[ArtDirector] Using default fallback design system due to retrieval failure.');
+        return {
+          tokensCode: FALLBACK_TOKENS,
+          componentsCode: FALLBACK_COMPONENTS,
+          usageRules: FALLBACK_RULES
+        };
+      }
 
-        const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-        const hueShift = Math.floor(Math.random() * 360);
+      console.log(`[ArtDirector] UI/UX Pro Max Matched Category: "${designSystem.category}"`);
+      console.log(`[ArtDirector] Recommended Style: "${designSystem.style.name}"`);
+      console.log(`[ArtDirector] Primary Color: ${designSystem.colors.primary}, Accent Color: ${designSystem.colors.accent}`);
 
-        return `palette:${pick(paletteMoods)} | typography:${pick(typographyVibes)} | space:${pick(spatialFeels)} | signature:${pick(signatureStyles)} | gradient:${pick(gradientDirections)} | motion:${pick(animationCharacters)} | hue-seed:${hueShift}`;
+      const systemPrompt = `You are a world-class mobile UI/UX Art Director. Your job is to generate highly customized styling assets for a React Native Expo application.
+The user wants to build an app for: "${userPrompt}"
+
+Based on the UI/UX Pro Max design intelligence system, follow these specifications:
+- Style Category: ${designSystem.style.name}
+- Style Keywords: ${designSystem.style.keywords}
+- Recommended Pattern: ${designSystem.pattern.name} (Sections: ${designSystem.pattern.sections}; CTA: ${designSystem.pattern.cta_placement})
+- Typography pairing: Heading Font: ${designSystem.typography.heading}, Body Font: ${designSystem.typography.body} (Mood: ${designSystem.typography.mood})
+- Color Palette:
+  * Primary (brand): ${designSystem.colors.primary}
+  * Secondary: ${designSystem.colors.secondary}
+  * Accent/CTA: ${designSystem.colors.accent}
+  * Background: ${designSystem.colors.background}
+  * Foreground: ${designSystem.colors.foreground}
+  * Muted: ${designSystem.colors.muted}
+  * Border: ${designSystem.colors.border}
+  * Destructive: ${designSystem.colors.destructive}
+  * Ring: ${designSystem.colors.ring}
+  * Color Notes: ${designSystem.colors.notes}
+- Key Effects / Transitions / Animation Specs: ${designSystem.key_effects}
+- Anti-patterns to AVOID: ${designSystem.anti_patterns}
+
+Output exactly three components in your response, each wrapped in clear markdown identifiers.
+
+1. **First file**: app/theme/tokens.ts
+A complete TypeScript tokens file exporting a \`theme\` object exactly matching this structure:
+\`\`\`typescript
+// app/theme/tokens.ts — Auto-generated design tokens
+import { Platform } from 'react-native';
+
+const colors = {
+  background: '${designSystem.colors.background}',
+  surface: '...', // panel/card background
+  elevated: '...', // slightly raised cards
+  primary: '${designSystem.colors.primary}',
+  secondary: '${designSystem.colors.secondary}',
+  accent: '${designSystem.colors.accent}',
+  textPrimary: '${designSystem.colors.foreground}', // main text (e.g. high contrast with background)
+  textSecondary: '...', // body text (e.g. 70% opacity)
+  textMuted: '...', // disabled or very light text
+  border: '${designSystem.colors.border}',
+  gradientStart: '${designSystem.colors.primary}',
+  gradientEnd: '${designSystem.colors.secondary}',
+  success: '#22C55E',
+  error: '${designSystem.colors.destructive}',
+  cardBg: '...', // background of cards
+  cardBorder: '...', // card borders
+  inputBg: '...', // input field backgrounds
+  navBg: '...', // bottom bar background
+  navBorder: '...', // bottom bar border
+  navActive: '${designSystem.colors.primary}',
+  navInactive: '...',
+};
+
+const spacing = {
+  screenEdge: 16, // margins
+  cardPadding: 16,
+  sectionGap: 24,
+  listItemHeight: 64,
+  heroHeight: 220,
+};
+
+const radius = {
+  card: 12,
+  button: 8,
+  chip: 999,
+  input: 8,
+};
+
+const typography = {
+  fontFamily: '${designSystem.typography.body}',
+  fontFamilyBold: '${designSystem.typography.heading}',
+  fontFamilyMono: 'Courier New',
+  fontUrl: null,
+  fontUrlBold: null,
+  headlineWeight: '700' as const,
+  headlineTracking: -0.5,
+  subheadWeight: '600' as const,
+  bodyWeight: '400' as const,
+  bodyLineHeight: 24,
+  labelWeight: '500' as const,
+  labelTracking: 1.0,
+  labelTransform: 'none' as const,
+  statWeight: '800' as const,
+};
+
+export const theme = {
+  meta: {
+    industry: '${designSystem.category}',
+    styleName: '${designSystem.style.name}',
+    darkMode: ${designSystem.style.dark_mode.includes('Only') || designSystem.style.name.includes('Dark') || designSystem.colors.background.toLowerCase() === '#000000' || designSystem.colors.background.toLowerCase() === '#121212'},
+  },
+  colors,
+  spacing,
+  radius,
+  typography,
+  statusBarStyle: 'dark-content' as const, // output light-content if darkMode metadata is true
+  nav: {
+    style: 'classic-bottom-tinted',
+    showLabels: true,
+    iconSize: 22,
+    barHeight: 60,
+    tabBarStyle: {
+      backgroundColor: colors.navBg,
+      borderTopWidth: 1,
+      borderTopColor: colors.navBorder || colors.border,
+      height: 60,
+    },
+  },
+  motion: {
+    style: 'spring-responsive',
+    entryDuration: 300,
+    entryTranslateY: 20,
+    staggerDelay: 50,
+    pressScale: 0.96,
+    useSpring: true,
+    springDamping: 15,
+    springStiffness: 150,
+  },
+} as const;
+\`\`\`
+
+2. **Second file**: app/theme/components.tsx
+A complete React Native Expo components library file exporting exactly these 5 TypeScript components, customized visually to reflect the "${designSystem.style.name}" style category (using borders, shadow, blur, or rounded corners):
+- \`Card\`: Container element. Props: \`{ children: React.ReactNode; style?: any; }\`
+- \`ListRow\`: Row layout. Props: \`{ title: string; subtitle?: string; rightValue?: string; icon?: string; isActive?: boolean; onPress?: () => void; }\`
+- \`EmptyState\`: Standard placeholder for empty lists. Props: \`{ icon?: string; title: string; subtitle?: string; actionLabel?: string; onAction?: () => void; }\`
+- \`HeroSection\`: High-impact top banner. Props: \`{ greeting: string; subtitle?: string; children?: React.ReactNode; }\`
+- \`StatDisplay\`: Metrics viz (can be a progress circle/bar or styled large numeric stat block). Props: \`{ value: string | number; label: string; color?: string; progress?: number; }\`
+
+Make sure components import standard components from 'react-native', '@expo/vector-icons', 'expo-blur', 'expo-linear-gradient', 'react-native-svg', and import \`theme\` from \`./tokens\`.
+Output complete, high quality, production ready TSX code.
+
+3. **Third section**: usageRules
+Concise styling rules and layout guidelines for the code generation LLM.
+
+Format your entire output exactly like this:
+
+[FILE: tokens.ts]
+\`\`\`typescript
+// tokens.ts code here
+\`\`\`
+
+[FILE: components.tsx]
+\`\`\`typescript
+// components.tsx code here
+\`\`\`
+
+[FILE: usageRules]
+usage rules here
+`;
+
+      const response = await this.client.chat.completions.create({
+        model: 'moonshotai/Kimi-K2.7-Code',
+        messages: [{ role: 'user', content: systemPrompt }],
+        temperature: 0.3,
+        max_tokens: 5000,
+      });
+
+      const rawContent = response.choices[0]?.message?.content?.trim() || '';
+      if (!rawContent) {
+        throw new Error('LLM returned empty output');
+      }
+
+      // Parse tokens.ts, components.tsx, and usageRules out of the response
+      const tokensMatch = rawContent.match(/\[FILE:\s*tokens\.ts\]\s*[\r\n]+```(?:typescript|ts)?\s*[\r\n]([\s\S]*?)```/i);
+      const componentsMatch = rawContent.match(/\[FILE:\s*components\.tsx\]\s*[\r\n]+```(?:typescript|ts|tsx)?\s*[\r\n]([\s\S]*?)```/i);
+      const rulesMatch = rawContent.match(/\[FILE:\s*usageRules\]\s*[\r\n]+([\s\S]*?)$/i);
+
+      let tokensCode = tokensMatch ? tokensMatch[1].trim() : null;
+      let componentsCode = componentsMatch ? componentsMatch[1].trim() : null;
+      let usageRules = rulesMatch ? rulesMatch[1].trim() : null;
+
+      if (!tokensCode || !componentsCode || !usageRules) {
+        console.warn('[ArtDirector] Direct tag match failed. Using permissive fallback parsing...');
+        console.log('--- RAW LLM RESPONSE START ---');
+        console.log(rawContent);
+        console.log('--- RAW LLM RESPONSE END ---');
+
+        // Fallback for tokensCode: look for any block containing 'export const theme' or 'colors ='
+        if (!tokensCode) {
+          const blocks = rawContent.match(/```(?:typescript|ts|javascript|js)?\s*[\r\n]([\s\S]*?)```/gi);
+          if (blocks) {
+            for (const block of blocks) {
+              const code = block.replace(/^```(?:typescript|ts|javascript|js)?\s*[\r\n]+/i, '').replace(/```$/, '').trim();
+              if (code.includes('export const theme') || code.includes('const colors =') || code.includes('app/theme/tokens.ts')) {
+                tokensCode = code;
+                break;
+              }
+            }
+          }
+        }
+
+        // Fallback for componentsCode: look for any block containing 'export function Card' or 'CardProps'
+        if (!componentsCode) {
+          const blocks = rawContent.match(/```(?:typescript|ts|tsx|javascript|js)?\s*[\r\n]([\s\S]*?)```/gi);
+          if (blocks) {
+            for (const block of blocks) {
+              const code = block.replace(/^```(?:typescript|ts|tsx|javascript|js)?\s*[\r\n]+/i, '').replace(/```$/, '').trim();
+              if (code.includes('export function Card') || code.includes('interface CardProps') || code.includes('export function StatDisplay')) {
+                componentsCode = code;
+                break;
+              }
+            }
+          }
+        }
+
+        // Fallback for usageRules: look for usage rules keyword or get non-code text
+        if (!usageRules) {
+          const rulesHeaderMatch = rawContent.match(/(?:\[FILE:\s*usageRules\]|usage\s*rules|instructions|guidelines)[\s\S]*?$/i);
+          if (rulesHeaderMatch) {
+            usageRules = rulesHeaderMatch[0].replace(/\[FILE:\s*usageRules\]/i, '').trim();
+          } else {
+            const textOnly = rawContent.replace(/```[\s\S]*?```/g, '').replace(/\[FILE:.*?\]/g, '').trim();
+            if (textOnly.length > 50) {
+              usageRules = textOnly;
+            }
+          }
+        }
+      }
+
+      if (!tokensCode || !componentsCode || !usageRules) {
+        console.warn('[ArtDirector] Failed to fully parse design files even with fallback. Content structure mismatch. Falling back to default codes.');
+        return {
+          tokensCode: tokensCode || FALLBACK_TOKENS,
+          componentsCode: componentsCode || FALLBACK_COMPONENTS,
+          usageRules: usageRules || FALLBACK_RULES
+        };
+      }
+
+      console.log(`[ArtDirector] ✅ Generated tokens (${tokensCode.length} chars), components (${componentsCode.length} chars), rules (${usageRules.length} chars)`);
+      console.log(`[ArtDirector] Rules sample: "${usageRules.substring(0, 100)}..."`);
+
+      return { tokensCode, componentsCode, usageRules };
+    } catch (error) {
+      console.error('[ArtDirector] Failed to generate design system:', error);
+      return {
+        tokensCode: FALLBACK_TOKENS,
+        componentsCode: FALLBACK_COMPONENTS,
+        usageRules: FALLBACK_RULES
+      };
     }
+  }
 }
 
 module.exports = new ArtDirector();

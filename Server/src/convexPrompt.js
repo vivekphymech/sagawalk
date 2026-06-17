@@ -126,26 +126,25 @@ export default {
 
 ### 3. Auth Setup (convex/auth.ts) — SECURITY-HARDENED VERSION
 
-⚠️ The bare \`Password\` import applies NO password strength requirements — users can set 1-character passwords.
-You MUST add \`validatePasswordRequirements\` and \`validateEmail\`. This is validated on the server, so it cannot be bypassed by calling the Convex function directly from a script.
+⚠️ The bare \`Password\` import applies NO validation or normalization — users can sign up with a 1-character password and garbage or non-normalized email strings.
+You MUST define \`validatePasswordRequirements\` AND a \`profile\` callback to enforce password/email rules and normalization server-side (preventing client-side validation bypass).
 
 \`\`\`typescript
 import { convexAuth } from "@convex-dev/auth/server";
 import { Password } from "@convex-dev/auth/providers/Password";
 import { ConvexError } from "convex/values";
 
-// ✅ SECURITY: Email regex — rejects malformed/garbage emails server-side
-const EMAIL_REGEX = /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/;
-
 // ✅ SECURITY: 8 char minimum (industry standard), 128 char max (prevents bcrypt DoS)
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
+
+// ✅ SECURITY: Validate email format using regex on the server
+const EMAIL_REGEX = /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/;
 
 export const { auth, signIn, signOut, store } = convexAuth({
   providers: [
     Password({
       // ✅ SECURITY: Server-side password strength enforcement.
-      // Client validation can be bypassed — this is the only reliable gate.
       validatePasswordRequirements: (password: string) => {
         if (password.length < MIN_PASSWORD_LENGTH) {
           throw new ConvexError(
@@ -156,15 +155,18 @@ export const { auth, signIn, signOut, store } = convexAuth({
           throw new ConvexError("Password is too long.");
         }
       },
-      // ✅ SECURITY: Normalize and validate email server-side.
-      // Prevents garbage accounts with emails like "a" or "@@@".
-      // Return the normalized form — Convex Auth stores what you return.
-      validateEmail: (email: string) => {
+      // ✅ SECURITY: Server-side email validation and normalization.
+      // Returns normalized email and user profile fields.
+      profile(params) {
+        const email = params.email as string;
         const normalized = email.trim().toLowerCase();
         if (!EMAIL_REGEX.test(normalized)) {
           throw new ConvexError("Please enter a valid email address.");
         }
-        return normalized;
+        return {
+          email: normalized,
+          name: params.name as string | undefined,
+        } as any;
       },
     }),
   ],
@@ -894,7 +896,7 @@ function SignOutButton() {
 
 46. **ALWAYS add 'validatePasswordRequirements' to the Password provider in convex/auth.ts** — the bare 'Password' import applies NO password strength requirements. Without it, a user can set a 1-character password. The validator runs server-side so it cannot be bypassed by calling the Convex endpoint directly. Minimum: 8 characters. Maximum: 128 characters (bcrypt performance degrades catastrophically with very long inputs, creating a DoS vector). Throw 'ConvexError' with a user-friendly message when validation fails.
 
-47. **ALWAYS add 'validateEmail' to the Password provider in convex/auth.ts** — without it, Convex Auth accepts garbage strings like '"a"' or '"@@@"' as valid emails. The 'validateEmail' function receives the raw email, must validate it with a regex, normalize it (trim + toLowerCase), and return the normalized form. Convex Auth stores exactly what you return. NEVER skip this normalization — without it, 'user@example.com' and 'User@Example.COM' create two separate accounts.
+47. **ALWAYS normalize and validate emails on the server side using the 'profile' callback of the Password provider in convex/auth.ts** — without it, Convex Auth accepts garbage strings and stores duplicate accounts for different casing (e.g. 'user@example.com' and 'User@Example.COM' create separate accounts). Make sure to define the 'profile' callback on the 'Password' provider to validate email format using a regex, normalize it using '.trim().toLowerCase()', and return the normalized email. Always validate and normalize on the client side as well for a responsive user interface.
 
 48. **NEVER use 'dangerouslySetInnerHTML' in any React Native/React component** — Convex Auth tokens are stored in localStorage on web because Convex is a third-party WebSocket server and HTTP-only cookies do not work. The only XSS risk is rendering unescaped HTML via 'dangerouslySetInnerHTML'. React's JSX auto-escapes all interpolated values — this is bypassed ONLY by 'dangerouslySetInnerHTML'. Never use it in any component in a Convex app. This is what keeps auth tokens safe on web.
 

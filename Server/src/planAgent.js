@@ -36,7 +36,7 @@ class PlanAgent {
       const systemPrompt = this._getPlanSystemPrompt(convexEnabled, components);
 
       const response = await this.client.chat.completions.create({
-        model: 'moonshotai/Kimi-K2.6',
+        model: 'moonshotai/Kimi-K2.7-Code',
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },

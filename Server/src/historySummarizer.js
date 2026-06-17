@@ -91,7 +91,7 @@ ${conversationText}
 SUMMARY:`;
 
             const response = await this.client.chat.completions.create({
-                model: 'moonshotai/Kimi-K2.6',
+                model: 'moonshotai/Kimi-K2.7-Code',
                 messages: [{ role: 'user', content: prompt }],
                 temperature: 0.3,
                 max_tokens: 600,
@@ -138,7 +138,7 @@ SUMMARY:`;
      */
     extractKeyInfoFromAIResponse(aiResponse) {
         let summary = '';
-        
+
         // Strip blueprint XML from response
         aiResponse = aiResponse.replace(/<sagawalkBlueprint[\s\S]*?<\/sagawalkBlueprint>/g, '[Blueprint generated]');
 

@@ -751,17 +751,62 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
     }
 
     // Add ART DIRECTOR injection if it's the very first message
-    let artDirectorVibe = '';
+    let artDirectorResult = null;
     if (isFirstMessage) {
-      console.log(`[STREAM-${requestId}] 🎨 Requesting Art Director vibe...`);
+      console.log(`[STREAM-${requestId}] 🎨 Requesting Art Director design system...`);
       res.write(`data: ${JSON.stringify({ type: 'status', message: 'Art Director crafting unique UI/UX...', requestId })}\n\n`);
-      artDirectorVibe = await artDirector.getDesignSystem(prompt);
-      if (artDirectorVibe) {
-        console.log(`[STREAM-${requestId}] ✨ Art Director Vibe generated:\n${artDirectorVibe}`);
+      artDirectorResult = await artDirector.getDesignSystem(prompt);
+      if (artDirectorResult) {
+        console.log(`[STREAM-${requestId}] ✨ Art Director generated code artifacts (tokens: ${artDirectorResult.tokensCode.length} chars, components: ${artDirectorResult.componentsCode.length} chars)`);
       }
     }
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Generating your app with AI...', requestId })}\n\n`);
+
+    // Write Art Director theme files into the sandbox BEFORE the code LLM runs
+    if (artDirectorResult && e2bparse && e2bparse.sandbox) {
+      try {
+        console.log(`[STREAM-${requestId}] 📁 Writing theme files to sandbox...`);
+        // Create the theme directory
+        await e2bparse.sandbox.commands.run('mkdir -p /home/user/app/theme');
+        // Write tokens.ts
+        await e2bparse.sandbox.files.write('/home/user/app/theme/tokens.ts', artDirectorResult.tokensCode);
+        // Write components.tsx
+        await e2bparse.sandbox.files.write('/home/user/app/theme/components.tsx', artDirectorResult.componentsCode);
+        console.log(`[STREAM-${requestId}] ✅ Theme files written to sandbox`);
+
+        // Also add them to fileContext so the code LLM sees them as existing files
+        if (!fileContext) fileContext = '\n\nCURRENT PROJECT STATE:\nThe following files currently exist in the project.\n\n';
+        fileContext += `File: /home/user/app/theme/tokens.ts\n\`\`\`ts\n${artDirectorResult.tokensCode}\n\`\`\`\n\n`;
+        fileContext += `File: /home/user/app/theme/components.tsx\n\`\`\`tsx\n${artDirectorResult.componentsCode}\n\`\`\`\n\n`;
+
+        // Send the theme files to the client as well
+        res.write(`data: ${JSON.stringify({
+          type: 'file_created',
+          file: {
+            path: '/home/user/app/theme/tokens.ts',
+            name: 'tokens.ts',
+            content: artDirectorResult.tokensCode,
+            size: artDirectorResult.tokensCode.length
+          },
+          requestId
+        })}\n\n`);
+        res.write(`data: ${JSON.stringify({
+          type: 'file_created',
+          file: {
+            path: '/home/user/app/theme/components.tsx',
+            name: 'components.tsx',
+            content: artDirectorResult.componentsCode,
+            size: artDirectorResult.componentsCode.length
+          },
+          requestId
+        })}\n\n`);
+        res.write(`data: ${JSON.stringify({ type: 'processing', message: 'Created app/theme/tokens.ts', processingType: 'file', filePath: 'app/theme/tokens.ts', requestId })}\n\n`);
+        res.write(`data: ${JSON.stringify({ type: 'processing', message: 'Created app/theme/components.tsx', processingType: 'file', filePath: 'app/theme/components.tsx', requestId })}\n\n`);
+      } catch (themeErr) {
+        console.error(`[STREAM-${requestId}] ⚠️ Failed to write theme files:`, themeErr.message);
+      }
+    }
 
     // Prepare messages for Baseten AI with optimized history
     let systemContent = convexSystemPromptAddition
@@ -779,9 +824,27 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
 - App.tsx must only wire the Expo app, navigation, StatusBar, and global.css unless the user has explicitly enabled the Convex backend toggle.`;
     }
 
-    // Inject the custom design system for fresh apps
-    if (artDirectorVibe) {
-      systemContent += `\n\n## 🎨 CRITICAL: MANDATORY DESIGN SYSTEM\nYou must STRICTLY adhere to the following UI/UX rules designed specifically for this app:\n${artDirectorVibe}\n`;
+    // Inject the Art Director's usage rules (NOT prose — concise imperative rules)
+    if (artDirectorResult && artDirectorResult.usageRules) {
+      systemContent += `
+
+## 🎨 CRITICAL: DESIGN THEME FILES (PRE-CREATED — USE THEM)
+The files \`app/theme/tokens.ts\` and \`app/theme/components.tsx\` have been pre-created in the project.
+They contain the app's complete design system: colors, spacing, typography, and styled components (Card, ListRow, EmptyState, HeroSection, StatDisplay).
+
+**DO NOT recreate or overwrite these files.** Import and use them in every screen you build.
+
+**STYLING RULES WHEN DESIGN SYSTEM IS ACTIVE (CRITICAL):**
+1. **NO NATIVEWIND/TAILWIND UTILITY CLASSES FOR COLORS & BORDERS:** Do NOT use Tailwind classes like \`bg-white\`, \`bg-gray-100\`, \`text-gray-800\`, \`border-gray-200\`, \`shadow-md\` or custom colors.
+2. **USE INLINE STYLE PROP:** All colors, background colors, borders, and margins must be styled using the standard React Native \`style\` prop, referencing the theme object. E.g., \`style={{ backgroundColor: theme.colors.background, padding: theme.spacing.screenEdge }}\`.
+3. **MANDATORY THEME COMPONENTS:** Use the custom \`<Card>\` component for ALL content card panels. Use \`<ListRow>\` for list rows. Use \`<EmptyState>\` for empty sections. Use \`<HeroSection>\` for the home page header.
+4. **MANDATORY THEME FONTS:** Every single \`<Text>\`, \`<TextInput>\`, and \`<Button>\` component MUST have its font-family explicitly set:
+   - For headings/bold: \`style={{ fontFamily: theme.typography.fontFamilyBold, fontWeight: theme.typography.headlineWeight }}\`
+   - For body text: \`style={{ fontFamily: theme.typography.fontFamily, color: theme.colors.textSecondary }}\`
+   - For stats/codes: \`style={{ fontFamily: theme.typography.fontFamilyMono, color: theme.colors.primary }}\`
+
+${artDirectorResult.usageRules}
+`;
     }
 
     // Add summary of old messages to system instruction if present
@@ -811,7 +874,7 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
 
     // Generate content stream using Baseten (OpenAI-compatible API)
     const stream = await basetenClient.chat.completions.create({
-      model: 'moonshotai/Kimi-K2.6',
+      model: 'moonshotai/Kimi-K2.7-Code',
       messages: chatMessages,
       stream: true,
       max_tokens: 70000,
@@ -890,9 +953,10 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
           console.warn(`[STREAM-${requestId}] ⚠️ Convex deploy had warnings`);
         }
       } catch (convexErr) {
-        console.error(`[STREAM-${requestId}] ❌ Convex deploy failed:`, convexErr.message);
-        const isQuotaError = convexErr.message.includes('DeploymentQuotaReached');
-        const isNetworkError = convexErr.message.includes('fetch failed') || convexErr.message.includes('ENOTFOUND') || convexErr.message.includes('ECONNREFUSED') || convexErr.message.includes('ETIMEDOUT');
+        const fullErrorLog = `${convexErr.message}\n${convexErr.stderr || ''}\n${convexErr.stdout || ''}`;
+        console.error(`[STREAM-${requestId}] ❌ Convex deploy failed:`, fullErrorLog);
+        const isQuotaError = fullErrorLog.includes('DeploymentQuotaReached');
+        const isNetworkError = fullErrorLog.includes('fetch failed') || fullErrorLog.includes('ENOTFOUND') || fullErrorLog.includes('ECONNREFUSED') || fullErrorLog.includes('ETIMEDOUT');
 
         res.write(`data: ${JSON.stringify({
           type: 'convex_error',
@@ -901,7 +965,7 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
             : isNetworkError
               ? 'Convex API connection error. The server could not connect to Convex API. Please verify the network and try again.'
               : 'Convex backend deploy failed — app will work without backend',
-          details: convexErr.message,
+          details: fullErrorLog.trim(),
           requestId
         })}\n\n`);
 
@@ -1101,7 +1165,7 @@ DO NOT write any intro or explanation text before or after the artifact. Output 
         })}\n\n`);
 
         const healingStream = await basetenClient.chat.completions.create({
-          model: 'moonshotai/Kimi-K2.6',
+          model: 'moonshotai/Kimi-K2.7-Code',
           messages: healingMessages,
           stream: true,
           max_tokens: 30000,
