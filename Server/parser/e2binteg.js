@@ -43,11 +43,16 @@ class E2BManager {
         return await this.executeWithRetry(async (attempt) => {
             console.log(`[E2B] Attempt ${attempt}: Creating sandbox with template vvwib0f9jpdm9452qybz`);
 
+        const e2bApiKey = process.env.E2B_API_KEY;
+            if (!e2bApiKey) {
+                throw new Error('E2B_API_KEY environment variable is not set');
+            }
+
             const sandbox = await this.executeWithTimeout(
                 Sandbox.create(
                     'This_one_sagawalk',
                     {
-                        apiKey: 'e2b_6a5967b74886a621b8156ab8a260a1d2039d8417',
+                        apiKey: e2bApiKey,
                         timeoutMs: this.config.sandboxLifetimeMs,
                     }),
                 this.config.sandboxTimeout,

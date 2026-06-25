@@ -27,20 +27,27 @@ export const userService = {
     try {
       const userRef = doc(db, 'users', userId);
       const userDoc = await getDoc(userRef);
-      
+
+      // Explicit allowlist — prevents mass-assignment of sensitive fields
+      const ALLOWED_USER_FIELDS = ['email', 'name', 'displayName', 'profilePicture', 'photoURL'];
+      const safeData = {};
+      for (const key of ALLOWED_USER_FIELDS) {
+        if (key in userData) safeData[key] = userData[key];
+      }
+
       if (userDoc.exists()) {
-        // Update existing user
+        // Update existing user — only safe fields
         await updateDoc(userRef, {
-          ...userData,
+          ...safeData,
           lastLoginAt: serverTimestamp(),
           updatedAt: serverTimestamp()
         });
         console.log('User updated successfully');
       } else {
-        // Create new user
+        // Create new user — only safe fields
         await setDoc(userRef, {
           id: userId,
-          ...userData,
+          ...safeData,
           createdAt: serverTimestamp(),
           lastLoginAt: serverTimestamp(),
           preferences: {
@@ -180,8 +187,16 @@ export const conversationService = {
   async updateConversation(conversationId, updates) {
     try {
       const conversationRef = doc(db, 'conversations', conversationId);
+
+      // Explicit allowlist — prevents overwriting userId or other critical fields
+      const ALLOWED_CONVERSATION_UPDATES = ['hasGeneratedApp', 'title', 'messageCount'];
+      const safeUpdates = {};
+      for (const key of ALLOWED_CONVERSATION_UPDATES) {
+        if (key in updates) safeUpdates[key] = updates[key];
+      }
+
       await updateDoc(conversationRef, {
-        ...updates,
+        ...safeUpdates,
         updatedAt: serverTimestamp()
       });
       console.log('Conversation updated');
@@ -262,11 +277,22 @@ export const messageService = {
   // Add message to conversation
   async addMessage(conversationId, messageData) {
     try {
+      // Explicit allowlist — only known fields are written to Firestore
+      const ALLOWED_MESSAGE_FIELDS = [
+        'role', 'content', 'rawResponse',
+        'introText', 'conclusionText', 'processingSteps',
+        'metadata', 'appGenerated'
+      ];
+      const safeMessage = {};
+      for (const key of ALLOWED_MESSAGE_FIELDS) {
+        if (key in messageData) safeMessage[key] = messageData[key];
+      }
+
       const messageRef = await addDoc(
-        collection(db, 'conversations', conversationId, 'messages'), 
+        collection(db, 'conversations', conversationId, 'messages'),
         {
           conversationId,
-          ...messageData,
+          ...safeMessage,
           timestamp: serverTimestamp()
         }
       );
@@ -317,7 +343,15 @@ export const messageService = {
   async updateMessage(conversationId, messageId, updates) {
     try {
       const messageRef = doc(db, 'conversations', conversationId, 'messages', messageId);
-      await updateDoc(messageRef, updates);
+      // Explicit allowlist for message updates
+      const ALLOWED_UPDATE_FIELDS = [
+        'appGenerated', 'isComplete', 'processingSteps', 'metadata', 'conclusionText'
+      ];
+      const safeUpdates = {};
+      for (const key of ALLOWED_UPDATE_FIELDS) {
+        if (key in updates) safeUpdates[key] = updates[key];
+      }
+      await updateDoc(messageRef, safeUpdates);
       console.log('Message updated');
     } catch (error) {
       console.error('Error updating message:', error);

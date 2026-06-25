@@ -7,8 +7,8 @@ const OpenAI = require('openai');
 class HistorySummarizer {
     constructor() {
         this.client = new OpenAI({
-            apiKey: process.env.BASETEN_API_KEY,
-            baseURL: 'https://inference.baseten.co/v1',
+            apiKey: process.env.FIREWORKS_API_KEY || process.env.BASETEN_API_KEY,
+            baseURL: 'https://api.fireworks.ai/inference/v1',
         });
         this.recentMessagesCount = 4; // Keep last 2 user-AI pairs in full
         this.summaryCache = new Map(); // Cache summaries to avoid re-processing
@@ -91,7 +91,7 @@ ${conversationText}
 SUMMARY:`;
 
             const response = await this.client.chat.completions.create({
-                model: 'moonshotai/Kimi-K2.7-Code',
+                model: 'accounts/fireworks/models/kimi-k2p7-code',
                 messages: [{ role: 'user', content: prompt }],
                 temperature: 0.3,
                 max_tokens: 600,

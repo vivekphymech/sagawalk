@@ -332,6 +332,50 @@ class RateLimiter {
         };
     }
 
+    /**
+     * Dual-key rate limit: checks BOTH userId and IP address.
+     * Both buckets must pass — defeats account-rotation bypass (new accounts from same IP)
+     * and IP-rotation bypass (VPN users who share an account).
+     * @param {string} userId - Authenticated user ID
+     * @param {string} ip     - Client IP from req (use getClientIp helper)
+     * @returns {Object} - { allowed: boolean, remaining: number, resetIn: number }
+     */
+    checkLimitDual(userId, ip) {
+        const userResult = this.checkLimit(`user:${userId}`);
+        if (!userResult.allowed) return userResult;
+
+        // Check per-IP bucket using a prefixed key so it doesn't collide with user keys.
+        // We allow 3× the per-user quota per IP to accommodate shared NAT/office IPs.
+        const ipKey = `ip:${ip}`;
+        const now = Date.now();
+        const windowStart = now - this.windowMs;
+        const ipRequests = (this.requests.get(ipKey) || []).filter(t => t > windowStart);
+        const ipMax = this.maxRequests * 3;
+
+        if (ipRequests.length >= ipMax) {
+            // Roll back the user-bucket token we just consumed
+            const userKey = `user:${userId}`;
+            const stored = this.requests.get(userKey) || [];
+            this.requests.set(userKey, stored.slice(0, -1));
+
+            const oldestIp = Math.min(...ipRequests);
+            return {
+                allowed: false,
+                remaining: 0,
+                resetIn: Math.ceil((oldestIp + this.windowMs - now) / 1000)
+            };
+        }
+
+        ipRequests.push(now);
+        this.requests.set(ipKey, ipRequests);
+
+        return {
+            allowed: true,
+            remaining: Math.min(userResult.remaining, ipMax - ipRequests.length),
+            resetIn: userResult.resetIn
+        };
+    }
+
     // Cleanup old entries periodically
     cleanup() {
         const now = Date.now();
@@ -348,16 +392,36 @@ class RateLimiter {
     }
 }
 
+/**
+ * Extract the real client IP, honouring the X-Forwarded-For header set by
+ * reverse proxies (Nginx, Vercel, Cloudflare, etc.).
+ * Falls back to the socket's remote address for direct connections.
+ * @param {import('express').Request} req
+ * @returns {string}
+ */
+function getClientIp(req) {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (forwarded) {
+        // X-Forwarded-For may contain a comma-separated list; the first entry is the client.
+        return forwarded.split(',')[0].trim();
+    }
+    return req.socket?.remoteAddress || req.ip || 'unknown';
+}
+
 // Create rate limiters for different endpoints
-const streamPromptRateLimiter = new RateLimiter(20, 60000); // 20 requests per minute
-const componentRateLimiter = new RateLimiter(50, 60000); // 50 requests per minute
-const convexRateLimiter = new RateLimiter(10, 60000); // 10 Convex operations per minute
+const streamPromptRateLimiter = new RateLimiter(6, 60000);    // 6 AI requests per minute — real cost protection for unlimited-plan users
+const componentRateLimiter = new RateLimiter(50, 60000);       // 50 requests per minute
+const convexRateLimiter = new RateLimiter(10, 60000);          // 10 Convex operations per minute
+const recreateAppRateLimiter = new RateLimiter(10, 1200000);    // 10 recreations per 20 minutes (history browsing)
+const oauthCallbackRateLimiter = new RateLimiter(5, 300000);   // 5 OAuth callbacks per 5 minutes per IP
 
 // Cleanup every 5 minutes
 setInterval(() => {
     streamPromptRateLimiter.cleanup();
     componentRateLimiter.cleanup();
     convexRateLimiter.cleanup();
+    recreateAppRateLimiter.cleanup();
+    oauthCallbackRateLimiter.cleanup();
 }, 5 * 60 * 1000);
 
 module.exports = {
@@ -369,8 +433,11 @@ module.exports = {
     sanitizeComponentCode,
     validateConversationId,
     validatePrompt,
+    getClientIp,
     RateLimiter,
     streamPromptRateLimiter,
     componentRateLimiter,
-    convexRateLimiter
+    convexRateLimiter,
+    recreateAppRateLimiter,
+    oauthCallbackRateLimiter,
 };

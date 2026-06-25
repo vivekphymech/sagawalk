@@ -7,58 +7,53 @@ const getDB = () => admin.firestore();
 
 // ================================
 // PLAN DEFINITIONS (Single source of truth)
+// Amount is in paise (INR). Server always controls pricing.
 // ================================
 const PLANS = {
   prototype: {
     id: 'prototype',
     name: 'Prototype',
-    priceINR: 0, // Free
-    priceUSD: 0,
-    limits: {
-      maxApps: 1,         // Can build only 1 app
-      maxMessages: 1,     // Only 1 message (no follow-ups)
-    },
+    displayPrice: { monthly: 'Free', yearly: 'Free' },
+    priceINR: { monthly: 0, yearly: 0 },
+    razorpayPlanId: { monthly: null, yearly: null }, // Free plan — no Razorpay plan needed
+    limits: { maxApps: 1, maxMessages: 1 },
     features: [
       '1 AI-generated app',
       '1 prompt (no follow-ups)',
       'Basic preview',
-      'Community forums'
-    ]
+      'Community forums',
+    ],
   },
   production: {
     id: 'production',
     name: 'Production',
-    priceINR: 1000, // ₹2,499 in paise
-    priceUSD: 2900,   // $29 in cents (display only)
-    limits: {
-      maxApps: -1,        // Unlimited
-      maxMessages: -1,    // Unlimited
-    },
+    displayPrice: { monthly: '₹1,000/mo', yearly: '₹9,600/yr' },
+    priceINR: { monthly: 100000, yearly: 960000 }, // monthly=₹1000, yearly=₹9600 (20% off)
+    razorpayPlanId: { monthly: null, yearly: null }, // Populated by ensurePlansExist()
+    limits: { maxApps: -1, maxMessages: -1 },
     features: [
       'Unlimited generation',
       'Full code export (React/Expo)',
       'Priority processing queue',
       'Custom component library',
-      '1080p Preview'
-    ]
+      '1080p Preview',
+    ],
   },
   enterprise: {
     id: 'enterprise',
     name: 'Enterprise',
-    priceINR: 849900, // ₹8,499 in paise
-    priceUSD: 9900,   // $99 in cents (display only)
-    limits: {
-      maxApps: -1,        // Unlimited
-      maxMessages: -1,    // Unlimited
-    },
+    displayPrice: { monthly: '₹8,499/mo', yearly: '₹81,590/yr' },
+    priceINR: { monthly: 849900, yearly: 8159040 }, // yearly = 20% off
+    razorpayPlanId: { monthly: null, yearly: null }, // Populated by ensurePlansExist()
+    limits: { maxApps: -1, maxMessages: -1 },
     features: [
       'Everything in Production',
       'White-label solutions',
       'Dedicated support lane',
       'API Access',
-      'Custom model fine-tuning'
-    ]
-  }
+      'Custom model fine-tuning',
+    ],
+  },
 };
 
 // ================================
@@ -69,7 +64,9 @@ let razorpayInstance = null;
 function getRazorpay() {
   if (!razorpayInstance) {
     if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
-      throw new Error('Razorpay API keys not configured. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in .env');
+      throw new Error(
+        'Razorpay API keys not configured. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in .env'
+      );
     }
     razorpayInstance = new Razorpay({
       key_id: process.env.RAZORPAY_KEY_ID,
@@ -79,34 +76,80 @@ function getRazorpay() {
   return razorpayInstance;
 }
 
+// Timing-safe hex comparison
 function safeEqualHex(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string') {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  if (a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+  } catch {
     return false;
   }
-
-  if (!/^[a-f0-9]{64}$/i.test(a) || !/^[a-f0-9]{64}$/i.test(b)) {
-    return false;
-  }
-
-  return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
 }
 
-function buildPaidSubscription(planId, plan, metadata) {
-  const now = new Date();
-  const expiresAt = new Date(now);
-  expiresAt.setDate(expiresAt.getDate() + 30);
+// ================================
+// PLAN MANAGEMENT — Razorpay Plans
+// ================================
 
-  return {
-    subscription: {
-      planId,
-      planName: plan.name,
-      status: 'active',
-      ...metadata,
-      startedAt: admin.firestore.FieldValue.serverTimestamp(),
-      expiresAt: admin.firestore.Timestamp.fromDate(expiresAt),
-    },
-    expiresAt,
-  };
+/**
+ * Ensures Razorpay Plans exist for all paid plans (monthly + yearly).
+ * Stores plan IDs in Firestore so they persist across restarts.
+ * Called once on server startup.
+ */
+async function ensurePlansExist() {
+  if (!paymentService.isConfigured()) {
+    console.log('[Payment] Razorpay not configured — skipping plan setup');
+    return;
+  }
+
+  const db = getDB();
+  const razorpay = getRazorpay();
+  const plansDoc = await db.collection('system').doc('razorpay_plans').get();
+  const storedPlans = plansDoc.exists ? plansDoc.data() : {};
+
+  const updates = {};
+
+  for (const [planId, plan] of Object.entries(PLANS)) {
+    if (planId === 'prototype') continue; // Free plan — no Razorpay plan needed
+
+    for (const interval of ['monthly', 'yearly']) {
+      const key = `${planId}_${interval}`;
+      if (storedPlans[key]) {
+        // Already exists — load into memory
+        PLANS[planId].razorpayPlanId[interval] = storedPlans[key];
+        console.log(`[Payment] Loaded Razorpay plan: ${key} = ${storedPlans[key]}`);
+        continue;
+      }
+
+      // Create the plan in Razorpay
+      try {
+        const rzpPlan = await razorpay.plans.create({
+          period: interval === 'monthly' ? 'monthly' : 'yearly',
+          interval: 1,
+          item: {
+            name: `${plan.name} (${interval})`,
+            amount: plan.priceINR[interval],
+            currency: 'INR',
+            description: `${plan.name} subscription — billed ${interval}`,
+          },
+          notes: {
+            planId,
+            interval,
+          },
+        });
+
+        PLANS[planId].razorpayPlanId[interval] = rzpPlan.id;
+        updates[key] = rzpPlan.id;
+        console.log(`[Payment] ✅ Created Razorpay plan: ${key} = ${rzpPlan.id}`);
+      } catch (err) {
+        console.error(`[Payment] ❌ Failed to create Razorpay plan ${key}:`, err.message);
+      }
+    }
+  }
+
+  if (Object.keys(updates).length > 0) {
+    await db.collection('system').doc('razorpay_plans').set(updates, { merge: true });
+  }
 }
 
 // ================================
@@ -128,253 +171,650 @@ const paymentService = {
   },
 
   /**
-   * Create a Razorpay order for a subscription plan
-   * Amount is controlled server-side — the client only sends the planId.
+   * Get available plans (safe for frontend — no secret IDs)
    */
-  async createOrder(userId, planId) {
+  getPlans() {
+    return Object.values(PLANS).map((plan) => ({
+      id: plan.id,
+      name: plan.name,
+      displayPrice: plan.displayPrice,
+      priceINR: plan.priceINR,
+      features: plan.features,
+      isFree: plan.id === 'prototype',
+    }));
+  },
+
+  // ================================
+  // SUBSCRIPTION CREATION
+  // ================================
+
+  /**
+   * Create a Razorpay Subscription for a user.
+   * Returns subscription_id for client-side Razorpay checkout.
+   * Amount and plan are controlled server-side.
+   */
+  async createSubscription(userId, planId, interval = 'monthly') {
     const plan = PLANS[planId];
-    if (!plan) {
-      throw new Error(`Invalid plan: ${planId}`);
+    if (!plan) throw new Error(`Invalid plan: ${planId}`);
+    if (plan.id === 'prototype') throw new Error('Cannot create a subscription for the free plan');
+    if (!['monthly', 'yearly'].includes(interval)) throw new Error('Invalid interval');
+
+    // Ensure Razorpay plan IDs are loaded
+    if (!plan.razorpayPlanId[interval]) {
+      await ensurePlansExist();
     }
 
-    if (plan.priceINR === 0) {
-      throw new Error('Cannot create a payment order for a free plan');
+    const rzpPlanId = plan.razorpayPlanId[interval];
+    if (!rzpPlanId) {
+      throw new Error(`Razorpay plan not configured for ${planId} ${interval}`);
     }
 
     const razorpay = getRazorpay();
+    const db = getDB();
 
-    const options = {
-      amount: plan.priceINR, // Amount in paise (server-controlled)
-      currency: 'INR',
-      receipt: `rcpt_${userId.substring(0, 8)}_${Date.now()}`,
-      notes: {
-        userId: userId,
-        planId: planId,
-        planName: plan.name,
-      },
-    };
+    // Check if user already has an active subscription — prevent double-subscription
+    const userDoc = await db.collection('users').doc(userId).get();
+    if (userDoc.exists) {
+      const existing = userDoc.data().subscription;
+      if (
+        existing?.razorpaySubscriptionId &&
+        ['active', 'created', 'authenticated'].includes(existing?.status)
+      ) {
+        // If it's the same plan, return existing subscription ID
+        if (existing.planId === planId && existing.interval === interval) {
+          console.log(`[Payment] Returning existing subscription for user ${userId}`);
+          return {
+            subscriptionId: existing.razorpaySubscriptionId,
+            planName: plan.name,
+            amount: plan.priceINR[interval],
+            currency: 'INR',
+            keyId: this.getPublicKey(),
+          };
+        }
+      }
+    }
 
     try {
-      const order = await razorpay.orders.create(options);
-      console.log(`[Payment] Order created: ${order.id} for user ${userId}, plan: ${planId}`);
-
-      // Store the pending order in Firestore for audit trail
-      const db = getDB();
-      await db.collection('payment_orders').doc(order.id).set({
-        orderId: order.id,
-        userId: userId,
-        planId: planId,
-        amount: plan.priceINR,
-        currency: 'INR',
-        status: 'created',
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      const subscription = await razorpay.subscriptions.create({
+        plan_id: rzpPlanId,
+        customer_notify: 1, // Razorpay sends email receipts
+        quantity: 1,
+        total_count: interval === 'yearly' ? 12 : 120, // Up to 10 years of monthly / 12 yearly cycles
+        notes: {
+          userId,
+          planId,
+          interval,
+        },
       });
 
+      console.log(`[Payment] Subscription created: ${subscription.id} for user ${userId}`);
+
+      // Store pending subscription in Firestore
+      await db.collection('users').doc(userId).set(
+        {
+          subscription: {
+            planId,
+            planName: plan.name,
+            interval,
+            status: 'created',
+            razorpaySubscriptionId: subscription.id,
+            razorpayPlanId: rzpPlanId,
+            amount: plan.priceINR[interval],
+            currency: 'INR',
+            cancelAtCycleEnd: false,
+            startedAt: admin.firestore.FieldValue.serverTimestamp(),
+            currentPeriodEnd: null,
+          },
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
       return {
-        orderId: order.id,
-        amount: plan.priceINR,
-        currency: 'INR',
+        subscriptionId: subscription.id,
         planName: plan.name,
+        amount: plan.priceINR[interval],
+        currency: 'INR',
         keyId: this.getPublicKey(),
       };
     } catch (error) {
-      console.error('[Payment] Order creation failed:', error);
-      throw new Error('Failed to create payment order');
+      console.error('[Payment] Subscription creation failed:', error);
+      throw new Error('Failed to create subscription: ' + error.message);
     }
   },
 
   /**
-   * Verify payment signature using HMAC SHA256
-   * This is the critical security step — never trust the client alone.
+   * Verify the first payment signature after a user completes checkout.
+   * Called once after the Razorpay checkout modal closes successfully.
    */
-  verifyPaymentSignature(razorpayOrderId, razorpayPaymentId, razorpaySignature) {
+  async verifySubscriptionPayment(userId, razorpayPaymentId, razorpaySubscriptionId, razorpaySignature) {
     const secret = process.env.RAZORPAY_KEY_SECRET;
+    if (!secret) throw new Error('Razorpay secret not configured');
+
+    // Verify HMAC-SHA256 signature
+    const generatedSignature = crypto
+      .createHmac('sha256', secret)
+      .update(`${razorpayPaymentId}|${razorpaySubscriptionId}`)
+      .digest('hex');
+
+    if (!safeEqualHex(generatedSignature, razorpaySignature)) {
+      console.error(`[Payment] Invalid signature for subscription ${razorpaySubscriptionId}`);
+      throw new Error('Payment verification failed: invalid signature');
+    }
+
+    const db = getDB();
+    const userDoc = await db.collection('users').doc(userId).get();
+    if (!userDoc.exists) throw new Error('User not found');
+
+    const userData = userDoc.data();
+    const sub = userData.subscription;
+
+    if (!sub || sub.razorpaySubscriptionId !== razorpaySubscriptionId) {
+      throw new Error('Subscription mismatch — this payment does not belong to your account');
+    }
+
+    // Mark as authenticated (webhook will set it to 'active' on first charge)
+    await db.collection('users').doc(userId).update({
+      'subscription.status': 'authenticated',
+      'subscription.firstPaymentId': razorpayPaymentId,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    console.log(`[Payment] ✅ Subscription payment verified for user ${userId}, sub: ${razorpaySubscriptionId}`);
+
+    return {
+      success: true,
+      planId: sub.planId,
+      planName: sub.planName,
+      subscriptionId: razorpaySubscriptionId,
+    };
+  },
+
+  // ================================
+  // SUBSCRIPTION MANAGEMENT
+  // ================================
+
+  /**
+   * Cancel a subscription.
+   * If cancelAtCycleEnd=true: user keeps access until currentPeriodEnd, then it cancels.
+   * If cancelAtCycleEnd=false: cancels immediately (Razorpay default).
+   */
+  async cancelSubscription(userId, cancelAtCycleEnd = true) {
+    const db = getDB();
+    const userDoc = await db.collection('users').doc(userId).get();
+    if (!userDoc.exists) throw new Error('User not found');
+
+    const sub = userDoc.data().subscription;
+    if (!sub?.razorpaySubscriptionId) throw new Error('No active subscription found');
+    if (['cancelled', 'expired', 'completed'].includes(sub.status)) {
+      throw new Error('Subscription is already cancelled or expired');
+    }
+
+    const razorpay = getRazorpay();
+
+    try {
+      // cancel_at_cycle_end=true means "cancel at end of current billing period"
+      await razorpay.subscriptions.cancel(sub.razorpaySubscriptionId, cancelAtCycleEnd);
+
+      // Update Firestore immediately (webhook will confirm)
+      await db.collection('users').doc(userId).update({
+        'subscription.cancelAtCycleEnd': cancelAtCycleEnd,
+        'subscription.cancelledAt': admin.firestore.FieldValue.serverTimestamp(),
+        // Only set status to 'cancelled' if immediate; otherwise keep 'active' until webhook fires
+        ...(cancelAtCycleEnd ? {} : { 'subscription.status': 'cancelled' }),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
+      console.log(
+        `[Payment] ✅ Subscription ${sub.razorpaySubscriptionId} cancelled (atCycleEnd: ${cancelAtCycleEnd}) for user ${userId}`
+      );
+
+      return {
+        success: true,
+        cancelAtCycleEnd,
+        currentPeriodEnd: sub.currentPeriodEnd,
+      };
+    } catch (err) {
+      console.error('[Payment] Cancel subscription error:', err.message);
+      throw new Error('Failed to cancel subscription: ' + err.message);
+    }
+  },
+
+  /**
+   * Change a subscription plan (upgrade or downgrade).
+   * scheduleAt: 'now' (immediate) | 'cycle_end' (at next renewal)
+   */
+  async changeSubscriptionPlan(userId, newPlanId, newInterval = 'monthly', scheduleAt = 'cycle_end') {
+    const newPlan = PLANS[newPlanId];
+    if (!newPlan || newPlanId === 'prototype') throw new Error('Invalid target plan');
+    if (!['monthly', 'yearly'].includes(newInterval)) throw new Error('Invalid interval');
+    if (!['now', 'cycle_end'].includes(scheduleAt)) throw new Error('Invalid scheduleAt value');
+
+    // Ensure plan IDs are loaded
+    if (!newPlan.razorpayPlanId[newInterval]) await ensurePlansExist();
+
+    const newRzpPlanId = newPlan.razorpayPlanId[newInterval];
+    if (!newRzpPlanId) throw new Error(`Razorpay plan not configured for ${newPlanId} ${newInterval}`);
+
+    const db = getDB();
+    const userDoc = await db.collection('users').doc(userId).get();
+    if (!userDoc.exists) throw new Error('User not found');
+
+    const sub = userDoc.data().subscription;
+    if (!sub?.razorpaySubscriptionId) throw new Error('No active subscription found');
+    if (!['active', 'authenticated'].includes(sub.status)) {
+      throw new Error('Cannot change plan — subscription is not active');
+    }
+
+    const razorpay = getRazorpay();
+
+    try {
+      await razorpay.subscriptions.update(sub.razorpaySubscriptionId, {
+        plan_id: newRzpPlanId,
+        quantity: 1,
+        schedule_change_at: scheduleAt,
+      });
+
+      // Store the pending plan change (webhook confirms when it takes effect)
+      await db.collection('users').doc(userId).update({
+        'subscription.pendingPlanChange': {
+          planId: newPlanId,
+          planName: newPlan.name,
+          interval: newInterval,
+          scheduleAt,
+          requestedAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
+      console.log(
+        `[Payment] ✅ Plan change scheduled for user ${userId}: ${sub.planId} → ${newPlanId} (${scheduleAt})`
+      );
+
+      return {
+        success: true,
+        from: { planId: sub.planId, interval: sub.interval },
+        to: { planId: newPlanId, interval: newInterval },
+        scheduleAt,
+      };
+    } catch (err) {
+      console.error('[Payment] Plan change error:', err.message);
+      throw new Error('Failed to change plan: ' + err.message);
+    }
+  },
+
+  // ================================
+  // WEBHOOK PROCESSING
+  // ================================
+
+  /**
+   * Verify Razorpay webhook signature.
+   * rawBody must be the raw Buffer/string before JSON parsing.
+   */
+  verifyWebhookSignature(rawBody, signature) {
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
     if (!secret) {
+      console.error('[Webhook] RAZORPAY_WEBHOOK_SECRET not set!');
       return false;
     }
 
     const generatedSignature = crypto
       .createHmac('sha256', secret)
-      .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+      .update(rawBody)
       .digest('hex');
 
-    return safeEqualHex(generatedSignature, razorpaySignature);
-  },
-
-  async fetchAndValidateRazorpayPayment(razorpayOrderId, razorpayPaymentId, expectedOrder) {
-    const razorpay = getRazorpay();
-    const payment = await razorpay.payments.fetch(razorpayPaymentId);
-
-    if (!payment) {
-      throw new Error('Payment verification failed: payment not found');
-    }
-
-    if (payment.order_id !== razorpayOrderId) {
-      throw new Error('Payment verification failed: payment order mismatch');
-    }
-
-    if (payment.status !== 'captured') {
-      throw new Error('Payment verification failed: payment not captured');
-    }
-
-    if (Number(payment.amount) !== Number(expectedOrder.amount)) {
-      throw new Error('Payment verification failed: amount mismatch');
-    }
-
-    if (payment.currency !== expectedOrder.currency) {
-      throw new Error('Payment verification failed: currency mismatch');
-    }
-
-    return payment;
+    return safeEqualHex(generatedSignature, signature);
   },
 
   /**
-   * Process a verified payment — update user subscription in Firestore
+   * Process a verified Razorpay webhook event.
+   * This is the canonical state machine for subscription lifecycle.
+   * All state changes flow through here — never trust the client.
    */
-  async processVerifiedPayment(userId, razorpayOrderId, razorpayPaymentId, razorpaySignature) {
+  async processWebhookEvent(rawBody, signature) {
     // Step 1: Verify signature
-    const isValid = this.verifyPaymentSignature(razorpayOrderId, razorpayPaymentId, razorpaySignature);
-    if (!isValid) {
-      console.error(`[Payment] Invalid signature for order ${razorpayOrderId}`);
-      throw new Error('Payment verification failed: invalid signature');
+    if (!this.verifyWebhookSignature(rawBody, signature)) {
+      throw new Error('Invalid webhook signature');
     }
+
+    const event = JSON.parse(rawBody);
+    const eventId = event.id;
+    const eventType = event.event;
+
+    console.log(`[Webhook] Received event: ${eventType} (id: ${eventId})`);
 
     const db = getDB();
 
-    // Step 2: Retrieve the order from Firestore to get plan details
-    const orderDoc = await db.collection('payment_orders').doc(razorpayOrderId).get();
-    if (!orderDoc.exists) {
-      throw new Error('Order not found in our records');
+    // Step 2: Idempotency check — prevent duplicate processing
+    const eventRef = db.collection('webhook_events').doc(eventId);
+    const eventDoc = await eventRef.get();
+    if (eventDoc.exists) {
+      console.log(`[Webhook] Event ${eventId} already processed — skipping`);
+      return { alreadyProcessed: true };
     }
 
-    const orderData = orderDoc.data();
-
-    // Security: Verify the order belongs to the requesting user
-    if (orderData.userId !== userId) {
-      console.error(`[Payment] User mismatch: order belongs to ${orderData.userId}, request from ${userId}`);
-      throw new Error('Payment verification failed: user mismatch');
-    }
-
-    // Security: Check if this order has already been processed (idempotency)
-    if (orderData.status === 'paid') {
-      console.log(`[Payment] Order ${razorpayOrderId} already processed, returning existing subscription`);
-      return { success: true, planId: orderData.planId, alreadyProcessed: true };
-    }
-
-    const plan = PLANS[orderData.planId];
-    if (!plan || plan.priceINR === 0) {
-      throw new Error('Payment verification failed: invalid paid plan');
-    }
-
-    // Step 3: Confirm Razorpay's canonical payment state before granting access
-    await this.fetchAndValidateRazorpayPayment(razorpayOrderId, razorpayPaymentId, orderData);
-
-    // Step 4: Atomically mark the order paid and update the user's subscription
-    const orderRef = db.collection('payment_orders').doc(razorpayOrderId);
-    const userRef = db.collection('users').doc(userId);
-    const historyRef = db.collection('payment_history').doc(`${razorpayOrderId}_${razorpayPaymentId}`);
-    const { subscription, expiresAt } = buildPaidSubscription(orderData.planId, plan, {
-      paymentId: razorpayPaymentId,
-      orderId: razorpayOrderId,
-      amount: orderData.amount,
-      currency: orderData.currency,
+    // Step 3: Mark event as in-flight (prevent race conditions)
+    await eventRef.set({
+      eventId,
+      eventType,
+      processedAt: admin.firestore.FieldValue.serverTimestamp(),
+      status: 'processing',
     });
 
-    await db.runTransaction(async (transaction) => {
-      const freshOrderDoc = await transaction.get(orderRef);
-      if (!freshOrderDoc.exists) {
-        throw new Error('Order not found in our records');
+    try {
+      const payload = event.payload;
+
+      switch (eventType) {
+        case 'subscription.activated':
+        case 'subscription.authenticated':
+          await this._handleSubscriptionActivated(db, payload, eventType);
+          break;
+
+        case 'subscription.charged':
+          await this._handleSubscriptionCharged(db, payload);
+          break;
+
+        case 'subscription.cancelled':
+          await this._handleSubscriptionCancelled(db, payload);
+          break;
+
+        case 'subscription.completed':
+          await this._handleSubscriptionCompleted(db, payload);
+          break;
+
+        case 'subscription.halted':
+          await this._handleSubscriptionHalted(db, payload);
+          break;
+
+        case 'subscription.paused':
+          await this._handleSubscriptionPaused(db, payload);
+          break;
+
+        case 'subscription.resumed':
+          await this._handleSubscriptionResumed(db, payload);
+          break;
+
+        case 'subscription.updated':
+          await this._handleSubscriptionUpdated(db, payload);
+          break;
+
+        case 'payment.failed':
+          await this._handlePaymentFailed(db, payload);
+          break;
+
+        default:
+          console.log(`[Webhook] Unhandled event type: ${eventType}`);
       }
 
-      const freshOrderData = freshOrderDoc.data();
-      if (freshOrderData.userId !== userId) {
-        throw new Error('Payment verification failed: user mismatch');
-      }
+      // Mark event as successfully processed
+      await eventRef.update({ status: 'done' });
 
-      if (freshOrderData.status === 'paid') {
-        return;
-      }
+      return { processed: true, eventType };
+    } catch (err) {
+      console.error(`[Webhook] Error processing event ${eventId}:`, err.message);
+      await eventRef.update({ status: 'error', error: err.message });
+      throw err;
+    }
+  },
 
-      transaction.update(orderRef, {
-        status: 'paid',
-        paymentId: razorpayPaymentId,
-        signatureVerified: true,
-        paidAt: admin.firestore.FieldValue.serverTimestamp(),
+  // ================================
+  // WEBHOOK EVENT HANDLERS
+  // ================================
+
+  async _findUserBySubscriptionId(db, subscriptionId) {
+    const snapshot = await db
+      .collection('users')
+      .where('subscription.razorpaySubscriptionId', '==', subscriptionId)
+      .limit(1)
+      .get();
+    if (snapshot.empty) return null;
+    const doc = snapshot.docs[0];
+    return { userId: doc.id, data: doc.data() };
+  },
+
+  async _handleSubscriptionActivated(db, payload, eventType) {
+    const sub = payload?.subscription?.entity;
+    if (!sub) return;
+
+    const result = await this._findUserBySubscriptionId(db, sub.id);
+    if (!result) {
+      console.warn(`[Webhook] No user found for subscription ${sub.id}`);
+      return;
+    }
+
+    const { userId, data } = result;
+    const currentPeriodEnd = sub.current_end
+      ? admin.firestore.Timestamp.fromMillis(sub.current_end * 1000)
+      : null;
+    const currentPeriodStart = sub.current_start
+      ? admin.firestore.Timestamp.fromMillis(sub.current_start * 1000)
+      : null;
+
+    await db.collection('users').doc(userId).update({
+      'subscription.status': 'active',
+      'subscription.currentPeriodStart': currentPeriodStart,
+      'subscription.currentPeriodEnd': currentPeriodEnd,
+      'subscription.razorpayCustomerId': sub.customer_id || null,
+      'subscription.cancelAtCycleEnd': false,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    // Reset usage counters on activation (new subscription)
+    if (data.usage?.totalMessages > 0 || eventType === 'subscription.activated') {
+      await db.collection('users').doc(userId).update({
+        'usage.totalMessages': 0,
+        'usage.totalApps': 0,
       });
+    }
 
-      transaction.set(userRef, {
-        subscription,
-        usage: {
-          totalMessages: 0,
-          totalApps: 0,
-        },
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      }, { merge: true });
-
-      transaction.set(historyRef, {
-        userId: userId,
-        orderId: razorpayOrderId,
-        paymentId: razorpayPaymentId,
-        planId: orderData.planId,
-        planName: plan.name,
-        amount: orderData.amount,
-        currency: orderData.currency,
-        status: 'success',
-        timestamp: admin.firestore.FieldValue.serverTimestamp(),
-      }, { merge: false });
-    });
-
-    console.log(`[Payment] ✅ Payment verified and subscription activated for user ${userId}, plan: ${orderData.planId}`);
-
-    return {
-      success: true,
-      planId: orderData.planId,
-      planName: plan.name,
-      expiresAt: expiresAt.toISOString(),
-    };
+    console.log(`[Webhook] ✅ Subscription activated for user ${userId}`);
   },
 
-  /**
-   * Activate the free plan without resetting usage or downgrading a paid plan.
-   */
-  async activateFreePlan(userId) {
-    const db = getDB();
-    const userRef = db.collection('users').doc(userId);
-    const plan = PLANS.prototype;
+  async _handleSubscriptionCharged(db, payload) {
+    const sub = payload?.subscription?.entity;
+    const payment = payload?.payment?.entity;
+    if (!sub) return;
 
-    await db.runTransaction(async (transaction) => {
-      const userDoc = await transaction.get(userRef);
-      const userData = userDoc.exists ? userDoc.data() : {};
-      const currentSubscription = userData.subscription;
+    const result = await this._findUserBySubscriptionId(db, sub.id);
+    if (!result) {
+      console.warn(`[Webhook] No user found for subscription ${sub.id}`);
+      return;
+    }
 
-      if (currentSubscription?.status === 'active' && currentSubscription.planId !== 'prototype') {
-        throw new Error('A paid subscription is already active');
+    const { userId, data } = result;
+
+    const currentPeriodEnd = sub.current_end
+      ? admin.firestore.Timestamp.fromMillis(sub.current_end * 1000)
+      : null;
+    const currentPeriodStart = sub.current_start
+      ? admin.firestore.Timestamp.fromMillis(sub.current_start * 1000)
+      : null;
+
+    // Update subscription period and ensure status is active
+    await db.collection('users').doc(userId).update({
+      'subscription.status': 'active',
+      'subscription.currentPeriodStart': currentPeriodStart,
+      'subscription.currentPeriodEnd': currentPeriodEnd,
+      'subscription.cancelAtCycleEnd': sub.cancel_at_cycle_end || false,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    // Log to payment history
+    if (payment) {
+      const plan = Object.values(PLANS).find(
+        (p) => p.razorpayPlanId?.monthly === sub.plan_id || p.razorpayPlanId?.yearly === sub.plan_id
+      );
+
+      const historyId = `${sub.id}_${payment.id}`;
+      await db
+        .collection('payment_history')
+        .doc(historyId)
+        .set(
+          {
+            userId,
+            subscriptionId: sub.id,
+            paymentId: payment.id,
+            planId: data.subscription?.planId || 'unknown',
+            planName: data.subscription?.planName || 'Unknown',
+            amount: payment.amount,
+            currency: payment.currency || 'INR',
+            status: 'success',
+            billingPeriod: {
+              start: currentPeriodStart,
+              end: currentPeriodEnd,
+            },
+            timestamp: admin.firestore.FieldValue.serverTimestamp(),
+          },
+          { merge: false }
+        );
+    }
+
+    console.log(`[Webhook] ✅ Subscription charged & renewed for user ${userId}`);
+  },
+
+  async _handleSubscriptionCancelled(db, payload) {
+    const sub = payload?.subscription?.entity;
+    if (!sub) return;
+
+    const result = await this._findUserBySubscriptionId(db, sub.id);
+    if (!result) return;
+
+    const { userId, data } = result;
+    const currentPeriodEnd = data.subscription?.currentPeriodEnd;
+
+    await db.collection('users').doc(userId).update({
+      'subscription.status': 'cancelled',
+      'subscription.cancelledAt': admin.firestore.FieldValue.serverTimestamp(),
+      // Keep currentPeriodEnd so UI can show "access until [date]"
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    console.log(`[Webhook] ✅ Subscription cancelled for user ${userId} (access until period end)`);
+  },
+
+  async _handleSubscriptionCompleted(db, payload) {
+    const sub = payload?.subscription?.entity;
+    if (!sub) return;
+
+    const result = await this._findUserBySubscriptionId(db, sub.id);
+    if (!result) return;
+
+    const { userId } = result;
+    await db.collection('users').doc(userId).update({
+      'subscription.status': 'expired',
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    console.log(`[Webhook] ✅ Subscription completed/expired for user ${userId}`);
+  },
+
+  async _handleSubscriptionHalted(db, payload) {
+    // Halted = Razorpay has tried to charge multiple times and failed
+    const sub = payload?.subscription?.entity;
+    if (!sub) return;
+
+    const result = await this._findUserBySubscriptionId(db, sub.id);
+    if (!result) return;
+
+    const { userId } = result;
+    await db.collection('users').doc(userId).update({
+      'subscription.status': 'past_due',
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    console.log(`[Webhook] ⚠️ Subscription halted (past_due) for user ${userId}`);
+  },
+
+  async _handleSubscriptionPaused(db, payload) {
+    const sub = payload?.subscription?.entity;
+    if (!sub) return;
+
+    const result = await this._findUserBySubscriptionId(db, sub.id);
+    if (!result) return;
+
+    const { userId } = result;
+    await db.collection('users').doc(userId).update({
+      'subscription.status': 'paused',
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    console.log(`[Webhook] ✅ Subscription paused for user ${userId}`);
+  },
+
+  async _handleSubscriptionResumed(db, payload) {
+    const sub = payload?.subscription?.entity;
+    if (!sub) return;
+
+    const result = await this._findUserBySubscriptionId(db, sub.id);
+    if (!result) return;
+
+    const { userId } = result;
+    await db.collection('users').doc(userId).update({
+      'subscription.status': 'active',
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    console.log(`[Webhook] ✅ Subscription resumed for user ${userId}`);
+  },
+
+  async _handleSubscriptionUpdated(db, payload) {
+    // Plan change took effect
+    const sub = payload?.subscription?.entity;
+    if (!sub) return;
+
+    const result = await this._findUserBySubscriptionId(db, sub.id);
+    if (!result) return;
+
+    const { userId, data } = result;
+    const pending = data.subscription?.pendingPlanChange;
+    if (!pending) return;
+
+    // Confirm pending plan change
+    await db.collection('users').doc(userId).update({
+      'subscription.planId': pending.planId,
+      'subscription.planName': pending.planName,
+      'subscription.interval': pending.interval,
+      'subscription.pendingPlanChange': admin.firestore.FieldValue.delete(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    console.log(`[Webhook] ✅ Plan change confirmed for user ${userId}: → ${pending.planId}`);
+  },
+
+  async _handlePaymentFailed(db, payload) {
+    const payment = payload?.payment?.entity;
+    const sub = payload?.subscription?.entity;
+    if (!payment) return;
+
+    if (sub) {
+      const result = await this._findUserBySubscriptionId(db, sub.id);
+      if (result) {
+        const { userId } = result;
+
+        // Log failed payment
+        await db.collection('payment_history').add({
+          userId,
+          subscriptionId: sub.id,
+          paymentId: payment.id,
+          amount: payment.amount,
+          currency: payment.currency || 'INR',
+          status: 'failed',
+          failureReason: payment.error_description || 'Unknown',
+          timestamp: admin.firestore.FieldValue.serverTimestamp(),
+        });
+
+        console.log(`[Webhook] ⚠️ Payment failed for user ${userId}: ${payment.error_description}`);
       }
-
-      const existingUsage = userData.usage || {};
-      transaction.set(userRef, {
-        subscription: {
-          planId: 'prototype',
-          planName: plan.name,
-          status: 'active',
-          amount: 0,
-          currency: 'INR',
-          startedAt: currentSubscription?.startedAt || admin.firestore.FieldValue.serverTimestamp(),
-          expiresAt: admin.firestore.Timestamp.fromDate(new Date('2099-12-31')),
-        },
-        usage: {
-          totalMessages: existingUsage.totalMessages || 0,
-          totalApps: existingUsage.totalApps || 0,
-        },
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      }, { merge: true });
-    });
-
-    return { success: true, planId: 'prototype', planName: plan.name };
+    }
   },
 
+  // ================================
+  // SUBSCRIPTION STATUS & USAGE
+  // ================================
+
   /**
-   * Get user's current subscription status
+   * Get user's current subscription status.
+   * Used by requireActiveSubscription middleware and frontend.
    */
   async getSubscriptionStatus(userId) {
     const db = getDB();
@@ -387,66 +827,42 @@ const paymentService = {
     const userData = userDoc.data();
     const subscription = userData.subscription;
 
-    if (!subscription || subscription.status !== 'active') {
+    if (!subscription) {
       return { hasSubscription: false, plan: 'prototype' };
     }
 
-    // Check if subscription has expired
-    const expiresAt = subscription.expiresAt?.toDate?.() || new Date(0);
-    if (new Date() > expiresAt) {
-      // Mark as expired
-      await db.collection('users').doc(userId).update({
-        'subscription.status': 'expired',
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-      return { hasSubscription: false, plan: 'prototype', expired: true };
-    }
+    const status = subscription.status;
+
+    // Active statuses — user has access
+    const hasAccess = ['active', 'authenticated'].includes(status);
+
+    // Cancelled but still in period — user keeps access until period end
+    const isCancelledButActive =
+      status === 'cancelled' &&
+      subscription.cancelAtCycleEnd === true &&
+      subscription.currentPeriodEnd?.toDate?.() > new Date();
+
+    // Check if access via period end even for 'cancelled' status
+    const periodEnd = subscription.currentPeriodEnd?.toDate?.();
+    const periodEndValid = periodEnd && periodEnd > new Date();
+
+    const effectiveAccess = hasAccess || (status === 'cancelled' && periodEndValid) || (status === 'past_due' && periodEndValid);
 
     return {
-      hasSubscription: true,
-      plan: subscription.planId,
-      planName: subscription.planName,
-      expiresAt: expiresAt.toISOString(),
-      status: subscription.status,
+      hasSubscription: effectiveAccess,
+      plan: subscription.planId || 'prototype',
+      planName: subscription.planName || null,
+      interval: subscription.interval || null,
+      status,
+      currentPeriodEnd: periodEnd ? periodEnd.toISOString() : null,
+      cancelAtCycleEnd: subscription.cancelAtCycleEnd || false,
+      pendingPlanChange: subscription.pendingPlanChange || null,
+      razorpaySubscriptionId: subscription.razorpaySubscriptionId || null,
     };
   },
 
   /**
-   * Get payment history for a user
-   */
-  async getPaymentHistory(userId) {
-    const db = getDB();
-    const snapshot = await db.collection('payment_history')
-      .where('userId', '==', userId)
-      .orderBy('timestamp', 'desc')
-      .limit(20)
-      .get();
-
-    const history = [];
-    snapshot.forEach(doc => {
-      history.push({ id: doc.id, ...doc.data() });
-    });
-    return history;
-  },
-
-  /**
-   * Get plan details (safe for frontend)
-   */
-  getPlans() {
-    return Object.values(PLANS).map(plan => ({
-      id: plan.id,
-      name: plan.name,
-      priceINR: plan.priceINR,
-      priceDisplay: plan.priceINR === 0 
-        ? 'Free' 
-        : `₹${(plan.priceINR / 100).toLocaleString('en-IN')}`,
-      features: plan.features,
-    }));
-  },
-
-  /**
-   * Check if user has remaining usage within their plan limits
-   * Returns { allowed, reason, usage }
+   * Check if user has remaining usage within their plan limits.
    */
   async checkUsageLimits(userId) {
     const db = getDB();
@@ -458,8 +874,13 @@ const paymentService = {
 
     const userData = userDoc.data();
     const subscription = userData.subscription;
+    const status = subscription?.status;
+    const hasAccess =
+      ['active', 'authenticated'].includes(status) ||
+      (status === 'cancelled' && subscription?.currentPeriodEnd?.toDate?.() > new Date()) ||
+      (status === 'past_due' && subscription?.currentPeriodEnd?.toDate?.() > new Date());
 
-    if (!subscription || subscription.status !== 'active') {
+    if (!hasAccess) {
       return { allowed: false, reason: 'No active subscription. Please select a plan.', usage: null };
     }
 
@@ -468,15 +889,13 @@ const paymentService = {
       return { allowed: false, reason: 'Invalid plan. Please contact support.', usage: null };
     }
 
-    // Unlimited plans (-1) always allowed
+    // Unlimited plans
     if (plan.limits.maxMessages === -1) {
       return { allowed: true, reason: null, usage: { plan: subscription.planId, unlimited: true } };
     }
 
-    // Get current usage
     const usage = userData.usage || { totalMessages: 0, totalApps: 0 };
 
-    // Check message limit
     if (usage.totalMessages >= plan.limits.maxMessages) {
       return {
         allowed: false,
@@ -485,10 +904,8 @@ const paymentService = {
           plan: subscription.planId,
           totalMessages: usage.totalMessages,
           maxMessages: plan.limits.maxMessages,
-          totalApps: usage.totalApps,
-          maxApps: plan.limits.maxApps,
           limitReached: true,
-        }
+        },
       };
     }
 
@@ -502,7 +919,7 @@ const paymentService = {
         totalApps: usage.totalApps,
         maxApps: plan.limits.maxApps,
         remaining: plan.limits.maxMessages - usage.totalMessages,
-      }
+      },
     };
   },
 
@@ -515,13 +932,10 @@ const paymentService = {
       'usage.totalMessages': admin.firestore.FieldValue.increment(1),
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     };
-
     if (isNewApp) {
       updateData['usage.totalApps'] = admin.firestore.FieldValue.increment(1);
     }
-
     await db.collection('users').doc(userId).update(updateData);
-    console.log(`[Usage] Incremented usage for user ${userId} (newApp: ${isNewApp})`);
   },
 
   /**
@@ -546,9 +960,91 @@ const paymentService = {
       maxMessages: plan ? plan.limits.maxMessages : 1,
       maxApps: plan ? plan.limits.maxApps : 1,
       planId: subscription?.planId || 'none',
-      limitReached: plan && plan.limits.maxMessages !== -1 && (usage.totalMessages || 0) >= plan.limits.maxMessages,
+      limitReached:
+        plan &&
+        plan.limits.maxMessages !== -1 &&
+        (usage.totalMessages || 0) >= plan.limits.maxMessages,
     };
+  },
+
+  /**
+   * Get payment history for a user
+   */
+  async getPaymentHistory(userId) {
+    const db = getDB();
+    const snapshot = await db
+      .collection('payment_history')
+      .where('userId', '==', userId)
+      .orderBy('timestamp', 'desc')
+      .limit(20)
+      .get();
+
+    const history = [];
+    snapshot.forEach((doc) => {
+      const data = doc.data();
+      history.push({
+        id: doc.id,
+        ...data,
+        timestamp: data.timestamp?.toDate?.()?.toISOString() || null,
+        billingPeriod: data.billingPeriod
+          ? {
+              start: data.billingPeriod.start?.toDate?.()?.toISOString() || null,
+              end: data.billingPeriod.end?.toDate?.()?.toISOString() || null,
+            }
+          : null,
+      });
+    });
+    return history;
+  },
+
+  /**
+   * Activate the free plan for new users (no payment required).
+   */
+  async activateFreePlan(userId) {
+    const db = getDB();
+    const userRef = db.collection('users').doc(userId);
+    const plan = PLANS.prototype;
+
+    await db.runTransaction(async (transaction) => {
+      const userDoc = await transaction.get(userRef);
+      const userData = userDoc.exists ? userDoc.data() : {};
+      const currentSubscription = userData.subscription;
+
+      if (
+        currentSubscription?.status === 'active' &&
+        currentSubscription.planId !== 'prototype'
+      ) {
+        throw new Error('A paid subscription is already active');
+      }
+
+      const existingUsage = userData.usage || {};
+      transaction.set(
+        userRef,
+        {
+          subscription: {
+            planId: 'prototype',
+            planName: plan.name,
+            interval: null,
+            status: 'active',
+            razorpaySubscriptionId: null,
+            amount: 0,
+            currency: 'INR',
+            cancelAtCycleEnd: false,
+            startedAt: currentSubscription?.startedAt || admin.firestore.FieldValue.serverTimestamp(),
+            currentPeriodEnd: admin.firestore.Timestamp.fromDate(new Date('2099-12-31')),
+          },
+          usage: {
+            totalMessages: existingUsage.totalMessages || 0,
+            totalApps: existingUsage.totalApps || 0,
+          },
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    });
+
+    return { success: true, planId: 'prototype', planName: plan.name };
   },
 };
 
-module.exports = { paymentService, PLANS };
+module.exports = { paymentService, PLANS, ensurePlansExist };

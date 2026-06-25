@@ -299,7 +299,7 @@ export const GenerationProvider = ({ children }) => {
         const currentMsg = messagesRef.current.find(msg => msg.id === assistantMessageId);
         if (!currentMsg) return;
 
-        const cleanResponse = currentMsg.text || '';
+        const cleanResponse = (currentMsg.text || '') + (currentMsg.conclusionText ? `\n\n${currentMsg.conclusionText}` : '');
         messageService.addMessage(conversationIdToUse, {
           role: 'assistant',
           content: cleanResponse,
@@ -338,11 +338,16 @@ export const GenerationProvider = ({ children }) => {
           // Use model-streamed conclusion if available; otherwise a clean generic fallback
           let finalConclusion = msg.conclusionText || '';
           if (!finalConclusion) {
-            const files = data.appSummary?.files || 0;
-            const hasConvex = !!data.convexUrl;
-            finalConclusion = files > 0
-              ? `Generated ${files} file${files === 1 ? '' : 's'}${hasConvex ? ' with Convex backend' : ''}. Your app is ready!`
-              : 'Your app is ready!';
+            if (data.message && data.message.includes('Auto-healed')) {
+              finalConclusion = data.message;
+            } else {
+              const files = data.appSummary?.files || 0;
+              const convexFiles = data.appSummary?.convexFiles || 0;
+              const hasConvex = convexFiles > 0;
+              finalConclusion = files > 0
+                ? `Generated ${files} file${files === 1 ? '' : 's'}${hasConvex ? ' with Convex backend' : ''}. Your app is ready!`
+                : 'Your app is ready!';
+            }
           }
 
           return {
@@ -386,7 +391,8 @@ export const GenerationProvider = ({ children }) => {
                           selfHealingDetails: null,
                           selfHealingActiveFile: null,
                           statusMessage: null,
-                          isStatus: false
+                          isStatus: false,
+                          conclusionText: ''
                         }
                       : msg
                   ));

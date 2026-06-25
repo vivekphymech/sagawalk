@@ -1,14 +1,14 @@
-I'll build CalorieTrack as a Convex-backed calorie tracking app with auth, daily dashboard, history, profile, and meal logging.
+I’ll build DocTasks, a secure clinical productivity app for doctors with authenticated task, patient, appointment, checklist, dashboard, and profile workflows.
 
-<sagawalkArtifact type="shell">
-npx expo install expo-font expo-linear-gradient expo-haptics expo-blur react-native-chart-kit
+<sagawalkArtifact type="shell" filePath="install-dependencies">
+npx expo install expo-font expo-linear-gradient expo-haptics expo-blur expo-secure-store
 </sagawalkArtifact>
 
 <sagawalkArtifact type="file" filePath="app.json">
 {
   "expo": {
-    "name": "CalorieTrack",
-    "slug": "calorie-track",
+    "name": "DocTasks",
+    "slug": "doc-tasks",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/logo.png",
@@ -37,7 +37,43 @@ npx expo install expo-font expo-linear-gradient expo-haptics expo-blur react-nat
 }
 </sagawalkArtifact>
 
+<sagawalkArtifact type="folder" filePath="assets"/>
+
 <sagawalkArtifact type="folder" filePath="convex"/>
+
+<sagawalkArtifact type="folder" filePath="app/components"/>
+
+<sagawalkArtifact type="folder" filePath="app/navigation"/>
+
+<sagawalkArtifact type="folder" filePath="app/screens"/>
+
+<sagawalkArtifact type="folder" filePath="app/types"/>
+
+<sagawalkArtifact type="folder" filePath="app/utils"/>
+
+<sagawalkArtifact type="shell" filePath="create-logo">
+mkdir -p assets
+python3 - <<'PY'
+import struct, zlib
+w = h = 512
+def chunk(t, d):
+    return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+raw = b''
+for y in range(h):
+    for x in range(w):
+        in_cross = (210 <= x < 302 and 120 <= y < 392) or (120 <= x < 392 and 210 <= y < 302)
+        in_round = 120 <= x < 392 and 120 <= y < 392
+        if in_cross:
+            r, g, b = 20, 184, 166
+        elif in_round:
+            r, g, b = 255, 255, 255
+        else:
+            r, g, b = 14, 165, 233
+        raw += b'\x00' + bytes([r, g, b])
+png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b'')
+open('assets/logo.png', 'wb').write(png)
+PY
+</sagawalkArtifact>
 
 <sagawalkArtifact type="file" filePath="convex/tsconfig.json">
 {
@@ -66,26 +102,89 @@ export default defineSchema({
 
   profiles: defineTable({
     userId: v.id("users"),
-    displayName: v.string(),
-    email: v.optional(v.string()),
-    dailyCalorieGoal: v.optional(v.number()),
+    authId: v.string(),
+    fullName: v.string(),
+    email: v.string(),
+    specialty: v.string(),
+    clinicName: v.optional(v.string()),
+    avatarUrl: v.optional(v.string()),
     createdAt: v.number(),
-    updatedAt: v.optional(v.number()),
-  })
-    .index("by_user", ["userId"]),
-
-  meals: defineTable({
-    userId: v.id("users"),
-    name: v.string(),
-    calories: v.number(),
-    protein: v.optional(v.number()),
-    carbs: v.optional(v.number()),
-    fat: v.optional(v.number()),
-    mealType: v.string(),
-    consumedAt: v.number(),
+    updatedAt: v.number(),
   })
     .index("by_user", ["userId"])
-    .index("by_user_and_date", ["userId", "consumedAt"]),
+    .index("by_authId", ["authId"])
+    .index("by_email", ["email"]),
+
+  patients: defineTable({
+    userId: v.id("users"),
+    doctorId: v.id("profiles"),
+    firstName: v.string(),
+    lastName: v.string(),
+    dateOfBirth: v.optional(v.string()),
+    medicalRecordNumber: v.optional(v.string()),
+    diagnosisSummary: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    status: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_doctorId", ["doctorId"])
+    .index("by_doctorId_status", ["doctorId", "status"]),
+
+  tasks: defineTable({
+    userId: v.id("users"),
+    doctorId: v.id("profiles"),
+    patientId: v.optional(v.id("patients")),
+    title: v.string(),
+    description: v.optional(v.string()),
+    priority: v.string(),
+    status: v.string(),
+    dueDate: v.number(),
+    dueTime: v.optional(v.string()),
+    completed: v.boolean(),
+    completedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_doctorId", ["doctorId"])
+    .index("by_doctorId_status", ["doctorId", "status"])
+    .index("by_doctorId_dueDate", ["doctorId", "dueDate"])
+    .index("by_patientId", ["patientId"]),
+
+  appointments: defineTable({
+    userId: v.id("users"),
+    doctorId: v.id("profiles"),
+    patientId: v.optional(v.id("patients")),
+    title: v.string(),
+    appointmentType: v.optional(v.string()),
+    location: v.optional(v.string()),
+    startTime: v.number(),
+    endTime: v.number(),
+    notes: v.optional(v.string()),
+    status: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_doctorId", ["doctorId"])
+    .index("by_doctorId_startTime", ["doctorId", "startTime"])
+    .index("by_patientId", ["patientId"]),
+
+  taskChecklist: defineTable({
+    userId: v.id("users"),
+    doctorId: v.id("profiles"),
+    taskId: v.id("tasks"),
+    label: v.string(),
+    completed: v.boolean(),
+    order: v.number(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_taskId", ["taskId"])
+    .index("by_taskId_order", ["taskId", "order"]),
 });
 </sagawalkArtifact>
 
@@ -107,30 +206,30 @@ import { ConvexError } from "convex/values";
 
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
-const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const { auth, signIn, signOut, store } = convexAuth({
   providers: [
     Password({
       validatePasswordRequirements: (password: string) => {
         if (password.length < MIN_PASSWORD_LENGTH) {
-          throw new ConvexError(
-            `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`
-          );
+          throw new ConvexError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
         }
         if (password.length > MAX_PASSWORD_LENGTH) {
           throw new ConvexError("Password is too long.");
         }
       },
       profile(params) {
-        const email = params.email as string;
-        const normalized = email.trim().toLowerCase();
-        if (!EMAIL_REGEX.test(normalized)) {
+        const email = String(params.email ?? "");
+        const normalizedEmail = email.trim().toLowerCase();
+
+        if (!EMAIL_REGEX.test(normalizedEmail)) {
           throw new ConvexError("Please enter a valid email address.");
         }
+
         return {
-          email: normalized,
-          name: params.name as string | undefined,
+          email: normalizedEmail,
+          name: params.name ? String(params.name).trim() : undefined,
         } as any;
       },
     }),
@@ -143,39 +242,90 @@ import { httpRouter } from "convex/server";
 import { auth } from "./auth";
 
 const http = httpRouter();
+
 auth.addHttpRoutes(http);
+
 export default http;
 </sagawalkArtifact>
 
 <sagawalkArtifact type="file" filePath="convex/seedData.ts">
 import { MutationCtx } from "./_generated/server";
+import { Id } from "./_generated/dataModel";
 
-export const seedMeals = [
-  { name: "Oatmeal & Berries", calories: 320, protein: 12, carbs: 58, fat: 6, mealType: "breakfast" },
-  { name: "Grilled Chicken Salad", calories: 450, protein: 42, carbs: 18, fat: 22, mealType: "lunch" },
-  { name: "Greek Yogurt", calories: 150, protein: 15, carbs: 10, fat: 0, mealType: "snack" },
-  { name: "Salmon & Rice", calories: 620, protein: 38, carbs: 55, fat: 24, mealType: "dinner" },
-  { name: "Apple & Almonds", calories: 180, protein: 5, carbs: 22, fat: 9, mealType: "snack" },
-  { name: "Veggie Omelette", calories: 280, protein: 20, carbs: 6, fat: 18, mealType: "breakfast" },
-];
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-export async function runSeedHelper(ctx: MutationCtx, userId: string) {
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+export async function runSeedHelper(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  doctorId: Id<"profiles">,
+) {
+  const now = Date.now();
 
-  for (let i = 0; i < seedMeals.length; i++) {
-    const meal = seedMeals[i];
-    await ctx.db.insert("meals", {
-      userId,
-      name: meal.name,
-      calories: meal.calories,
-      protein: meal.protein,
-      carbs: meal.carbs,
-      fat: meal.fat,
-      mealType: meal.mealType,
-      consumedAt: startOfToday + i * 60 * 60 * 1000,
-    });
-  }
+  const patientId = await ctx.db.insert("patients", {
+    userId,
+    doctorId,
+    firstName: "Sample",
+    lastName: "Patient",
+    dateOfBirth: "1978-04-12",
+    medicalRecordNumber: "MRN-1001",
+    diagnosisSummary: "Stable hypertension and seasonal allergy follow-up.",
+    notes: "Seed record for first-time clinical workspace setup.",
+    status: "active",
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const taskId = await ctx.db.insert("tasks", {
+    userId,
+    doctorId,
+    patientId,
+    title: "Review morning lab panel",
+    description: "Check critical values, flag abnormalities, and document follow-up instructions.",
+    priority: "high",
+    status: "pending",
+    dueDate: now + MS_PER_DAY,
+    dueTime: "09:30",
+    completed: false,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  await ctx.db.insert("taskChecklist", {
+    userId,
+    doctorId,
+    taskId,
+    label: "Check critical values",
+    completed: false,
+    order: 1,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  await ctx.db.insert("taskChecklist", {
+    userId,
+    doctorId,
+    taskId,
+    label: "Document patient-facing plan",
+    completed: false,
+    order: 2,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  await ctx.db.insert("appointments", {
+    userId,
+    doctorId,
+    patientId,
+    title: "Follow-up visit",
+    appointmentType: "Follow-up",
+    location: "Clinic Room 3",
+    startTime: now + MS_PER_DAY * 2 + 9 * 60 * 60 * 1000,
+    endTime: now + MS_PER_DAY * 2 + 10 * 60 * 60 * 1000,
+    notes: "Review symptoms, medication tolerance, and next steps.",
+    status: "scheduled",
+    createdAt: now,
+    updatedAt: now,
+  });
 }
 </sagawalkArtifact>
 
@@ -187,38 +337,65 @@ import { ConvexError } from "convex/values";
 import { runSeedHelper } from "./seedData";
 
 const MAX_DISPLAY_NAME_LENGTH = 60;
-const MAX_DAILY_GOAL = 20000;
+const MAX_BIO_LENGTH = 300;
+const MAX_AVATAR_URL_LENGTH = 500;
+const MAX_CLINIC_NAME_LENGTH = 80;
+const MAX_SPECIALTY_LENGTH = 80;
 
 export const storeUser = mutation({
-  args: {},
-  handler: async (ctx) => {
+  args: {
+    specialty: v.optional(v.string()),
+    clinicName: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) return null;
 
     const user = await ctx.db.get(userId);
-    if (user === null) return null;
+    if (!user) return null;
 
     const existingProfile = await ctx.db
       .query("profiles")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .unique();
 
-    if (existingProfile === null) {
+    if (!existingProfile) {
       await ctx.db.insert("profiles", {
         userId,
-        displayName: (user.name ?? "Anonymous").slice(0, MAX_DISPLAY_NAME_LENGTH),
-        email: user.email,
-        dailyCalorieGoal: 2000,
+        authId: String(userId),
+        fullName: (user.name ?? "Doctor").slice(0, MAX_DISPLAY_NAME_LENGTH),
+        email: user.email ?? "",
+        specialty: (args.specialty?.trim() || "General Practice").slice(0, MAX_SPECIALTY_LENGTH),
+        clinicName: args.clinicName?.trim().slice(0, MAX_CLINIC_NAME_LENGTH),
         createdAt: Date.now(),
+        updatedAt: Date.now(),
       });
-
-      const existingMeal = await ctx.db
-        .query("meals")
-        .withIndex("by_user", (q) => q.eq("userId", userId))
-        .first();
-      if (existingMeal === null) {
-        await runSeedHelper(ctx, userId);
+    } else {
+      const patch: Record<string, unknown> = { updatedAt: Date.now() };
+      if (!existingProfile.authId) patch.authId = String(userId);
+      if (args.specialty !== undefined) {
+        patch.specialty = args.specialty.trim().slice(0, MAX_SPECIALTY_LENGTH) || existingProfile.specialty;
       }
+      if (args.clinicName !== undefined) {
+        patch.clinicName = args.clinicName.trim().slice(0, MAX_CLINIC_NAME_LENGTH) || undefined;
+      }
+      await ctx.db.patch(existingProfile._id, patch);
+    }
+
+    const profileDoc = await ctx.db
+      .query("profiles")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .unique();
+
+    if (!profileDoc) return userId;
+
+    const existingTask = await ctx.db
+      .query("tasks")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .first();
+
+    if (existingTask === null) {
+      await runSeedHelper(ctx, userId, profileDoc._id);
     }
 
     return userId;
@@ -238,17 +415,36 @@ export const getMe = query({
   },
 });
 
-export const updateGoal = mutation({
+export const updateProfile = mutation({
   args: {
-    dailyCalorieGoal: v.number(),
+    displayName: v.string(),
+    specialty: v.string(),
+    clinicName: v.optional(v.string()),
+    avatarUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new ConvexError("Not authenticated");
 
-    const goal = Number(args.dailyCalorieGoal);
-    if (Number.isNaN(goal) || goal < 500 || goal > MAX_DAILY_GOAL) {
-      throw new ConvexError("Please enter a realistic daily calorie goal (500–20000).");
+    const displayName = args.displayName.trim();
+    const specialty = args.specialty.trim();
+
+    if (!displayName) throw new ConvexError("Display name cannot be empty.");
+    if (!specialty) throw new ConvexError("Specialty cannot be empty.");
+    if (displayName.length > MAX_DISPLAY_NAME_LENGTH) {
+      throw new ConvexError(`Display name must be ${MAX_DISPLAY_NAME_LENGTH} characters or fewer.`);
+    }
+    if (specialty.length > MAX_SPECIALTY_LENGTH) {
+      throw new ConvexError(`Specialty must be ${MAX_SPECIALTY_LENGTH} characters or fewer.`);
+    }
+    if (args.clinicName !== undefined && args.clinicName.length > MAX_CLINIC_NAME_LENGTH) {
+      throw new ConvexError(`Clinic name must be ${MAX_CLINIC_NAME_LENGTH} characters or fewer.`);
+    }
+    if (args.avatarUrl !== undefined && args.avatarUrl.length > MAX_AVATAR_URL_LENGTH) {
+      throw new ConvexError("Avatar URL is too long.");
+    }
+    if (args.bio !== undefined && args.bio.length > MAX_BIO_LENGTH) {
+      throw new ConvexError(`Bio must be ${MAX_BIO_LENGTH} characters or fewer.`);
     }
 
     const profile = await ctx.db
@@ -256,214 +452,1942 @@ export const updateGoal = mutation({
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .unique();
 
-    if (!profile) throw new ConvexError("Profile not found");
+    if (!profile) throw new ConvexError("Profile not found.");
 
-    await ctx.db.patch(profile._id, {
-      dailyCalorieGoal: goal,
+    const patch: Record<string, unknown> = {
+      fullName: displayName,
+      specialty,
       updatedAt: Date.now(),
-    });
+    };
 
+    if (args.clinicName !== undefined) {
+      patch.clinicName = args.clinicName.trim() || undefined;
+    }
+    if (args.avatarUrl !== undefined) {
+      patch.avatarUrl = args.avatarUrl;
+    }
+
+    await ctx.db.patch(profile._id, patch);
     return profile._id;
   },
 });
 </sagawalkArtifact>
 
-<sagawalkArtifact type="file" filePath="convex/meals.ts">
+<sagawalkArtifact type="file" filePath="convex/profiles.ts">
 import { mutation, query } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import { ConvexError } from "convex/values";
 
-const MAX_NAME_LENGTH = 120;
-const MAX_ITEMS_PER_USER = 2000;
+const MAX_DISPLAY_NAME_LENGTH = 60;
+const MAX_SPECIALTY_LENGTH = 80;
+const MAX_CLINIC_NAME_LENGTH = 80;
+const MAX_AVATAR_URL_LENGTH = 500;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function getStartAndEndOfDay(timestamp: number) {
-  const date = new Date(timestamp);
-  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  const end = start + 24 * 60 * 60 * 1000 - 1;
-  return { start, end };
+async function getProfileByUserId(ctx: any, userId: any) {
+  return await ctx.db
+    .query("profiles")
+    .withIndex("by_user", (q: any) => q.eq("userId", userId))
+    .unique();
 }
 
-export const todaysMeals = query({
+export const byAuthId = query({
   args: {},
   handler: async (ctx) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) return null;
 
-    const { start, end } = getStartAndEndOfDay(Date.now());
-    return await ctx.db
-      .query("meals")
-      .withIndex("by_user_and_date", (q) =>
-        q.eq("userId", userId).gte("consumedAt", start).lte("consumedAt", end)
-      )
-      .order("desc")
-      .take(100);
+    return await getProfileByUserId(ctx, userId);
   },
 });
 
-export const mealsByDate = query({
+export const createProfile = mutation({
   args: {
-    date: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) return null;
-
-    const timestamp = args.date ?? Date.now();
-    const { start, end } = getStartAndEndOfDay(timestamp);
-    return await ctx.db
-      .query("meals")
-      .withIndex("by_user_and_date", (q) =>
-        q.eq("userId", userId).gte("consumedAt", start).lte("consumedAt", end)
-      )
-      .order("desc")
-      .take(100);
-  },
-});
-
-export const weeklySummary = query({
-  args: {},
-  handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) return null;
-
-    const profile = await ctx.db
-      .query("profiles")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .unique();
-
-    const goal = profile?.dailyCalorieGoal ?? 2000;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const start = today.getTime() - 6 * 24 * 60 * 60 * 1000;
-
-    const meals = await ctx.db
-      .query("meals")
-      .withIndex("by_user_and_date", (q) =>
-        q.eq("userId", userId).gte("consumedAt", start)
-      )
-      .take(500);
-
-    const buckets: Record<string, number> = {};
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(start + i * 24 * 60 * 60 * 1000);
-      const key = `${d.getMonth() + 1}/${d.getDate()}`;
-      buckets[key] = 0;
-    }
-
-    for (const meal of meals) {
-      const d = new Date(meal.consumedAt);
-      const key = `${d.getMonth() + 1}/${d.getDate()}`;
-      if (key in buckets) {
-        buckets[key] += meal.calories;
-      }
-    }
-
-    return {
-      goal,
-      labels: Object.keys(buckets),
-      values: Object.values(buckets),
-    };
-  },
-});
-
-export const addMeal = mutation({
-  args: {
-    name: v.string(),
-    calories: v.number(),
-    protein: v.optional(v.number()),
-    carbs: v.optional(v.number()),
-    fat: v.optional(v.number()),
-    mealType: v.string(),
-    consumedAt: v.optional(v.number()),
+    fullName: v.string(),
+    email: v.string(),
+    specialty: v.string(),
+    clinicName: v.optional(v.string()),
+    avatarUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new ConvexError("Not authenticated");
 
-    const name = args.name.trim();
-    if (name.length === 0) throw new ConvexError("Meal name cannot be empty");
-    if (name.length > MAX_NAME_LENGTH) {
-      throw new ConvexError(`Meal name must be ${MAX_NAME_LENGTH} characters or fewer`);
+    const fullName = args.fullName.trim();
+    const email = args.email.trim().toLowerCase();
+    const specialty = args.specialty.trim();
+
+    if (!fullName) throw new ConvexError("Full name cannot be empty.");
+    if (!email || !EMAIL_REGEX.test(email)) throw new ConvexError("Please enter a valid email address.");
+    if (!specialty) throw new ConvexError("Specialty cannot be empty.");
+    if (fullName.length > MAX_DISPLAY_NAME_LENGTH) {
+      throw new ConvexError(`Full name must be ${MAX_DISPLAY_NAME_LENGTH} characters or fewer.`);
+    }
+    if (specialty.length > MAX_SPECIALTY_LENGTH) {
+      throw new ConvexError(`Specialty must be ${MAX_SPECIALTY_LENGTH} characters or fewer.`);
+    }
+    if (args.clinicName !== undefined && args.clinicName.length > MAX_CLINIC_NAME_LENGTH) {
+      throw new ConvexError(`Clinic name must be ${MAX_CLINIC_NAME_LENGTH} characters or fewer.`);
+    }
+    if (args.avatarUrl !== undefined && args.avatarUrl.length > MAX_AVATAR_URL_LENGTH) {
+      throw new ConvexError("Avatar URL is too long.");
     }
 
-    const calories = Number(args.calories);
-    if (Number.isNaN(calories) || calories <= 0 || calories > 20000) {
-      throw new ConvexError("Please enter a valid calorie amount.");
+    const existingProfile = await getProfileByUserId(ctx, userId);
+    if (existingProfile) {
+      const patch: Record<string, unknown> = {
+        fullName,
+        email,
+        specialty,
+        updatedAt: Date.now(),
+      };
+      if (args.clinicName !== undefined) patch.clinicName = args.clinicName.trim() || undefined;
+      if (args.avatarUrl !== undefined) patch.avatarUrl = args.avatarUrl;
+      await ctx.db.patch(existingProfile._id, patch);
+      return existingProfile._id;
     }
 
-    const protein = args.protein !== undefined ? Number(args.protein) : undefined;
-    const carbs = args.carbs !== undefined ? Number(args.carbs) : undefined;
-    const fat = args.fat !== undefined ? Number(args.fat) : undefined;
-
-    for (const [label, value] of [
-      ["Protein", protein],
-      ["Carbs", carbs],
-      ["Fat", fat],
-    ] as const) {
-      if (value !== undefined && (Number.isNaN(value) || value < 0 || value > 1000)) {
-        throw new ConvexError(`${label} must be between 0 and 1000g.`);
-      }
-    }
-
-    const validMealTypes = ["breakfast", "lunch", "dinner", "snack"];
-    const mealType = args.mealType.trim().toLowerCase();
-    if (!validMealTypes.includes(mealType)) {
-      throw new ConvexError("Please select a valid meal type.");
-    }
-
-    const existingCount = await ctx.db
-      .query("meals")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
-    if (existingCount.length >= MAX_ITEMS_PER_USER) {
-      throw new ConvexError(`You have reached the maximum of ${MAX_ITEMS_PER_USER} meals.`);
-    }
-
-    const id = await ctx.db.insert("meals", {
+    return await ctx.db.insert("profiles", {
       userId,
-      name,
-      calories,
-      protein,
-      carbs,
-      fat,
-      mealType,
-      consumedAt: args.consumedAt ?? Date.now(),
+      authId: String(userId),
+      fullName,
+      email,
+      specialty,
+      clinicName: args.clinicName?.trim() || undefined,
+      avatarUrl: args.avatarUrl,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
     });
-
-    return id;
   },
 });
 
-export const deleteMeal = mutation({
+export const updateProfile = mutation({
   args: {
-    id: v.id("meals"),
+    displayName: v.string(),
+    specialty: v.string(),
+    clinicName: v.optional(v.string()),
+    avatarUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new ConvexError("Not authenticated");
 
-    const meal = await ctx.db.get(args.id);
-    if (!meal || meal.userId !== userId) throw new ConvexError("Not found");
+    const displayName = args.displayName.trim();
+    const specialty = args.specialty.trim();
 
-    await ctx.db.delete(args.id);
+    if (!displayName) throw new ConvexError("Full name cannot be empty.");
+    if (!specialty) throw new ConvexError("Specialty cannot be empty.");
+    if (displayName.length > MAX_DISPLAY_NAME_LENGTH) {
+      throw new ConvexError(`Full name must be ${MAX_DISPLAY_NAME_LENGTH} characters or fewer.`);
+    }
+    if (specialty.length > MAX_SPECIALTY_LENGTH) {
+      throw new ConvexError(`Specialty must be ${MAX_SPECIALTY_LENGTH} characters or fewer.`);
+    }
+    if (args.clinicName !== undefined && args.clinicName.length > MAX_CLINIC_NAME_LENGTH) {
+      throw new ConvexError(`Clinic name must be ${MAX_CLINIC_NAME_LENGTH} characters or fewer.`);
+    }
+    if (args.avatarUrl !== undefined && args.avatarUrl.length > MAX_AVATAR_URL_LENGTH) {
+      throw new ConvexError("Avatar URL is too long.");
+    }
+
+    const profile = await getProfileByUserId(ctx, userId);
+    if (!profile) throw new ConvexError("Profile not found.");
+
+    const patch: Record<string, unknown> = {
+      fullName: displayName,
+      specialty,
+      updatedAt: Date.now(),
+    };
+
+    if (args.clinicName !== undefined) {
+      patch.clinicName = args.clinicName.trim() || undefined;
+    }
+    if (args.avatarUrl !== undefined) {
+      patch.avatarUrl = args.avatarUrl;
+    }
+
+    await ctx.db.patch(profile._id, patch);
+    return profile._id;
   },
 });
 </sagawalkArtifact>
 
-<sagawalkArtifact type="folder" filePath="app/components"/>
+<sagawalkArtifact type="file" filePath="convex/patients.ts">
+import { mutation, query } from "./_generated/server";
+import { getAuthUserId } from "@convex-dev/auth/server";
+import { v } from "convex/values";
+import { ConvexError } from "convex/values";
+
+const MAX_FIRST_NAME_LENGTH = 60;
+const MAX_LAST_NAME_LENGTH = 60;
+const MAX_MRN_LENGTH = 60;
+const MAX_SUMMARY_LENGTH = 1000;
+const MAX_NOTES_LENGTH = 1500;
+const MAX_PATIENTS_PER_DOCTOR = 500;
+const VALID_STATUSES = new Set(["active", "follow-up", "discharged", "archived"]);
+
+async function getDoctorProfile(ctx: any, userId: any) {
+  const profile = await ctx.db
+    .query("profiles")
+    .withIndex("by_user", (q: any) => q.eq("userId", userId))
+    .unique();
+
+  if (!profile) throw new ConvexError("Profile not found.");
+  return profile;
+}
+
+function validateStatus(status: string) {
+  if (!VALID_STATUSES.has(status)) {
+    throw new ConvexError("Please choose a valid patient status.");
+  }
+}
+
+export const listByDoctor = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+
+    const doctor = await getDoctorProfile(ctx, userId);
+    const patients = await ctx.db
+      .query("patients")
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .order("desc")
+      .take(200);
+
+    return patients.filter((patient) => patient.doctorId === doctor._id);
+  },
+});
+
+export const listByDoctorStatus = query({
+  args: {
+    status: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+
+    const doctor = await getDoctorProfile(ctx, userId);
+    const status = args.status?.trim();
+    if (status && !VALID_STATUSES.has(status)) throw new ConvexError("Please choose a valid patient status.");
+
+    const patients = await ctx.db
+      .query("patients")
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .order("desc")
+      .take(200);
+
+    return patients.filter(
+      (patient) => patient.doctorId === doctor._id && (!status || patient.status === status),
+    );
+  },
+});
+
+export const insert = mutation({
+  args: {
+    firstName: v.string(),
+    lastName: v.string(),
+    dateOfBirth: v.optional(v.string()),
+    medicalRecordNumber: v.optional(v.string()),
+    diagnosisSummary: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    status: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Not authenticated");
+
+    const firstName = args.firstName.trim();
+    const lastName = args.lastName.trim();
+    const status = args.status.trim();
+
+    if (!firstName) throw new ConvexError("First name cannot be empty.");
+    if (!lastName) throw new ConvexError("Last name cannot be empty.");
+    if (firstName.length > MAX_FIRST_NAME_LENGTH) {
+      throw new ConvexError(`First name must be ${MAX_FIRST_NAME_LENGTH} characters or fewer.`);
+    }
+    if (lastName.length > MAX_LAST_NAME_LENGTH) {
+      throw new ConvexError(`Last name must be ${MAX_LAST_NAME_LENGTH} characters or fewer.`);
+    }
+    if (args.dateOfBirth !== undefined && args.dateOfBirth.length > 20) {
+      throw new ConvexError("Date of birth is too long.");
+    }
+    if (args.medicalRecordNumber !== undefined && args.medicalRecordNumber.length > MAX_MRN_LENGTH) {
+      throw new ConvexError(`Medical record number must be ${MAX_MRN_LENGTH} characters or fewer.`);
+    }
+    if (args.diagnosisSummary !== undefined && args.diagnosisSummary.length > MAX_SUMMARY_LENGTH) {
+      throw new ConvexError(`Diagnosis summary must be ${MAX_SUMMARY_LENGTH} characters or fewer.`);
+    }
+    if (args.notes !== undefined && args.notes.length > MAX_NOTES_LENGTH) {
+      throw new ConvexError(`Notes must be ${MAX_NOTES_LENGTH} characters or fewer.`);
+    }
+
+    validateStatus(status);
+
+    const doctor = await getDoctorProfile(ctx, userId);
+    const existingCount = await ctx.db
+      .query("patients")
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .collect();
+
+    if (existingCount.length >= MAX_PATIENTS_PER_DOCTOR) {
+      throw new ConvexError(`You have reached the maximum of ${MAX_PATIENTS_PER_DOCTOR} patients.`);
+    }
+
+    const now = Date.now();
+    return await ctx.db.insert("patients", {
+      userId,
+      doctorId: doctor._id,
+      firstName,
+      lastName,
+      dateOfBirth: args.dateOfBirth?.trim() || undefined,
+      medicalRecordNumber: args.medicalRecordNumber?.trim() || undefined,
+      diagnosisSummary: args.diagnosisSummary?.trim() || undefined,
+      notes: args.notes?.trim() || undefined,
+      status,
+      createdAt: now,
+      updatedAt: now,
+    });
+  },
+});
+
+export const update = mutation({
+  args: {
+    id: v.id("patients"),
+    firstName: v.optional(v.string()),
+    lastName: v.optional(v.string()),
+    dateOfBirth: v.optional(v.string()),
+    medicalRecordNumber: v.optional(v.string()),
+    diagnosisSummary: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    status: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Not authenticated");
+
+    const patient = await ctx.db.get(args.id);
+    if (!patient || patient.userId !== userId) throw new ConvexError("Not found");
+
+    const patch: Record<string, unknown> = { updatedAt: Date.now() };
+
+    if (args.firstName !== undefined) {
+      const firstName = args.firstName.trim();
+      if (!firstName) throw new ConvexError("First name cannot be empty.");
+      if (firstName.length > MAX_FIRST_NAME_LENGTH) {
+        throw new ConvexError(`First name must be ${MAX_FIRST_NAME_LENGTH} characters or fewer.`);
+      }
+      patch.firstName = firstName;
+    }
+
+    if (args.lastName !== undefined) {
+      const lastName = args.lastName.trim();
+      if (!lastName) throw new ConvexError("Last name cannot be empty.");
+      if (lastName.length > MAX_LAST_NAME_LENGTH) {
+        throw new ConvexError(`Last name must be ${MAX_LAST_NAME_LENGTH} characters or fewer.`);
+      }
+      patch.lastName = lastName;
+    }
+
+    if (args.dateOfBirth !== undefined) {
+      if (args.dateOfBirth.length > 20) throw new ConvexError("Date of birth is too long.");
+      patch.dateOfBirth = args.dateOfBirth.trim() || undefined;
+    }
+
+    if (args.medicalRecordNumber !== undefined) {
+      if (args.medicalRecordNumber.length > MAX_MRN_LENGTH) {
+        throw new ConvexError(`Medical record number must be ${MAX_MRN_LENGTH} characters or fewer.`);
+      }
+      patch.medicalRecordNumber = args.medicalRecordNumber.trim() || undefined;
+    }
+
+    if (args.diagnosisSummary !== undefined) {
+      if (args.diagnosisSummary.length > MAX_SUMMARY_LENGTH) {
+        throw new ConvexError(`Diagnosis summary must be ${MAX_SUMMARY_LENGTH} characters or fewer.`);
+      }
+      patch.diagnosisSummary = args.diagnosisSummary.trim() || undefined;
+    }
+
+    if (args.notes !== undefined) {
+      if (args.notes.length > MAX_NOTES_LENGTH) {
+        throw new ConvexError(`Notes must be ${MAX_NOTES_LENGTH} characters or fewer.`);
+      }
+      patch.notes = args.notes.trim() || undefined;
+    }
+
+    if (args.status !== undefined) {
+      const status = args.status.trim();
+      validateStatus(status);
+      patch.status = status;
+    }
+
+    await ctx.db.patch(args.id, patch);
+    return args.id;
+  },
+});
+
+export const deletePatient = mutation({
+  args: {
+    id: v.id("patients"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Not authenticated");
+
+    const patient = await ctx.db.get(args.id);
+    if (!patient || patient.userId !== userId) throw new ConvexError("Not found");
+
+    await ctx.db.delete(args.id);
+    return args.id;
+  },
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="convex/tasks.ts">
+import { mutation, query } from "./_generated/server";
+import { getAuthUserId } from "@convex-dev/auth/server";
+import { v } from "convex/values";
+import { ConvexError } from "convex/values";
+
+const MAX_TITLE_LENGTH = 140;
+const MAX_DESCRIPTION_LENGTH = 1200;
+const MAX_DUE_TIME_LENGTH = 10;
+const MAX_TASKS_PER_DOCTOR = 1000;
+const VALID_PRIORITIES = new Set(["high", "medium", "low"]);
+const VALID_STATUSES = new Set(["pending", "in-progress", "completed"]);
+
+async function getDoctorProfile(ctx: any, userId: any) {
+  const profile = await ctx.db
+    .query("profiles")
+    .withIndex("by_user", (q: any) => q.eq("userId", userId))
+    .unique();
+
+  if (!profile) throw new ConvexError("Profile not found.");
+  return profile;
+}
+
+async function assertPatientLink(
+  ctx: any,
+  userId: any,
+  doctorId: any,
+  patientId: any,
+) {
+  if (!patientId) return;
+
+  const patient = await ctx.db.get(patientId);
+  if (!patient || patient.userId !== userId || patient.doctorId !== doctorId) {
+    throw new ConvexError("Patient not found.");
+  }
+}
+
+function validatePriority(priority: string) {
+  if (!VALID_PRIORITIES.has(priority)) {
+    throw new ConvexError("Please choose a valid priority.");
+  }
+}
+
+function validateStatus(status: string) {
+  if (!VALID_STATUSES.has(status)) {
+    throw new ConvexError("Please choose a valid task status.");
+  }
+}
+
+function validateDueTime(dueTime?: string) {
+  if (dueTime !== undefined && dueTime.length > MAX_DUE_TIME_LENGTH) {
+    throw new ConvexError("Due time is too long.");
+  }
+  if (dueTime && !/^\d{1,2}:\d{2}$/.test(dueTime)) {
+    throw new ConvexError("Due time must use HH:MM format.");
+  }
+}
+
+export const listByDoctor = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+
+    const doctor = await getDoctorProfile(ctx, userId);
+    const tasks = await ctx.db
+      .query("tasks")
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .order("desc")
+      .take(200);
+
+    return tasks.filter((task) => task.doctorId === doctor._id);
+  },
+});
+
+export const listByDoctorStatus = query({
+  args: {
+    status: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+
+    const doctor = await getDoctorProfile(ctx, userId);
+    const status = args.status?.trim();
+    if (status) validateStatus(status);
+
+    const tasks = await ctx.db
+      .query("tasks")
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .order("desc")
+      .take(200);
+
+    return tasks.filter((task) => task.doctorId === doctor._id && (!status || task.status === status));
+  },
+});
+
+export const listByDoctorDueDate = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+
+    const doctor = await getDoctorProfile(ctx, userId);
+    const tasks = await ctx.db
+      .query("tasks")
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .take(200);
+
+    return tasks
+      .filter((task) => task.doctorId === doctor._id)
+      .sort((a, b) => a.dueDate - b.dueDate)
+      .slice(0, 100);
+  },
+});
+
+export const listByPatient = query({
+  args: {
+    patientId: v.id("patients"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+
+    const patient = await ctx.db.get(args.patientId);
+    if (!patient || patient.userId !== userId) return null;
+
+    const tasks = await ctx.db
+      .query("tasks")
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .order("desc")
+      .take(200);
+
+    return tasks.filter((task) => task.patientId === args.patientId);
+  },
+});
+
+export const insert = mutation({
+  args: {
+    title: v.string(),
+    patientId: v.optional(v.id("patients")),
+    priority: v.string(),
+    dueDate: v.number(),
+    dueTime: v.optional(v.string()),
+    description: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Not authenticated");
+
+    const title = args.title.trim();
+    const priority = args.priority.trim();
+
+    if (!title) throw new ConvexError("Task title cannot be empty.");
+    if (title.length > MAX_TITLE_LENGTH) {
+      throw new ConvexError(`Task title must be ${MAX_TITLE_LENGTH} characters or fewer.`);
+    }
+    if (args.description !== undefined && args.description.length > MAX_DESCRIPTION_LENGTH) {
+      throw new ConvexError(`Description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer.`);
+    }
+    if (args.dueDate <= 0) throw new ConvexError("Please choose a valid due date.");
+
+    validatePriority(priority);
+    validateDueTime(args.dueTime);
+
+    const doctor = await getDoctorProfile(ctx, userId);
+    await assertPatientLink(ctx, userId, doctor._id, args.patientId);
+
+    const existingCount = await ctx.db
+      .query("tasks")
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .collect();
+
+    if (existingCount.length >= MAX_TASKS_PER_DOCTOR) {
+      throw new ConvexError(`You have reached the maximum of ${MAX_TASKS_PER_DOCTOR} tasks.`);
+    }
+
+    const now = Date.now();
+    return await ctx.db.insert("tasks", {
+      userId,
+      doctorId: doctor._id,
+      patientId: args.patientId,
+      title,
+      description: args.description?.trim() || undefined,
+      priority,
+      status: "pending",
+      dueDate: args.dueDate,
+      dueTime: args.dueTime?.trim() || undefined,
+      completed: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+  },
+});
+
+export const update = mutation({
+  args: {
+    id: v.id("tasks"),
+    title: v.optional(v.string()),
+    patientId: v.optional(v.id("patients")),
+    priority: v.optional(v.string()),
+    dueDate: v.optional(v.number()),
+    dueTime: v.optional(v.string()),
+    description: v.optional(v.string()),
+    status: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Not authenticated");
+
+    const task = await ctx.db.get(args.id);
+    if (!task || task.userId !== userId) throw new ConvexError("Not found");
+
+    const doctor = await getDoctorProfile(ctx, userId);
+    await assertPatientLink(ctx, userId, doctor._id, args.patientId);
+
+    const patch: Record<string, unknown> = { updatedAt: Date.now() };
+
+    if (args.title !== undefined) {
+      const title = args.title.trim();
+      if (!title) throw new ConvexError("Task title cannot be empty.");
+      if (title.length > MAX_TITLE_LENGTH) {
+        throw new ConvexError(`Task title must be ${MAX_TITLE_LENGTH} characters or fewer.`);
+      }
+      patch.title = title;
+    }
+
+    if (args.patientId !== undefined) {
+      patch.patientId = args.patientId;
+    }
+
+    if (args.priority !== undefined) {
+      const priority = args.priority.trim();
+      validatePriority(priority);
+      patch.priority = priority;
+    }
+
+    if (args.dueDate !== undefined) {
+      if (args.dueDate <= 0) throw new ConvexError("Please choose a valid due date.");
+      patch.dueDate = args.dueDate;
+    }
+
+    if (args.dueTime !== undefined) {
+      validateDueTime(args.dueTime);
+      patch.dueTime = args.dueTime.trim() || undefined;
+    }
+
+    if (args.description !== undefined) {
+      if (args.description.length > MAX_DESCRIPTION_LENGTH) {
+        throw new ConvexError(`Description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer.`);
+      }
+      patch.description = args.description.trim() || undefined;
+    }
+
+    if (args.status !== undefined) {
+      const status = args.status.trim();
+      validateStatus(status);
+      patch.status = status;
+      if (status === "completed") {
+        patch.completed = true;
+        patch.completedAt = Date.now();
+      } else {
+        patch.completed = false;
+      }
+    }
+
+    await ctx.db.patch(args.id, patch);
+    return args.id;
+  },
+});
+
+export const completeTask = mutation({
+  args: {
+    id: v.id("tasks"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Not authenticated");
+
+    const task = await ctx.db.get(args.id);
+    if (!task || task.userId !== userId) throw new ConvexError("Not found");
+
+    await ctx.db.patch(args.id, {
+      completed: true,
+      completedAt: Date.now(),
+      status: "completed",
+      updatedAt: Date.now(),
+    });
+
+    return args.id;
+  },
+});
+
+export const deleteTask = mutation({
+  args: {
+    id: v.id("tasks"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Not authenticated");
+
+    const task = await ctx.db.get(args.id);
+    if (!task || task.userId !== userId) throw new ConvexError("Not found");
+
+    await ctx.db.delete(args.id);
+    return args.id;
+  },
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="convex/appointments.ts">
+import { mutation, query } from "./_generated/server";
+import { getAuthUserId } from "@convex-dev/auth/server";
+import { v } from "convex/values";
+import { ConvexError } from "convex/values";
+
+const MAX_TITLE_LENGTH = 140;
+const MAX_TYPE_LENGTH = 80;
+const MAX_LOCATION_LENGTH = 120;
+const MAX_NOTES_LENGTH = 1200;
+const MAX_APPOINTMENTS_PER_DOCTOR = 1000;
+const VALID_STATUSES = new Set(["scheduled", "checked-in", "completed", "canceled"]);
+
+async function getDoctorProfile(ctx: any, userId: any) {
+  const profile = await ctx.db
+    .query("profiles")
+    .withIndex("by_user", (q: any) => q.eq("userId", userId))
+    .unique();
+
+  if (!profile) throw new ConvexError("Profile not found.");
+  return profile;
+}
+
+async function assertPatientLink(
+  ctx: any,
+  userId: any,
+  doctorId: any,
+  patientId: any,
+) {
+  if (!patientId) return;
+
+  const patient = await ctx.db.get(patientId);
+  if (!patient || patient.userId !== userId || patient.doctorId !== doctorId) {
+    throw new ConvexError("Patient not found.");
+  }
+}
+
+function validateStatus(status: string) {
+  if (!VALID_STATUSES.has(status)) {
+    throw new ConvexError("Please choose a valid appointment status.");
+  }
+}
+
+function validateTimeRange(startTime: number, endTime: number) {
+  if (startTime <= 0 || endTime <= 0 || endTime <= startTime) {
+    throw new ConvexError("Appointment end time must be after start time.");
+  }
+}
+
+export const listByDoctor = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+
+    const doctor = await getDoctorProfile(ctx, userId);
+    const appointments = await ctx.db
+      .query("appointments")
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .order("desc")
+      .take(200);
+
+    return appointments.filter((appointment) => appointment.doctorId === doctor._id);
+  },
+});
+
+export const listByDoctorStartTime = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+
+    const doctor = await getDoctorProfile(ctx, userId);
+    const appointments = await ctx.db
+      .query("appointments")
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .take(200);
+
+    return appointments
+      .filter((appointment) => appointment.doctorId === doctor._id)
+      .sort((a, b) => a.startTime - b.startTime)
+      .slice(0, 100);
+  },
+});
+
+export const listByPatient = query({
+  args: {
+    patientId: v.id("patients"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+
+    const patient = await ctx.db.get(args.patientId);
+    if (!patient || patient.userId !== userId) return null;
+
+    const appointments = await ctx.db
+      .query("appointments")
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .take(200);
+
+    return appointments.filter((appointment) => appointment.patientId === args.patientId);
+  },
+});
+
+export const insert = mutation({
+  args: {
+    patientId: v.optional(v.id("patients")),
+    title: v.string(),
+    appointmentType: v.optional(v.string()),
+    location: v.optional(v.string()),
+    startTime: v.number(),
+    endTime: v.number(),
+    notes: v.optional(v.string()),
+    status: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Not authenticated");
+
+    const title = args.title.trim();
+    const status = args.status.trim();
+
+    if (!title) throw new ConvexError("Appointment title cannot be empty.");
+    if (title.length > MAX_TITLE_LENGTH) {
+      throw new ConvexError(`Appointment title must be ${MAX_TITLE_LENGTH} characters or fewer.`);
+    }
+    if (args.appointmentType !== undefined && args.appointmentType.length > MAX_TYPE_LENGTH) {
+      throw new ConvexError(`Appointment type must be ${MAX_TYPE_LENGTH} characters or fewer.`);
+    }
+    if (args.location !== undefined && args.location.length > MAX_LOCATION_LENGTH) {
+      throw new ConvexError(`Location must be ${MAX_LOCATION_LENGTH} characters or fewer.`);
+    }
+    if (args.notes !== undefined && args.notes.length > MAX_NOTES_LENGTH) {
+      throw new ConvexError(`Notes must be ${MAX_NOTES_LENGTH} characters or fewer.`);
+    }
+
+    validateStatus(status);
+    validateTimeRange(args.startTime, args.endTime);
+
+    const doctor = await getDoctorProfile(ctx, userId);
+    await assertPatientLink(ctx, userId, doctor._id, args.patientId);
+
+    const existingCount = await ctx.db
+      .query("appointments")
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .collect();
+
+    if (existingCount.length >= MAX_APPOINTMENTS_PER_DOCTOR) {
+      throw new ConvexError(`You have reached the maximum of ${MAX_APPOINTMENTS_PER_DOCTOR} appointments.`);
+    }
+
+    const now = Date.now();
+    return await ctx.db.insert("appointments", {
+      userId,
+      doctorId: doctor._id,
+      patientId: args.patientId,
+      title,
+      appointmentType: args.appointmentType?.trim() || undefined,
+      location: args.location?.trim() || undefined,
+      startTime: args.startTime,
+      endTime: args.endTime,
+      notes: args.notes?.trim() || undefined,
+      status,
+      createdAt: now,
+      updatedAt: now,
+    });
+  },
+});
+
+export const update = mutation({
+  args: {
+    id: v.id("appointments"),
+    patientId: v.optional(v.id("patients")),
+    title: v.optional(v.string()),
+    appointmentType: v.optional(v.string()),
+    location: v.optional(v.string()),
+    startTime: v.optional(v.number()),
+    endTime: v.optional(v.number()),
+    notes: v.optional(v.string()),
+    status: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Not authenticated");
+
+    const appointment = await ctx.db.get(args.id);
+    if (!appointment || appointment.userId !== userId) throw new ConvexError("Not found");
+
+    const doctor = await getDoctorProfile(ctx, userId);
+    await assertPatientLink(ctx, userId, doctor._id, args.patientId);
+
+    const patch: Record<string, unknown> = { updatedAt: Date.now() };
+
+    if (args.patientId !== undefined) {
+      patch.patientId = args.patientId;
+    }
+
+    if (args.title !== undefined) {
+      const title = args.title.trim();
+      if (!title) throw new ConvexError("Appointment title cannot be empty.");
+      if (title.length > MAX_TITLE_LENGTH) {
+        throw new ConvexError(`Appointment title must be ${MAX_TITLE_LENGTH} characters or fewer.`);
+      }
+      patch.title = title;
+    }
+
+    if (args.appointmentType !== undefined) {
+      if (args.appointmentType.length > MAX_TYPE_LENGTH) {
+        throw new ConvexError(`Appointment type must be ${MAX_TYPE_LENGTH} characters or fewer.`);
+      }
+      patch.appointmentType = args.appointmentType.trim() || undefined;
+    }
+
+    if (args.location !== undefined) {
+      if (args.location.length > MAX_LOCATION_LENGTH) {
+        throw new ConvexError(`Location must be ${MAX_LOCATION_LENGTH} characters or fewer.`);
+      }
+      patch.location = args.location.trim() || undefined;
+    }
+
+    if (args.startTime !== undefined || args.endTime !== undefined) {
+      const startTime = args.startTime ?? appointment.startTime;
+      const endTime = args.endTime ?? appointment.endTime;
+      validateTimeRange(startTime, endTime);
+      patch.startTime = startTime;
+      patch.endTime = endTime;
+    }
+
+    if (args.notes !== undefined) {
+      if (args.notes.length > MAX_NOTES_LENGTH) {
+        throw new ConvexError(`Notes must be ${MAX_NOTES_LENGTH} characters or fewer.`);
+      }
+      patch.notes = args.notes.trim() || undefined;
+    }
+
+    if (args.status !== undefined) {
+      const status = args.status.trim();
+      validateStatus(status);
+      patch.status = status;
+    }
+
+    await ctx.db.patch(args.id, patch);
+    return args.id;
+  },
+});
+
+export const deleteAppointment = mutation({
+  args: {
+    id: v.id("appointments"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Not authenticated");
+
+    const appointment = await ctx.db.get(args.id);
+    if (!appointment || appointment.userId !== userId) throw new ConvexError("Not found");
+
+    await ctx.db.delete(args.id);
+    return args.id;
+  },
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="convex/taskChecklist.ts">
+import { mutation, query } from "./_generated/server";
+import { getAuthUserId } from "@convex-dev/auth/server";
+import { v } from "convex/values";
+import { ConvexError } from "convex/values";
+
+const MAX_LABEL_LENGTH = 180;
+const MAX_ITEMS_PER_TASK = 40;
+
+async function getTaskForUser(ctx: any, userId: any, taskId: any) {
+  const task = await ctx.db.get(taskId);
+  if (!task || task.userId !== userId) throw new ConvexError("Not found");
+  return task;
+}
+
+export const listByTask = query({
+  args: {
+    taskId: v.id("tasks"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+
+    await getTaskForUser(ctx, userId, args.taskId);
+
+    const items = await ctx.db
+      .query("taskChecklist")
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .take(100);
+
+    return items
+      .filter((item) => item.taskId === args.taskId)
+      .sort((a, b) => a.order - b.order);
+  },
+});
+
+export const insert = mutation({
+  args: {
+    taskId: v.id("tasks"),
+    label: v.string(),
+    order: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Not authenticated");
+
+    const task = await getTaskForUser(ctx, userId, args.taskId);
+    const label = args.label.trim();
+
+    if (!label) throw new ConvexError("Checklist item cannot be empty.");
+    if (label.length > MAX_LABEL_LENGTH) {
+      throw new ConvexError(`Checklist item must be ${MAX_LABEL_LENGTH} characters or fewer.`);
+    }
+    if (args.order < 0) throw new ConvexError("Checklist order must be zero or greater.");
+
+    const existingCount = await ctx.db
+      .query("taskChecklist")
+      .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .collect();
+
+    const taskItemCount = existingCount.filter((item) => item.taskId === args.taskId).length;
+    if (taskItemCount >= MAX_ITEMS_PER_TASK) {
+      throw new ConvexError(`You have reached the maximum of ${MAX_ITEMS_PER_TASK} checklist items.`);
+    }
+
+    const now = Date.now();
+    return await ctx.db.insert("taskChecklist", {
+      userId,
+      doctorId: task.doctorId,
+      taskId: args.taskId,
+      label,
+      completed: false,
+      order: args.order,
+      createdAt: now,
+      updatedAt: now,
+    });
+  },
+});
+
+export const update = mutation({
+  args: {
+    id: v.id("taskChecklist"),
+    label: v.optional(v.string()),
+    completed: v.optional(v.boolean()),
+    order: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Not authenticated");
+
+    const item = await ctx.db.get(args.id);
+    if (!item || item.userId !== userId) throw new ConvexError("Not found");
+
+    const patch: Record<string, unknown> = { updatedAt: Date.now() };
+
+    if (args.label !== undefined) {
+      const label = args.label.trim();
+      if (!label) throw new ConvexError("Checklist item cannot be empty.");
+      if (label.length > MAX_LABEL_LENGTH) {
+        throw new ConvexError(`Checklist item must be ${MAX_LABEL_LENGTH} characters or fewer.`);
+      }
+      patch.label = label;
+    }
+
+    if (args.completed !== undefined) {
+      patch.completed = args.completed;
+    }
+
+    if (args.order !== undefined) {
+      if (args.order < 0) throw new ConvexError("Checklist order must be zero or greater.");
+      patch.order = args.order;
+    }
+
+    await ctx.db.patch(args.id, patch);
+    return args.id;
+  },
+});
+
+export const toggleItem = mutation({
+  args: {
+    id: v.id("taskChecklist"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Not authenticated");
+
+    const item = await ctx.db.get(args.id);
+    if (!item || item.userId !== userId) throw new ConvexError("Not found");
+
+    await ctx.db.patch(args.id, {
+      completed: !item.completed,
+      updatedAt: Date.now(),
+    });
+
+    return args.id;
+  },
+});
+
+export const deleteItem = mutation({
+  args: {
+    id: v.id("taskChecklist"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Not authenticated");
+
+    const item = await ctx.db.get(args.id);
+    if (!item || item.userId !== userId) throw new ConvexError("Not found");
+
+    await ctx.db.delete(args.id);
+    return args.id;
+  },
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/types/Navigation.ts">
+import { Id } from "../../convex/_generated/dataModel";
+
+export type RootStackParamList = {
+  HomeDashboardScreen: undefined;
+  TasksScreen: undefined;
+  PatientsScreen: undefined;
+  ScheduleScreen: undefined;
+  ProfileScreen: undefined;
+  TaskDetailScreen: {
+    taskId: Id<"tasks">;
+  };
+  PatientDetailScreen: {
+    patientId: Id<"patients">;
+  };
+  AppointmentDetailScreen: {
+    appointmentId: Id<"appointments">;
+  };
+  AddTaskModal: {
+    taskId?: Id<"tasks">;
+  };
+  AddPatientModal: {
+    patientId?: Id<"patients">;
+  };
+  AddAppointmentModal: {
+    appointmentId?: Id<"appointments">;
+  };
+};
+
+export type MainTabParamList = {
+  HomeDashboardScreen: undefined;
+  TasksScreen: undefined;
+  PatientsScreen: undefined;
+  ScheduleScreen: undefined;
+  ProfileScreen: undefined;
+};
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/utils/domain.ts">
+export type Priority = "high" | "medium" | "low";
+export type TaskStatus = "pending" | "in-progress" | "completed";
+export type PatientStatus = "active" | "follow-up" | "discharged" | "archived";
+export type AppointmentStatus = "scheduled" | "checked-in" | "completed" | "canceled";
+export type PriorityTone = "high" | "medium" | "low" | "completed" | "scheduled" | "active" | "inactive" | "urgent";
+
+export const specialtyOptions = [
+  { label: "General Practice", value: "General Practice" },
+  { label: "Family Medicine", value: "Family Medicine" },
+  { label: "Internal Medicine", value: "Internal Medicine" },
+  { label: "Pediatrics", value: "Pediatrics" },
+  { label: "Emergency Medicine", value: "Emergency Medicine" },
+  { label: "Surgery", value: "Surgery" },
+  { label: "Cardiology", value: "Cardiology" },
+  { label: "Psychiatry", value: "Psychiatry" },
+  { label: "Other", value: "Other" },
+];
+
+export const priorityOptions = [
+  { label: "High urgency", value: "high" },
+  { label: "Medium priority", value: "medium" },
+  { label: "Low priority", value: "low" },
+];
+
+export const taskStatusOptions = [
+  { label: "Pending", value: "pending" },
+  { label: "In progress", value: "in-progress" },
+  { label: "Completed", value: "completed" },
+];
+
+export const patientStatusOptions = [
+  { label: "Active", value: "active" },
+  { label: "Follow-up", value: "follow-up" },
+  { label: "Discharged", value: "discharged" },
+  { label: "Archived", value: "archived" },
+];
+
+export const appointmentTypeOptions = [
+  { label: "General", value: "General" },
+  { label: "Follow-up", value: "Follow-up" },
+  { label: "Procedure", value: "Procedure" },
+  { label: "Telehealth", value: "Telehealth" },
+  { label: "Administrative", value: "Administrative" },
+];
+
+export const appointmentStatusOptions = [
+  { label: "Scheduled", value: "scheduled" },
+  { label: "Checked in", value: "checked-in" },
+  { label: "Completed", value: "completed" },
+  { label: "Canceled", value: "canceled" },
+];
+
+export function getPriorityLabel(value?: string) {
+  if (value === "high") return "High urgency";
+  if (value === "medium") return "Medium priority";
+  if (value === "low") return "Low priority";
+  return "Priority";
+}
+
+export function getTaskStatusLabel(value?: string) {
+  if (value === "completed") return "Completed";
+  if (value === "in-progress") return "In progress";
+  return "Pending";
+}
+
+export function getPatientStatusLabel(value?: string) {
+  if (value === "follow-up") return "Follow-up";
+  if (value === "discharged") return "Discharged";
+  if (value === "archived") return "Archived";
+  return "Active";
+}
+
+export function getAppointmentStatusLabel(value?: string) {
+  if (value === "checked-in") return "Checked in";
+  if (value === "completed") return "Completed";
+  if (value === "canceled") return "Canceled";
+  return "Scheduled";
+}
+
+export function priorityTone(value?: string): PriorityTone {
+  if (value === "high") return "high";
+  if (value === "medium") return "medium";
+  return "low";
+}
+
+export function taskStatusTone(value?: string): PriorityTone {
+  if (value === "completed") return "completed";
+  if (value === "in-progress") return "medium";
+  return "active";
+}
+
+export function patientStatusTone(value?: string): PriorityTone {
+  if (value === "active") return "active";
+  if (value === "follow-up") return "scheduled";
+  if (value === "discharged") return "inactive";
+  return "low";
+}
+
+export function appointmentStatusTone(value?: string): PriorityTone {
+  if (value === "canceled") return "inactive";
+  if (value === "completed") return "completed";
+  if (value === "checked-in") return "urgent";
+  return "scheduled";
+}
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/utils/date.ts">
+export const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+export function startOfTodayMs() {
+  const date = new Date();
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
+}
+
+export function startOfTomorrowMs() {
+  return startOfTodayMs() + MS_PER_DAY;
+}
+
+export function dateToMs(value: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+
+  return date.getTime();
+}
+
+export function msToInputDate(ms: number) {
+  const date = new Date(ms - new Date(ms).getTimezoneOffset() * 60000);
+  return date.toISOString().slice(0, 10);
+}
+
+export function formatDate(ms: number) {
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(ms));
+}
+
+export function formatShortDate(ms: number) {
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+  }).format(new Date(ms));
+}
+
+export function formatTime(ms: number) {
+  return new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(ms));
+}
+
+export function formatTimeRange(startTime: number, endTime: number) {
+  const start = formatTime(startTime);
+  const end = formatTime(endTime);
+
+  if (msToInputDate(startTime) === msToInputDate(endTime)) {
+    return `${start} – ${end}`;
+  }
+
+  return `${formatShortDate(startTime)} ${start} – ${formatShortDate(endTime)} ${end}`;
+}
+
+export function formatDateTime(dateMs: number, timeString?: string) {
+  if (timeString) return `${formatDate(dateMs)} at ${timeString}`;
+  return formatDate(dateMs);
+}
+
+export function isToday(ms: number) {
+  const start = startOfTodayMs();
+  return ms >= start && ms < start + MS_PER_DAY;
+}
+
+export function isThisWeek(ms: number) {
+  const now = new Date();
+  const day = now.getDay();
+  const diff = now.getDate() - day;
+  const start = new Date(now);
+  start.setDate(diff);
+  start.setHours(0, 0, 0, 0);
+
+  return ms >= start.getTime() && ms < start.getTime() + 7 * MS_PER_DAY;
+}
+
+export function parseTimeToMinutes(value: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value);
+  if (!match) return null;
+
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+
+  return hours * 60 + minutes;
+}
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/utils/formatting.ts">
+export function getInitials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("");
+}
+
+export function truncate(text: string, maxLength: number) {
+  if (text.length <= maxLength) return text;
+  return `${text.slice(0, maxLength - 1)}…`;
+}
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/components/ThemeButton.tsx">
+import React from "react";
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View, ViewStyle } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import { theme } from "../theme/tokens";
+
+type ThemeButtonVariant = "primary" | "secondary" | "ghost" | "destructive";
+
+type ThemeButtonProps = {
+  label: string;
+  onPress?: () => void | Promise<void>;
+  variant?: ThemeButtonVariant;
+  loading?: boolean;
+  disabled?: boolean;
+  icon?: string;
+  fullWidth?: boolean;
+};
+
+export default function ThemeButton({
+  label,
+  onPress,
+  variant = "primary",
+  loading = false,
+  disabled = false,
+  icon,
+  fullWidth = false,
+}: ThemeButtonProps) {
+  const handlePress = async () => {
+    if (disabled || loading) return;
+    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    await onPress?.();
+  };
+
+  const isDarkVariant = variant === "primary" || variant === "destructive";
+  const textColor = isDarkVariant ? theme.colors.textPrimary : theme.colors.textPrimary;
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.82}
+      disabled={disabled || loading}
+      onPress={handlePress}
+      style={[styles.button, styles[variant], fullWidth && styles.fullWidth, (disabled || loading) && styles.disabled]}
+    >
+      <View style={styles.content}>
+        {loading ? (
+          <ActivityIndicator color={theme.colors.textPrimary} size="small" />
+        ) : (
+          <>
+            {icon ? <Ionicons name={icon as any} size={18} color={textColor} style={styles.icon} /> : null}
+            <Text style={[styles.label, { color: textColor }]}>{label}</Text>
+          </>
+        )}
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+const styles = StyleSheet.create({
+  button: {
+    minHeight: 48,
+    borderRadius: 16,
+    paddingHorizontal: 18,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  fullWidth: {
+    width: "100%",
+  },
+  primary: {
+    backgroundColor: theme.colors.primary,
+  },
+  secondary: {
+    backgroundColor: theme.colors.secondary ?? theme.colors.primary,
+  },
+  ghost: {
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.navBorder,
+  },
+  destructive: {
+    backgroundColor: theme.colors.error,
+  },
+  disabled: {
+    opacity: 0.55,
+  },
+  content: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  icon: {
+    marginTop: 1,
+  },
+  label: {
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 15,
+    fontWeight: theme.typography.headlineWeight,
+    textAlign: "center",
+  },
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/components/FormField.tsx">
+import React from "react";
+import { StyleSheet, Text, TextInput, TextInputProps, TouchableOpacity, View } from "react-native";
+import { theme } from "../theme/tokens";
+
+type Option = {
+  label: string;
+  value: string;
+};
+
+type TextInputFieldProps = TextInputProps & {
+  label: string;
+  value: string;
+  onChangeText: (value: string) => void;
+  error?: string;
+};
+
+export function TextInputField({
+  label,
+  value,
+  onChangeText,
+  error,
+  multiline = false,
+  secureTextEntry = false,
+  ...textInputProps
+}: TextInputFieldProps) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        multiline={multiline}
+        secureTextEntry={secureTextEntry}
+        placeholderTextColor={theme.colors.textMuted}
+        style={[styles.input, multiline && styles.textArea]}
+        {...textInputProps}
+      />
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+    </View>
+  );
+}
+
+type SelectFieldProps = {
+  label: string;
+  value: string;
+  options: Option[];
+  onChange: (value: string) => void;
+  placeholder?: string;
+  disabled?: boolean;
+};
+
+export function SelectField({ label, value, options, onChange, placeholder, disabled = false }: SelectFieldProps) {
+  const selected = options.find((option) => option.value === value);
+
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      {selected ? (
+        <Text style={styles.selectedText}>{selected.label}</Text>
+      ) : (
+        <Text style={styles.placeholder}>{placeholder ?? "Select an option"}</Text>
+      )}
+      <View style={styles.options}>
+        {options.map((option) => {
+          const isSelected = option.value === value;
+          return (
+            <TouchableOpacity
+              key={option.value}
+              activeOpacity={0.82}
+              disabled={disabled}
+              onPress={() => onChange(option.value)}
+              style={[styles.option, isSelected && styles.optionSelected]}
+            >
+              <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>{option.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  field: {
+    marginBottom: theme.spacing.sectionGap * 0.75,
+  },
+  label: {
+    color: theme.colors.textSecondary,
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 13,
+    fontWeight: theme.typography.headlineWeight,
+    marginBottom: 8,
+  },
+  selectedText: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 14,
+    marginBottom: 8,
+  },
+  placeholder: {
+    color: theme.colors.textMuted,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 14,
+    marginBottom: 8,
+  },
+  input: {
+    backgroundColor: theme.colors.inputBg,
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 15,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderWidth: 1,
+    borderColor: theme.colors.navBorder,
+  },
+  textArea: {
+    minHeight: 104,
+    paddingTop: 13,
+    textAlignVertical: "top",
+  },
+  error: {
+    color: theme.colors.error,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 12,
+    marginTop: 6,
+  },
+  options: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  option: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: theme.colors.inputBg,
+    borderWidth: 1,
+    borderColor: theme.colors.navBorder,
+  },
+  optionSelected: {
+    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.primary,
+  },
+  optionText: {
+    color: theme.colors.textSecondary,
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 12,
+    fontWeight: theme.typography.headlineWeight,
+  },
+  optionTextSelected: {
+    color: theme.colors.textPrimary,
+  },
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/components/AvatarBadge.tsx">
+import React from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { theme } from "../theme/tokens";
+import { getInitials } from "../utils/formatting";
+
+type AvatarBadgeProps = {
+  name: string;
+  size?: number;
+};
+
+export default function AvatarBadge({ name, size = 48 }: AvatarBadgeProps) {
+  return (
+    <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]}>
+      <Text style={[styles.text, { fontSize: size * 0.34 }]}>{getInitials(name)}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  avatar: {
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.primary,
+  },
+  text: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamilyBold,
+    fontWeight: theme.typography.headlineWeight,
+  },
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/components/PriorityBadge.tsx">
+import React from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { theme } from "../theme/tokens";
+
+export type PriorityTone = "high" | "medium" | "low" | "completed" | "scheduled" | "active" | "inactive" | "urgent";
+
+type PriorityBadgeProps = {
+  label: string;
+  tone?: PriorityTone;
+};
+
+const toneConfig: Record<PriorityTone, { background: string; color: string }> = {
+  high: {
+    background: theme.colors.primary,
+    color: theme.colors.textPrimary,
+  },
+  medium: {
+    background: theme.colors.secondary ?? theme.colors.primary,
+    color: theme.colors.textPrimary,
+  },
+  low: {
+    background: theme.colors.surface,
+    color: theme.colors.textSecondary,
+  },
+  completed: {
+    background: theme.colors.success ?? theme.colors.surface,
+    color: theme.colors.textPrimary,
+  },
+  scheduled: {
+    background: theme.colors.primary,
+    color: theme.colors.textPrimary,
+  },
+  active: {
+    background: theme.colors.secondary ?? theme.colors.primary,
+    color: theme.colors.textPrimary,
+  },
+  inactive: {
+    background: theme.colors.surface,
+    color: theme.colors.textMuted,
+  },
+  urgent: {
+    background: theme.colors.error,
+    color: theme.colors.textPrimary,
+  },
+};
+
+export default function PriorityBadge({ label, tone = "low" }: PriorityBadgeProps) {
+  const config = toneConfig[tone] ?? toneConfig.low;
+
+  return (
+    <View style={[styles.badge, { backgroundColor: config.background }]}>
+      <Text style={[styles.text, { color: config.color }]}>{label}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  badge: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    alignSelf: "flex-start",
+  },
+  text: {
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 11,
+    fontWeight: theme.typography.headlineWeight,
+    textTransform: "uppercase",
+  },
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/components/FilterChip.tsx">
+import React from "react";
+import { StyleSheet, Text, TouchableOpacity } from "react-native";
+import * as Haptics from "expo-haptics";
+import { theme } from "../theme/tokens";
+
+type FilterChipProps = {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+};
+
+export default function FilterChip({ label, selected, onPress }: FilterChipProps) {
+  const handlePress = async () => {
+    await Haptics.selectionAsync().catch(() => undefined);
+    onPress();
+  };
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.82}
+      onPress={handlePress}
+      style={[styles.chip, selected && styles.chipSelected]}
+    >
+      <Text style={[styles.label, selected && styles.labelSelected]}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+const styles = StyleSheet.create({
+  chip: {
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: theme.colors.inputBg,
+    borderWidth: 1,
+    borderColor: theme.colors.navBorder,
+  },
+  chipSelected: {
+    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.primary,
+  },
+  label: {
+    color: theme.colors.textSecondary,
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 12,
+    fontWeight: theme.typography.headlineWeight,
+  },
+  labelSelected: {
+    color: theme.colors.textPrimary,
+  },
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/components/LoadingCenter.tsx">
+import React from "react";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { theme } from "../theme/tokens";
+
+export default function LoadingCenter() {
+  return (
+    <View style={styles.container}>
+      <ActivityIndicator size="large" color={theme.colors.primary} />
+      <Text style={styles.text}>Syncing your clinical workspace…</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: theme.spacing.screenEdge,
+    backgroundColor: theme.colors.background,
+  },
+  text: {
+    color: theme.colors.textSecondary,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 15,
+    marginTop: theme.spacing.sectionGap * 0.5,
+  },
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/components/OnboardingCards.tsx">
+import React from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { Card } from "../theme/components";
+import { theme } from "../theme/tokens";
+
+const slides = [
+  {
+    icon: "medical-outline",
+    title: "Organize Clinical Tasks",
+    subtitle: "Capture rounds, follow-ups, prescriptions, and admin work in one focused place.",
+  },
+  {
+    icon: "clipboard-outline",
+    title: "Prioritize Patient Care",
+    subtitle: "Track urgency, due times, and completion status so nothing falls through the cracks.",
+  },
+  {
+    icon: "checkmark-circle-outline",
+    title: "Start Your Day Confident",
+    subtitle: "Review your dashboard, add tasks quickly, and stay on top of every shift.",
+  },
+];
+
+export default function OnboardingCards() {
+  const secondary = theme.colors.secondary ?? theme.colors.primary;
+  const accent = theme.colors.error;
+
+  return (
+    <View style={styles.container}>
+      {slides.map((slide, index) => (
+        <Card key={slide.title} style={styles.card}>
+          <View style={[styles.iconBadge, { backgroundColor: index === 2 ? accent : secondary }]}>
+            <Ionicons name={slide.icon as any} size={22} color={theme.colors.textPrimary} />
+          </View>
+          <View style={styles.textWrap}>
+            <Text style={styles.title}>{slide.title}</Text>
+            <Text style={styles.subtitle}>{slide.subtitle}</Text>
+          </View>
+        </Card>
+      ))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    gap: theme.spacing.sectionGap * 0.5,
+    marginBottom: theme.spacing.sectionGap,
+  },
+  card: {
+    padding: theme.spacing.sectionGap * 0.65,
+  },
+  iconBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  textWrap: {
+    flex: 1,
+    marginLeft: theme.spacing.sectionGap * 0.5,
+  },
+  title: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 14,
+    fontWeight: theme.typography.headlineWeight,
+  },
+  subtitle: {
+    color: theme.colors.textSecondary,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 12,
+    marginTop: 3,
+    lineHeight: 17,
+  },
+});
+</sagawalkArtifact>
 
 <sagawalkArtifact type="file" filePath="app/components/UserInitializer.tsx">
-import React, { useEffect }  from "react";
+import React, { useEffect } from "react";
 import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 
-export default function UserInitializer({ children }: { children: React.ReactNode }) {
+type UserInitializerProps = {
+  children: React.ReactNode;
+};
+
+export default function UserInitializer({ children }: UserInitializerProps) {
   const storeUser = useMutation(api.users.storeUser);
 
   useEffect(() => {
-    storeUser().catch((err) => {
-      console.warn("[UserInitializer] storeUser failed:", err?.message ?? err);
+    storeUser().catch((error) => {
+      console.warn("[UserInitializer] storeUser failed:", error?.message ?? error);
     });
   }, [storeUser]);
 
@@ -471,384 +2395,418 @@ export default function UserInitializer({ children }: { children: React.ReactNod
 }
 </sagawalkArtifact>
 
-<sagawalkArtifact type="file" filePath="app/components/MealCard.tsx">
+<sagawalkArtifact type="file" filePath="app/components/TaskCard.tsx">
 import React from "react";
-import { View, Text, Pressable, Alert } from "react-native";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useMutation } from "convex/react";
-import { api } from "../../convex/_generated/api";
+import { Doc } from "../../convex/_generated/dataModel";
+import { Card } from "../theme/components";
 import { theme } from "../theme/tokens";
-import { Id } from "../../convex/_generated/dataModel";
+import { formatDateTime, isToday } from "../utils/date";
+import { getPriorityLabel, getTaskStatusLabel, priorityTone, taskStatusTone } from "../utils/domain";
+import { truncate } from "../utils/formatting";
+import PriorityBadge from "./PriorityBadge";
 
-type MealCardProps = {
-  id: Id<"meals">;
-  name: string;
-  calories: number;
-  protein?: number;
-  carbs?: number;
-  fat?: number;
-  mealType: string;
-  consumedAt: number;
-  showTime?: boolean;
+type TaskCardProps = {
+  task: Doc<"tasks">;
+  patientName?: string;
+  onPress?: () => void;
 };
 
-const mealTypeIcons: Record<string, any> = {
-  breakfast: "sunny-outline",
-  lunch: "restaurant-outline",
-  dinner: "moon-outline",
-  snack: "cafe-outline",
-};
-
-export default function MealCard({
-  id,
-  name,
-  calories,
-  protein,
-  carbs,
-  fat,
-  mealType,
-  consumedAt,
-  showTime = true,
-}: MealCardProps) {
-  const deleteMeal = useMutation(api.meals.deleteMeal);
-
-  const handleDelete = () => {
-    Alert.alert("Delete Meal", `Remove "${name}"?`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await deleteMeal({ id });
-          } catch (err: any) {
-            Alert.alert("Error", err?.message ?? "Failed to delete meal.");
-          }
-        },
-      },
-    ]);
-  };
-
-  const timeString = showTime
-    ? new Date(consumedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : null;
+export default function TaskCard({ task, patientName, onPress }: TaskCardProps) {
+  const dueLabel = formatDateTime(task.dueDate, task.dueTime);
+  const completedIcon = task.completed ? "checkmark-circle" : "alarm-outline";
+  const completedColor = task.completed ? theme.colors.success ?? theme.colors.primary : theme.colors.primary;
 
   return (
-    <Pressable
-      onLongPress={handleDelete}
-      style={({ pressed }) => [
-        {
-          flexDirection: "row",
-          alignItems: "center",
-          backgroundColor: theme.colors.surface,
-          borderRadius: theme.radius.card,
-          borderWidth: 1,
-          borderColor: theme.colors.border,
-          padding: theme.spacing.cardPadding,
-          marginBottom: 8,
-          opacity: pressed ? 0.9 : 1,
-          transform: [{ scale: pressed ? theme.motion.pressScale : 1 }],
-        },
-      ]}
-    >
-      <View
-        style={{
-          width: 44,
-          height: 44,
-          borderRadius: 12,
-          backgroundColor: theme.colors.primary,
-          alignItems: "center",
-          justifyContent: "center",
-          marginRight: 12,
-        }}
-      >
-        <Ionicons
-          name={mealTypeIcons[mealType] ?? "nutrition-outline"}
-          size={22}
-          color={theme.colors.surface}
-        />
-      </View>
-
-      <View style={{ flex: 1 }}>
-        <Text
-          style={{
-            fontFamily: theme.typography.fontFamily,
-            fontWeight: theme.typography.subheadWeight,
-            fontSize: 16,
-            color: theme.colors.textPrimary,
-          }}
-        >
-          {name}
-        </Text>
-        <Text
-          style={{
-            fontFamily: theme.typography.fontFamily,
-            fontSize: 13,
-            color: theme.colors.textSecondary,
-            marginTop: 2,
-          }}
-        >
-          {mealType.charAt(0).toUpperCase() + mealType.slice(1)}
-          {timeString ? ` • ${timeString}` : ""}
-        </Text>
-      </View>
-
-      <View style={{ alignItems: "flex-end" }}>
-        <Text
-          style={{
-            fontFamily: theme.typography.fontFamilyMono,
-            fontSize: 16,
-            color: theme.colors.primary,
-          }}
-        >
-          {calories}
-        </Text>
-        <Text
-          style={{
-            fontFamily: theme.typography.fontFamily,
-            fontSize: 12,
-            color: theme.colors.textMuted,
-          }}
-        >
-          kcal
-        </Text>
-      </View>
-
-      {(protein !== undefined || carbs !== undefined || fat !== undefined) && (
-        <View
-          style={{
-            flexDirection: "row",
-            marginTop: 8,
-            gap: 12,
-          }}
-        >
-          {protein !== undefined && (
-            <MacroPill label="P" value={protein} color={theme.colors.accent} />
-          )}
-          {carbs !== undefined && (
-            <MacroPill label="C" value={carbs} color={theme.colors.secondary} />
-          )}
-          {fat !== undefined && (
-            <MacroPill label="F" value={fat} color={theme.colors.error} />
-          )}
-        </View>
-      )}
-    </Pressable>
-  );
-}
-
-function MacroPill({ label, value, color }: { label: string; value: number; color: string }) {
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        backgroundColor: theme.colors.inputBg,
-        borderRadius: 8,
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-      }}
-    >
-      <View
-        style={{
-          width: 6,
-          height: 6,
-          borderRadius: 3,
-          backgroundColor: color,
-          marginRight: 4,
-        }}
-      />
-      <Text
-        style={{
-          fontFamily: theme.typography.fontFamilyMono,
-          fontSize: 12,
-          color: theme.colors.textSecondary,
-        }}
-      >
-        {label} {value}g
-      </Text>
-    </View>
-  );
-}
-</sagawalkArtifact>
-
-<sagawalkArtifact type="folder" filePath="app/screens"/>
-
-<sagawalkArtifact type="file" filePath="app/screens/OnboardingScreen.tsx">
-import React, { useState } from "react";
-import {
-  View,
-  Text,
-  Pressable,
-  SafeAreaView,
-  Platform,
-  StyleSheet,
-  Dimensions,
-} from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { RootStackParamList } from "../navigation/AppNavigator";
-import { theme } from "../theme/tokens";
-
-type Props = NativeStackScreenProps<RootStackParamList, "Onboarding">;
-
-const slides = [
-  { icon: "nutrition-outline", title: "Track Every Bite", subtitle: "Log meals quickly and stay mindful of what you eat.", accent: "#34C759" },
-  { icon: "trending-up-outline", title: "Hit Your Goals", subtitle: "Monitor calories and macros against your daily target.", accent: "#FF9500" },
-  { icon: "calendar-outline", title: "Review Your Progress", subtitle: "Look back at your history and build healthier habits.", accent: "#007AFF" },
-];
-
-export default function OnboardingScreen({ navigation }: Props) {
-  const [index, setIndex] = useState(0);
-
-  const next = () => {
-    if (index < slides.length - 1) {
-      setIndex(index + 1);
-    } else {
-      navigation.replace("Login");
-    }
-  };
-
-  const slide = slides[index];
-
-  return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <SafeAreaView style={styles.safeArea} className="flex-1">
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: theme.spacing.screenEdge }}>
-          <View
-            style={{
-              width: 120,
-              height: 120,
-              borderRadius: 60,
-              backgroundColor: slide.accent + "20",
-              alignItems: "center",
-              justifyContent: "center",
-              marginBottom: 32,
-            }}
-          >
-            <Ionicons name={slide.icon as any} size={56} color={slide.accent} />
+    <TouchableOpacity activeOpacity={0.86} onPress={onPress} style={styles.touchable}>
+      <Card style={styles.card}>
+        <View style={styles.topRow}>
+          <View style={styles.titleWrap}>
+            <Text style={styles.title} numberOfLines={2}>
+              {task.title}
+            </Text>
+            {patientName ? <Text style={styles.patient}>{patientName}</Text> : null}
           </View>
-
-          <Text
-            style={{
-              fontFamily: theme.typography.fontFamilyBold,
-              fontSize: 28,
-              color: theme.colors.textPrimary,
-              textAlign: "center",
-              marginBottom: 12,
-            }}
-          >
-            {slide.title}
-          </Text>
-
-          <Text
-            style={{
-              fontFamily: theme.typography.fontFamily,
-              fontSize: 16,
-              color: theme.colors.textSecondary,
-              textAlign: "center",
-              lineHeight: 24,
-            }}
-          >
-            {slide.subtitle}
-          </Text>
+          <View style={styles.badgeRow}>
+            <PriorityBadge label={getPriorityLabel(task.priority)} tone={priorityTone(task.priority)} />
+            <PriorityBadge label={getTaskStatusLabel(task.status)} tone={taskStatusTone(task.status)} />
+          </View>
         </View>
 
-        <View
-          style={{
-            flexDirection: "row",
-            justifyContent: "center",
-            marginBottom: 24,
-            gap: 8,
-          }}
-        >
-          {slides.map((_, i) => (
-            <View
-              key={i}
-              style={{
-                width: i === index ? 24 : 8,
-                height: 8,
-                borderRadius: 4,
-                backgroundColor: i === index ? theme.colors.primary : theme.colors.border,
-              }}
-            />
-          ))}
-        </View>
-
-        <Pressable
-          onPress={next}
-          style={({ pressed }) => [
-            {
-              backgroundColor: theme.colors.primary,
-              paddingVertical: 16,
-              borderRadius: theme.radius.button,
-              alignItems: "center",
-              marginHorizontal: theme.spacing.screenEdge,
-              marginBottom: 16,
-              opacity: pressed ? 0.9 : 1,
-              transform: [{ scale: pressed ? theme.motion.pressScale : 1 }],
-            },
-          ]}
-        >
-          <Text
-            style={{
-              fontFamily: theme.typography.fontFamily,
-              fontWeight: theme.typography.labelWeight,
-              fontSize: 16,
-              color: theme.colors.surface,
-            }}
-          >
-            {index === slides.length - 1 ? "Get Started" : "Next"}
+        {task.description ? (
+          <Text style={styles.description} numberOfLines={2}>
+            {truncate(task.description, 150)}
           </Text>
-        </Pressable>
-      </SafeAreaView>
-    </View>
+        ) : null}
+
+        <View style={styles.metaRow}>
+          <Ionicons name={completedIcon as any} size={17} color={completedColor} />
+          <Text style={styles.metaText}>{isToday(task.dueDate) ? `Today · ${dueLabel}` : dueLabel}</Text>
+        </View>
+      </Card>
+    </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
+  touchable: {
+    marginBottom: theme.spacing.sectionGap * 0.55,
+  },
+  card: {
+    padding: theme.spacing.sectionGap * 0.75,
+  },
+  topRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  titleWrap: {
     flex: 1,
-    paddingTop: Platform.OS === "web" ? 59 : 0,
-    paddingBottom: Platform.OS === "web" ? 34 : 0,
+  },
+  title: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 16,
+    fontWeight: theme.typography.headlineWeight,
+    lineHeight: 21,
+  },
+  patient: {
+    color: theme.colors.textSecondary,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 13,
+    marginTop: 4,
+  },
+  badgeRow: {
+    flexDirection: "row",
+    gap: 6,
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+  },
+  description: {
+    color: theme.colors.textSecondary,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: theme.spacing.sectionGap * 0.35,
+  },
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    marginTop: theme.spacing.sectionGap * 0.45,
+  },
+  metaText: {
+    color: theme.colors.textMuted,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 12,
+  },
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/components/PatientCard.tsx">
+import React from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Doc } from "../../convex/_generated/dataModel";
+import { Card } from "../theme/components";
+import { theme } from "../theme/tokens";
+import {
+  getPatientStatusLabel,
+  patientStatusTone,
+} from "../utils/domain";
+import { truncate } from "../utils/formatting";
+import AvatarBadge from "./AvatarBadge";
+import PriorityBadge from "./PriorityBadge";
+
+type PatientCardProps = {
+  patient: Doc<"patients">;
+  onPress?: () => void;
+};
+
+export default function PatientCard({ patient, onPress }: PatientCardProps) {
+  const fullName = `${patient.firstName} ${patient.lastName}`;
+
+  return (
+    <TouchableOpacity activeOpacity={0.86} onPress={onPress} style={styles.touchable}>
+      <Card style={styles.card}>
+        <View style={styles.row}>
+          <AvatarBadge name={fullName} size={50} />
+          <View style={styles.content}>
+            <Text style={styles.name} numberOfLines={1}>
+              {fullName}
+            </Text>
+            {patient.medicalRecordNumber ? (
+              <Text style={styles.mrn}>MRN {patient.medicalRecordNumber}</Text>
+            ) : null}
+            {patient.diagnosisSummary ? (
+              <Text style={styles.summary} numberOfLines={2}>
+                {truncate(patient.diagnosisSummary, 120)}
+              </Text>
+            ) : null}
+          </View>
+          <PriorityBadge label={getPatientStatusLabel(patient.status)} tone={patientStatusTone(patient.status)} />
+        </View>
+      </Card>
+    </TouchableOpacity>
+  );
+}
+
+const styles = StyleSheet.create({
+  touchable: {
+    marginBottom: theme.spacing.sectionGap * 0.55,
+  },
+  card: {
+    padding: theme.spacing.sectionGap * 0.7,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  content: {
+    flex: 1,
+  },
+  name: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 16,
+    fontWeight: theme.typography.headlineWeight,
+  },
+  mrn: {
+    color: theme.colors.textMuted,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  summary: {
+    color: theme.colors.textSecondary,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 5,
+  },
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/components/AppointmentCard.tsx">
+import React from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { Doc } from "../../convex/_generated/dataModel";
+import { Card } from "../theme/components";
+import { theme } from "../theme/tokens";
+import { formatDate, formatTimeRange } from "../utils/date";
+import {
+  appointmentStatusTone,
+  getAppointmentStatusLabel,
+} from "../utils/domain";
+import PriorityBadge from "./PriorityBadge";
+
+type AppointmentCardProps = {
+  appointment: Doc<"appointments">;
+  patientName?: string;
+  onPress?: () => void;
+};
+
+export default function AppointmentCard({ appointment, patientName, onPress }: AppointmentCardProps) {
+  return (
+    <TouchableOpacity activeOpacity={0.86} onPress={onPress} style={styles.touchable}>
+      <Card style={styles.card}>
+        <View style={styles.row}>
+          <View style={styles.iconWrap}>
+            <Ionicons name="calendar-outline" size={22} color={theme.colors.primary} />
+          </View>
+          <View style={styles.content}>
+            <Text style={styles.title} numberOfLines={2}>
+              {appointment.title}
+            </Text>
+            {patientName ? <Text style={styles.patient}>{patientName}</Text> : null}
+            <Text style={styles.date}>{formatDate(appointment.startTime)}</Text>
+            <Text style={styles.time}>{formatTimeRange(appointment.startTime, appointment.endTime)}</Text>
+            {appointment.location ? <Text style={styles.location}>{appointment.location}</Text> : null}
+          </View>
+          <PriorityBadge
+            label={getAppointmentStatusLabel(appointment.status)}
+            tone={appointmentStatusTone(appointment.status)}
+          />
+        </View>
+      </Card>
+    </TouchableOpacity>
+  );
+}
+
+const styles = StyleSheet.create({
+  touchable: {
+    marginBottom: theme.spacing.sectionGap * 0.55,
+  },
+  card: {
+    padding: theme.spacing.sectionGap * 0.7,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+  },
+  iconWrap: {
+    width: 42,
+    height: 42,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.surface,
+  },
+  content: {
+    flex: 1,
+  },
+  title: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 15,
+    fontWeight: theme.typography.headlineWeight,
+    lineHeight: 20,
+  },
+  patient: {
+    color: theme.colors.textSecondary,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 13,
+    marginTop: 3,
+  },
+  date: {
+    color: theme.colors.textMuted,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 12,
+    marginTop: 5,
+  },
+  time: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 13,
+    marginTop: 2,
+  },
+  location: {
+    color: theme.colors.textSecondary,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 12,
+    marginTop: 3,
+  },
+});
+</sagawalkArtifact>
+
+<sagawalkArtifact type="file" filePath="app/components/ChecklistItemCard.tsx">
+import React from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { Doc } from "../../convex/_generated/dataModel";
+import { Card } from "../theme/components";
+import { theme } from "../theme/tokens";
+import PriorityBadge from "./PriorityBadge";
+
+type ChecklistItemCardProps = {
+  item: Doc<"taskChecklist">;
+  onPress?: () => void;
+};
+
+export default function ChecklistItemCard({ item, onPress }: ChecklistItemCardProps) {
+  return (
+    <TouchableOpacity activeOpacity={0.86} onPress={onPress} style={styles.touchable}>
+      <Card style={[styles.card, item.completed && styles.completedCard]}>
+        <View style={styles.iconWrap}>
+          <Ionicons
+            name={item.completed ? "checkbox-outline" : "square-outline"}
+            size={22}
+            color={item.completed ? theme.colors.success ?? theme.colors.primary : theme.colors.primary}
+          />
+        </View>
+        <View style={styles.content}>
+          <Text style={[styles.label, item.completed && styles.completedLabel]} numberOfLines={2}>
+            {item.label}
+          </Text>
+          <Text style={styles.order}>Step {item.order}</Text>
+        </View>
+        <PriorityBadge label={item.completed ? "Done" : "Open"} tone={item.completed ? "completed" : "medium"} />
+      </Card>
+    </TouchableOpacity>
+  );
+}
+
+const styles = StyleSheet.create({
+  touchable: {
+    marginBottom: theme.spacing.sectionGap * 0.45,
+  },
+  card: {
+    padding: theme.spacing.sectionGap * 0.55,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  completedCard: {
+    opacity: 0.78,
+  },
+  iconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.surface,
+  },
+  content: {
+    flex: 1,
+  },
+  label: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  completedLabel: {
+    textDecorationLine: "line-through",
+    color: theme.colors.textMuted,
+  },
+  order: {
+    color: theme.colors.textMuted,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 11,
+    marginTop: 2,
   },
 });
 </sagawalkArtifact>
 
 <sagawalkArtifact type="file" filePath="app/screens/LoginScreen.tsx">
 import React, { useState } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  SafeAreaView,
-  Platform,
-  StyleSheet,
-  ActivityIndicator,
-  Alert,
-} from "react-native";
+import { Alert, Platform, SafeAreaView, StyleSheet, View } from "react-native";
+import { BlurView } from "expo-blur";
+import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { ConvexError } from "convex/values";
-import { RootStackParamList } from "../navigation/AppNavigator";
 import { theme } from "../theme/tokens";
+import { Card } from "../theme/components";
+import ThemeButton from "../components/ThemeButton";
+import { TextInputField } from "../components/FormField";
+import OnboardingCards from "../components/OnboardingCards";
 
-type Props = NativeStackScreenProps<RootStackParamList, "Login">;
+type LoginScreenProps = {
+  navigation: any;
+};
 
-export default function LoginScreen({ navigation }: Props) {
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export default function LoginScreen({ navigation }: LoginScreenProps) {
   const { signIn } = useAuthActions();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const secondary = theme.colors.secondary ?? theme.colors.primary;
 
   const handleSignIn = async () => {
     const trimmedEmail = email.trim().toLowerCase();
-    if (!trimmedEmail || !trimmedEmail.includes("@")) {
+
+    if (!EMAIL_REGEX.test(trimmedEmail)) {
       Alert.alert("Invalid Email", "Please enter a valid email address.");
       return;
     }
+
     if (password.length < 8) {
       Alert.alert("Weak Password", "Password must be at least 8 characters.");
       return;
@@ -858,170 +2816,60 @@ export default function LoginScreen({ navigation }: Props) {
     try {
       await signIn("password", { email: trimmedEmail, password, flow: "signIn" });
     } catch (error: unknown) {
-      const message =
-        error instanceof ConvexError
-          ? String(error.data)
-          : "An error occurred. Please try again.";
-      Alert.alert("Error", message);
+      const message = error instanceof ConvexError ? String(error.data) : "Unable to sign in. Please try again.";
+      Alert.alert("Sign in failed", message);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <SafeAreaView style={styles.safeArea} className="flex-1">
-        <View style={{ paddingHorizontal: theme.spacing.screenEdge, paddingTop: 24 }}>
-          <View
-            style={{
-              width: 64,
-              height: 64,
-              borderRadius: 16,
-              backgroundColor: theme.colors.primary,
-              alignItems: "center",
-              justifyContent: "center",
-              marginBottom: 24,
-            }}
-          >
-            <Ionicons name="nutrition" size={32} color={theme.colors.surface} />
-          </View>
+    <View style={styles.container}>
+      <SafeAreaView style={styles.safeArea}>
+        <LinearGradient colors={[theme.colors.primary, secondary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
+          <BlurView intensity={35} tint="default" style={styles.blur}>
+            <View style={styles.heroContent}>
+              <View style={styles.logoBadge}>
+                <Ionicons name="medical-outline" size={30} color={theme.colors.textPrimary} />
+              </View>
+              <View>
+                <Text style={styles.heroTitle}>DocTasks</Text>
+                <Text style={styles.heroSubtitle}>Clinical to-dos, patient follow-ups, and daily priorities in one secure workspace.</Text>
+              </View>
+            </View>
+          </BlurView>
+        </LinearGradient>
 
-          <Text
-            style={{
-              fontFamily: theme.typography.fontFamilyBold,
-              fontSize: 32,
-              color: theme.colors.textPrimary,
-              marginBottom: 8,
-            }}
-          >
-            Welcome back
-          </Text>
-
-          <Text
-            style={{
-              fontFamily: theme.typography.fontFamily,
-              fontSize: 16,
-              color: theme.colors.textSecondary,
-              marginBottom: 32,
-            }}
-          >
-            Sign in to continue tracking your nutrition.
-          </Text>
-
-          <View style={{ marginBottom: 16 }}>
-            <Text
-              style={{
-                fontFamily: theme.typography.fontFamily,
-                fontSize: 13,
-                color: theme.colors.textSecondary,
-                marginBottom: 6,
-              }}
-            >
-              Email
-            </Text>
-            <TextInput
+        <View style={styles.body}>
+          <OnboardingCards />
+          <Card style={styles.formCard}>
+            <TextInputField
+              label="Email"
               value={email}
               onChangeText={setEmail}
-              placeholder="you@example.com"
-              keyboardType="email-address"
+              placeholder="doctor@clinic.com"
               autoCapitalize="none"
               autoCorrect={false}
-              style={{
-                backgroundColor: theme.colors.inputBg,
-                color: theme.colors.textPrimary,
-                fontFamily: theme.typography.fontFamily,
-                borderRadius: theme.radius.input,
-                paddingHorizontal: 16,
-                paddingVertical: 14,
-              }}
-              placeholderTextColor={theme.colors.textMuted}
+              keyboardType="email-address"
             />
-          </View>
-
-          <View style={{ marginBottom: 24 }}>
-            <Text
-              style={{
-                fontFamily: theme.typography.fontFamily,
-                fontSize: 13,
-                color: theme.colors.textSecondary,
-                marginBottom: 6,
-              }}
-            >
-              Password
-            </Text>
-            <TextInput
+            <TextInputField
+              label="Password"
               value={password}
               onChangeText={setPassword}
-              placeholder="Min 8 characters"
+              placeholder="Minimum 8 characters"
               secureTextEntry
               autoCapitalize="none"
               autoCorrect={false}
-              style={{
-                backgroundColor: theme.colors.inputBg,
-                color: theme.colors.textPrimary,
-                fontFamily: theme.typography.fontFamily,
-                borderRadius: theme.radius.input,
-                paddingHorizontal: 16,
-                paddingVertical: 14,
-              }}
-              placeholderTextColor={theme.colors.textMuted}
             />
-          </View>
-
-          <Pressable
-            onPress={handleSignIn}
-            disabled={loading}
-            style={({ pressed }) => [
-              {
-                backgroundColor: theme.colors.primary,
-                paddingVertical: 16,
-                borderRadius: theme.radius.button,
-                alignItems: "center",
-                opacity: pressed ? 0.9 : 1,
-                transform: [{ scale: pressed ? theme.motion.pressScale : 1 }],
-              },
-            ]}
-          >
-            {loading ? (
-              <ActivityIndicator color={theme.colors.surface} />
-            ) : (
-              <Text
-                style={{
-                  fontFamily: theme.typography.fontFamily,
-                  fontWeight: theme.typography.labelWeight,
-                  fontSize: 16,
-                  color: theme.colors.surface,
-                }}
-              >
-                Sign In
-              </Text>
-            )}
-          </Pressable>
-        </View>
-
-        <View
-          style={{
-            flex: 1,
-            justifyContent: "flex-end",
-            paddingHorizontal: theme.spacing.screenEdge,
-            paddingBottom: 24,
-          }}
-        >
-          <Pressable
-            onPress={() => navigation.navigate("SignUp")}
-            style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}
-          >
-            <Text
-              style={{
-                fontFamily: theme.typography.fontFamily,
-                fontSize: 15,
-                color: theme.colors.primary,
-                textAlign: "center",
-              }}
-            >
-              Don't have an account? Create Account
-            </Text>
-          </Pressable>
+            <ThemeButton label="Sign In" onPress={handleSignIn} loading={loading} fullWidth icon="log-in-outline" />
+            <ThemeButton
+              label="Create Account"
+              variant="secondary"
+              onPress={() => navigation.navigate("SignUpScreen")}
+              fullWidth
+              icon="person-add-outline"
+            />
+          </Card>
         </View>
       </SafeAreaView>
     </View>
@@ -1029,51 +2877,109 @@ export default function LoginScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+  },
   safeArea: {
     flex: 1,
     paddingTop: Platform.OS === "web" ? 59 : 0,
     paddingBottom: Platform.OS === "web" ? 34 : 0,
+  },
+  hero: {
+    minHeight: 210,
+    paddingHorizontal: theme.spacing.screenEdge,
+    paddingTop: theme.spacing.sectionGap,
+    paddingBottom: theme.spacing.sectionGap * 1.2,
+  },
+  blur: {
+    flex: 1,
+    borderRadius: 28,
+    overflow: "hidden",
+    padding: theme.spacing.sectionGap,
+  },
+  heroContent: {
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+  logoBadge: {
+    width: 58,
+    height: 58,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.surface,
+    marginBottom: theme.spacing.sectionGap * 0.8,
+  },
+  heroTitle: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 34,
+    fontWeight: theme.typography.headlineWeight,
+  },
+  heroSubtitle: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 15,
+    lineHeight: 21,
+    marginTop: 8,
+    maxWidth: 330,
+  },
+  body: {
+    flex: 1,
+    paddingHorizontal: theme.spacing.screenEdge,
+    paddingTop: theme.spacing.sectionGap,
+  },
+  formCard: {
+    padding: theme.spacing.sectionGap * 0.8,
   },
 });
 </sagawalkArtifact>
 
 <sagawalkArtifact type="file" filePath="app/screens/SignUpScreen.tsx">
 import React, { useState } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  SafeAreaView,
-  Platform,
-  StyleSheet,
-  ActivityIndicator,
-  Alert,
-} from "react-native";
+import { Alert, Platform, SafeAreaView, StyleSheet, View } from "react-native";
+import { BlurView } from "expo-blur";
+import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useAuthActions } from "@convex-dev/auth/react";
+import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
-import { RootStackParamList } from "../navigation/AppNavigator";
+import { api } from "../../convex/_generated/api";
 import { theme } from "../theme/tokens";
+import { Card } from "../theme/components";
+import ThemeButton from "../components/ThemeButton";
+import { SelectField, TextInputField } from "../components/FormField";
+import { specialtyOptions } from "../utils/domain";
 
-type Props = NativeStackScreenProps<RootStackParamList, "SignUp">;
+type SignUpScreenProps = {
+  navigation: any;
+};
 
-export default function SignUpScreen({ navigation }: Props) {
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   const { signIn } = useAuthActions();
-  const [name, setName] = useState("");
+  const storeUser = useMutation(api.users.storeUser);
+  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [specialty, setSpecialty] = useState("General Practice");
+  const [clinicName, setClinicName] = useState("");
   const [loading, setLoading] = useState(false);
+  const secondary = theme.colors.secondary ?? theme.colors.primary;
 
   const handleSignUp = async () => {
-    const trimmedName = name.trim();
+    const trimmedName = fullName.trim();
     const trimmedEmail = email.trim().toLowerCase();
-    if (!trimmedName) {
-      Alert.alert("Missing Name", "Please enter your name.");
+    const trimmedSpecialty = specialty.trim();
+    const trimmedClinicName = clinicName.trim();
+
+    if (trimmedName.length < 2) {
+      Alert.alert("Name Required", "Please enter your full name.");
       return;
     }
-    if (!trimmedEmail || !trimmedEmail.includes("@")) {
+    if (!EMAIL_REGEX.test(trimmedEmail)) {
       Alert.alert("Invalid Email", "Please enter a valid email address.");
       return;
     }
@@ -1081,176 +2987,53 @@ export default function SignUpScreen({ navigation }: Props) {
       Alert.alert("Weak Password", "Password must be at least 8 characters.");
       return;
     }
+    if (!trimmedSpecialty) {
+      Alert.alert("Specialty Required", "Please choose your specialty.");
+      return;
+    }
 
     setLoading(true);
     try {
       await signIn("password", {
-        name: trimmedName,
         email: trimmedEmail,
         password,
         flow: "signUp",
+        name: trimmedName,
       });
+      await storeUser({ specialty: trimmedSpecialty, clinicName: trimmedClinicName || undefined });
     } catch (error: unknown) {
-      const message =
-        error instanceof ConvexError
-          ? String(error.data)
-          : "An error occurred. Please try again.";
-      Alert.alert("Error", message);
+      const message = error instanceof ConvexError ? String(error.data) : "Unable to create your account. Please try again.";
+      Alert.alert("Account creation failed", message);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <SafeAreaView style={styles.safeArea} className="flex-1">
-        <View style={{ paddingHorizontal: theme.spacing.screenEdge, paddingTop: 24 }}>
-          <Pressable
-            onPress={() => navigation.goBack()}
-            style={{ marginBottom: 16, alignSelf: "flex-start" }}
-          >
-            <Ionicons name="arrow-back" size={28} color={theme.colors.textPrimary} />
-          </Pressable>
+    <View style={styles.container}>
+      <SafeAreaView style={styles.safeArea}>
+        <LinearGradient colors={[theme.colors.primary, secondary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
+          <BlurView intensity={35} tint="default" style={styles.blur}>
+            <View style={styles.heroContent}>
+              <View style={styles.logoBadge}>
+                <Ionicons name="person-add-outline" size={30} color={theme.colors.textPrimary} />
+              </View>
+              <Text style={styles.heroTitle}>Create your doctor workspace</Text>
+              <Text style={styles.heroSubtitle}>Set up your profile so tasks, patients, and appointments stay organized by clinician.</Text>
+            </View>
+          </BlurView>
+        </LinearGradient>
 
-          <Text
-            style={{
-              fontFamily: theme.typography.fontFamilyBold,
-              fontSize: 32,
-              color: theme.colors.textPrimary,
-              marginBottom: 8,
-            }}
-          >
-            Create account
-          </Text>
-
-          <Text
-            style={{
-              fontFamily: theme.typography.fontFamily,
-              fontSize: 16,
-              color: theme.colors.textSecondary,
-              marginBottom: 32,
-            }}
-          >
-            Start your nutrition journey today.
-          </Text>
-
-          <View style={{ marginBottom: 16 }}>
-            <Text
-              style={{
-                fontFamily: theme.typography.fontFamily,
-                fontSize: 13,
-                color: theme.colors.textSecondary,
-                marginBottom: 6,
-              }}
-            >
-              Name
-            </Text>
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              placeholder="Jane Doe"
-              autoCapitalize="words"
-              style={{
-                backgroundColor: theme.colors.inputBg,
-                color: theme.colors.textPrimary,
-                fontFamily: theme.typography.fontFamily,
-                borderRadius: theme.radius.input,
-                paddingHorizontal: 16,
-                paddingVertical: 14,
-              }}
-              placeholderTextColor={theme.colors.textMuted}
-            />
-          </View>
-
-          <View style={{ marginBottom: 16 }}>
-            <Text
-              style={{
-                fontFamily: theme.typography.fontFamily,
-                fontSize: 13,
-                color: theme.colors.textSecondary,
-                marginBottom: 6,
-              }}
-            >
-              Email
-            </Text>
-            <TextInput
-              value={email}
-              onChangeText={setEmail}
-              placeholder="you@example.com"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={{
-                backgroundColor: theme.colors.inputBg,
-                color: theme.colors.textPrimary,
-                fontFamily: theme.typography.fontFamily,
-                borderRadius: theme.radius.input,
-                paddingHorizontal: 16,
-                paddingVertical: 14,
-              }}
-              placeholderTextColor={theme.colors.textMuted}
-            />
-          </View>
-
-          <View style={{ marginBottom: 24 }}>
-            <Text
-              style={{
-                fontFamily: theme.typography.fontFamily,
-                fontSize: 13,
-                color: theme.colors.textSecondary,
-                marginBottom: 6,
-              }}
-            >
-              Password
-            </Text>
-            <TextInput
-              value={password}
-              onChangeText={setPassword}
-              placeholder="Min 8 characters"
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={{
-                backgroundColor: theme.colors.inputBg,
-                color: theme.colors.textPrimary,
-                fontFamily: theme.typography.fontFamily,
-                borderRadius: theme.radius.input,
-                paddingHorizontal: 16,
-                paddingVertical: 14,
-              }}
-              placeholderTextColor={theme.colors.textMuted}
-            />
-          </View>
-
-          <Pressable
-            onPress={handleSignUp}
-            disabled={loading}
-            style={({ pressed }) => [
-              {
-                backgroundColor: theme.colors.primary,
-                paddingVertical: 16,
-                borderRadius: theme.radius.button,
-                alignItems: "center",
-                opacity: pressed ? 0.9 : 1,
-                transform: [{ scale: pressed ? theme.motion.pressScale : 1 }],
-              },
-            ]}
-          >
-            {loading ? (
-              <ActivityIndicator color={theme.colors.surface} />
-            ) : (
-              <Text
-                style={{
-                  fontFamily: theme.typography.fontFamily,
-                  fontWeight: theme.typography.labelWeight,
-                  fontSize: 16,
-                  color: theme.colors.surface,
-                }}
-              >
-                Sign Up
-              </Text>
-            )}
-          </Pressable>
+        <View style={styles.body}>
+          <Card style={styles.formCard}>
+            <TextInputField label="Full Name" value={fullName} onChangeText={setFullName} placeholder="Dr. Alex Morgan" autoCapitalize="words" />
+            <TextInputField label="Email" value={email} onChangeText={setEmail} placeholder="doctor@clinic.com" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" />
+            <TextInputField label="Password" value={password} onChangeText={setPassword} placeholder="Minimum 8 characters" secureTextEntry autoCapitalize="none" autoCorrect={false} />
+            <SelectField label="Specialty" value={specialty} options={specialtyOptions} onChange={setSpecialty} />
+            <TextInputField label="Clinic Name" value={clinicName} onChangeText={setClinicName} placeholder="Optional" autoCapitalize="words" />
+            <ThemeButton label="Create Account" onPress={handleSignUp} loading={loading} fullWidth icon="checkmark-circle-outline" />
+            <ThemeButton label="Back to Sign In" variant="ghost" onPress={() => navigation.navigate("LoginScreen")} fullWidth icon="arrow-back-outline" />
+          </Card>
         </View>
       </SafeAreaView>
     </View>
@@ -1258,1113 +3041,467 @@ export default function SignUpScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+  },
   safeArea: {
     flex: 1,
     paddingTop: Platform.OS === "web" ? 59 : 0,
     paddingBottom: Platform.OS === "web" ? 34 : 0,
   },
+  hero: {
+    paddingHorizontal: theme.spacing.screenEdge,
+    paddingTop: theme.spacing.sectionGap,
+    paddingBottom: theme.spacing.sectionGap,
+  },
+  blur: {
+    borderRadius: 28,
+    overflow: "hidden",
+    padding: theme.spacing.sectionGap,
+  },
+  heroContent: {
+    marginTop: theme.spacing.sectionGap * 2,
+  },
+  logoBadge: {
+    width: 58,
+    height: 58,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.surface,
+    marginBottom: theme.spacing.sectionGap * 0.8,
+  },
+  heroTitle: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 30,
+    fontWeight: theme.typography.headlineWeight,
+    lineHeight: 37,
+  },
+  heroSubtitle: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 15,
+    lineHeight: 21,
+    marginTop: 8,
+  },
+  body: {
+    flex: 1,
+    paddingHorizontal: theme.spacing.screenEdge,
+    paddingTop: theme.spacing.sectionGap,
+  },
+  formCard: {
+    padding: theme.spacing.sectionGap * 0.8,
+  },
 });
 </sagawalkArtifact>
 
-<sagawalkArtifact type="file" filePath="app/screens/DashboardScreen.tsx">
-import React from "react";
-import {
-  View,
-  Text,
-  SafeAreaView,
-  Platform,
-  StyleSheet,
-  ScrollView,
-  Pressable,
-  ActivityIndicator,
-  Dimensions,
-} from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { useNavigation } from "@react-navigation/native";
+<sagawalkArtifact type="file" filePath="app/screens/HomeDashboardScreen.tsx">
+import React, { useMemo } from "react";
+import { ActivityIndicator, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { theme } from "../theme/tokens";
-import { Card, EmptyState, HeroSection, StatDisplay } from "../theme/components";
-import MealCard from "../components/MealCard";
-import { LineChart } from "react-native-chart-kit";
+import { Card, EmptyState, HeroSection, ListRow, StatDisplay } from "../theme/components";
+import LoadingCenter from "../components/LoadingCenter";
+import TaskCard from "../components/TaskCard";
+import AppointmentCard from "../components/AppointmentCard";
+import ThemeButton from "../components/ThemeButton";
+import { startOfTodayMs, startOfTomorrowMs } from "../utils/date";
 
-export default function DashboardScreen() {
-  const navigation = useNavigation<any>();
-  const meals = useQuery(api.meals.todaysMeals);
-  const profile = useQuery(api.users.getMe);
-  const weekly = useQuery(api.meals.weeklySummary);
+export default function HomeDashboardScreen({ navigation }: any) {
+  const profile = useQuery(api.profiles.byAuthId);
+  const tasks = useQuery(api.tasks.listByDoctorDueDate);
+  const allTasks = useQuery(api.tasks.listByDoctor);
+  const appointments = useQuery(api.appointments.listByDoctorStartTime);
 
-  if (meals === undefined || profile === undefined || weekly === undefined) {
+  const patientNameById = useMemo(() => {
+    const map = new Map();
+    if (allTasks) return map;
+    return map;
+  }, [allTasks]);
+
+  const today = startOfTodayMs();
+  const tomorrow = startOfTomorrowMs();
+
+  if (profile === undefined || tasks === undefined || allTasks === undefined || appointments === undefined) {
+    return <LoadingCenter />;
+  }
+
+  if (profile === null || tasks === null || allTasks === null || appointments === null) {
     return (
-      <View style={{ flex: 1, backgroundColor: theme.colors.background, justifyContent: "center", alignItems: "center" }}>
-        <ActivityIndicator size="large" color={theme.colors.primary} />
+      <View style={styles.container}>
+        <SafeAreaView style={styles.safeArea}>
+          <EmptyState icon="warning-outline" title="Profile unavailable" subtitle="Please sign in again to access your clinical workspace." />
+        </SafeAreaView>
       </View>
     );
   }
 
-  if (meals === null || profile === null || weekly === null) {
-    return (
-      <View style={{ flex: 1, backgroundColor: theme.colors.background, justifyContent: "center", alignItems: "center", padding: 24 }}>
-        <Text style={{ fontFamily: theme.typography.fontFamily, color: theme.colors.textSecondary }}>
-          Please sign in to view your dashboard.
-        </Text>
-      </View>
-    );
-  }
+  const pendingCount = tasks.filter((task) => !task.completed).length;
+  const completedCount = tasks.filter((task) => task.completed).length;
+  const upcomingCount = appointments.filter((appointment) => appointment.status !== "canceled" && appointment.startTime >= today).length;
+  const todaysPriorities = tasks
+    .filter((task) => !task.completed && task.dueDate >= today && task.dueDate < tomorrow)
+    .sort((a, b) => a.dueDate - b.dueDate)
+    .slice(0, 4);
+  const upcomingAppointments = appointments
+    .filter((appointment) => appointment.status !== "canceled" && appointment.startTime >= today)
+    .sort((a, b) => a.startTime - b.startTime)
+    .slice(0, 3);
 
-  const goal = profile.dailyCalorieGoal ?? 2000;
-  const consumed = meals.reduce((sum, m) => sum + m.calories, 0);
-  const remaining = Math.max(goal - consumed, 0);
-  const progress = Math.min(consumed / goal, 1);
-
-  const protein = meals.reduce((sum, m) => sum + (m.protein ?? 0), 0);
-  const carbs = meals.reduce((sum, m) => sum + (m.carbs ?? 0), 0);
-  const fat = meals.reduce((sum, m) => sum + (m.fat ?? 0), 0);
-
-  const chartWidth = Dimensions.get("window").width - theme.spacing.screenEdge * 2;
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const firstName = profile.fullName.split(" ")[0] || "Doctor";
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <SafeAreaView style={styles.safeArea} className="flex-1">
-        <HeroSection greeting="Today" subtitle={`Goal: ${goal} kcal`}>
-          <View style={{ flexDirection: "row", gap: 12, marginTop: 16 }}>
-            <StatDisplay value={consumed} label="EATEN" color={theme.colors.primary} progress={progress} />
-            <StatDisplay value={remaining} label="LEFT" color={theme.colors.accent} />
+    <View style={styles.container}>
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.header}>
+          <Text style={styles.eyebrow}>DocTasks</Text>
+          <Text style={styles.title}>{greeting}, {firstName}</Text>
+          <Text style={styles.subtitle}>Today’s clinical priorities at a glance.</Text>
+        </View>
+
+        <HeroSection greeting="Clinical dashboard" subtitle="Pending work, completed tasks, and the next appointments on your schedule.">
+          <View style={styles.statRow}>
+            <View style={styles.statItem}>
+              <StatDisplay value={String(pendingCount)} label="PENDING" />
+            </View>
+            <View style={styles.statItem}>
+              <StatDisplay value={String(completedCount)} label="DONE" />
+            </View>
+            <View style={styles.statItem}>
+              <StatDisplay value={String(upcomingCount)} label="UPCOMING" />
+            </View>
           </View>
         </HeroSection>
 
-        <ScrollView
-          style={{ flex: 1 }}
-          contentContainerStyle={{ paddingHorizontal: theme.spacing.screenEdge, paddingBottom: 100 }}
-          showsVerticalScrollIndicator={false}
-        >
-          <Card style={{ marginTop: theme.spacing.sectionGap }}>
-            <Text
-              style={{
-                fontFamily: theme.typography.fontFamily,
-                fontWeight: theme.typography.subheadWeight,
-                fontSize: 16,
-                color: theme.colors.textPrimary,
-                marginBottom: 12,
-              }}
-            >
-              Macros
-            </Text>
-            <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-              <MacroStat label="Protein" value={`${protein}g`} color={theme.colors.accent} />
-              <MacroStat label="Carbs" value={`${carbs}g`} color={theme.colors.secondary} />
-              <MacroStat label="Fat" value={`${fat}g`} color={theme.colors.error} />
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <Card style={styles.card}>
+            <View style={styles.sectionHeader}>
+              <View>
+                <Text style={styles.sectionTitle}>Quick actions</Text>
+                <Text style={styles.sectionSubtitle}>Move the day forward without leaving the dashboard.</Text>
+              </View>
+              <View style={styles.iconBadge}>
+                <ActivityIndicator size="small" color={theme.colors.primary} />
+              </View>
             </View>
+            <ListRow
+              title="Add patient task"
+              subtitle="Create a task linked to a patient follow-up."
+              icon="add-circle-outline"
+              onPress={() => navigation.navigate("AddTaskModal")}
+            />
+            <ListRow
+              title="Review schedule"
+              subtitle={`${upcomingAppointments.length} appointment${upcomingAppointments.length === 1 ? "" : "s"} ahead.`}
+              icon="calendar-outline"
+              onPress={() => navigation.navigate("ScheduleScreen")}
+            />
           </Card>
 
-          {weekly.values.some((v) => v > 0) && (
-            <Card style={{ marginTop: theme.spacing.sectionGap }}>
-              <Text
-                style={{
-                  fontFamily: theme.typography.fontFamily,
-                  fontWeight: theme.typography.subheadWeight,
-                  fontSize: 16,
-                  color: theme.colors.textPrimary,
-                  marginBottom: 12,
-                }}
-              >
-                Last 7 Days
-              </Text>
-              <LineChart
-                data={{
-                  labels: weekly.labels,
-                  datasets: [{ data: weekly.values }],
-                }}
-                width={chartWidth}
-                height={180}
-                chartConfig={{
-                  backgroundColor: theme.colors.cardBg,
-                  backgroundGradientFrom: theme.colors.cardBg,
-                  backgroundGradientTo: theme.colors.cardBg,
-                  decimalPlaces: 0,
-                  color: () => theme.colors.primary,
-                  labelColor: () => theme.colors.textSecondary,
-                  propsForDots: { r: "4", strokeWidth: "2", stroke: theme.colors.primary },
-                  propsForBackgroundLines: { stroke: theme.colors.border, strokeDasharray: "" },
-                }}
-                bezier
-                style={{ borderRadius: theme.radius.card, marginLeft: -8 }}
+          <View style={styles.sectionHeaderRow}>
+            <View>
+              <Text style={styles.sectionTitle}>Today’s priorities</Text>
+              <Text style={styles.sectionSubtitle}>Urgent tasks due before tomorrow.</Text>
+            </View>
+            <ThemeButton label="Add Task" variant="secondary" onPress={() => navigation.navigate("AddTaskModal")} icon="add-outline" />
+          </View>
+
+          {todaysPriorities.length > 0 ? (
+            todaysPriorities.map((task) => (
+              <TaskCard
+                key={task._id}
+                task={task}
+                onPress={() => navigation.navigate("TaskDetailScreen", { taskId: task._id })}
+              />
+            ))
+          ) : (
+            <Card style={styles.card}>
+              <EmptyState
+                icon="checkmark-circle-outline"
+                title="No urgent tasks today"
+                subtitle="Use the add button to capture a new clinical or administrative task."
+                actionLabel="Add Task"
+                onAction={() => navigation.navigate("AddTaskModal")}
               />
             </Card>
           )}
 
-          <View style={{ marginTop: theme.spacing.sectionGap, marginBottom: 8 }}>
-            <Text
-              style={{
-                fontFamily: theme.typography.fontFamilyBold,
-                fontSize: 20,
-                color: theme.colors.textPrimary,
-              }}
-            >
-              Today's Meals
-            </Text>
+          <View style={styles.sectionHeaderRow}>
+            <View>
+              <Text style={styles.sectionTitle}>Upcoming schedule</Text>
+              <Text style={styles.sectionSubtitle}>Next appointments sorted by start time.</Text>
+            </View>
           </View>
 
-          {meals.length === 0 ? (
-            <EmptyState
-              icon="restaurant-outline"
-              title="No meals yet"
-              subtitle="Tap the button below to log your first meal."
-              actionLabel="Add Meal"
-              onAction={() => navigation.navigate("AddMeal")}
-            />
-          ) : (
-            meals.map((meal) => <MealCard key={meal._id} {...meal} />)
-          )}
+          <Card style={styles.card}>
+            {upcomingAppointments.length > 0 ? (
+              upcomingAppointments.map((appointment) => (
+                <AppointmentCard
+                  key={appointment._id}
+                  appointment={appointment}
+                  onPress={() => navigation.navigate("AppointmentDetailScreen", { appointmentId: appointment._id })}
+                />
+              ))
+            ) : (
+              <EmptyState
+                icon="calendar-outline"
+                title="No upcoming appointments"
+                subtitle="Your schedule is clear or filtered out for today."
+                actionLabel="Add Appointment"
+                onAction={() => navigation.navigate("AddAppointmentModal")}
+              />
+            )}
+          </Card>
         </ScrollView>
-
-        <Pressable
-          onPress={() => navigation.navigate("AddMeal")}
-          style={({ pressed }) => [
-            styles.fab,
-            {
-              opacity: pressed ? 0.9 : 1,
-              transform: [{ scale: pressed ? theme.motion.pressScale : 1 }],
-            },
-          ]}
-        >
-          <Ionicons name="add" size={28} color={theme.colors.surface} />
-        </Pressable>
       </SafeAreaView>
     </View>
   );
 }
 
-function MacroStat({ label, value, color }: { label: string; value: string; color: string }) {
-  return (
-    <View style={{ alignItems: "center" }}>
-      <Text style={{ fontFamily: theme.typography.fontFamilyMono, fontSize: 18, color }}>{value}</Text>
-      <Text style={{ fontFamily: theme.typography.fontFamily, fontSize: 12, color: theme.colors.textSecondary, marginTop: 2 }}>{label}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+  },
   safeArea: {
     flex: 1,
     paddingTop: Platform.OS === "web" ? 59 : 0,
     paddingBottom: Platform.OS === "web" ? 34 : 0,
   },
-  fab: {
-    position: "absolute",
-    right: 20,
-    bottom: 28,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: theme.colors.primary,
+  header: {
+    paddingHorizontal: theme.spacing.screenEdge,
+    paddingTop: theme.spacing.sectionGap * 0.7,
+    paddingBottom: theme.spacing.sectionGap * 0.45,
+  },
+  eyebrow: {
+    color: theme.colors.textMuted,
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 12,
+    fontWeight: theme.typography.headlineWeight,
+    letterSpacing: 1,
+    textTransform: "uppercase",
+  },
+  title: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 30,
+    fontWeight: theme.typography.headlineWeight,
+    lineHeight: 36,
+    marginTop: 4,
+  },
+  subtitle: {
+    color: theme.colors.textSecondary,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 5,
+  },
+  statRow: {
+    flexDirection: "row",
+    gap: theme.spacing.sectionGap * 0.5,
+  },
+  statItem: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: theme.spacing.screenEdge,
+    paddingBottom: theme.spacing.sectionGap * 3,
+  },
+  card: {
+    padding: theme.spacing.sectionGap * 0.75,
+    marginBottom: theme.spacing.sectionGap,
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    marginBottom: theme.spacing.sectionGap * 0.6,
+  },
+  sectionHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    marginBottom: theme.spacing.sectionGap * 0.45,
+  },
+  sectionTitle: {
+    color: theme.colors.textPrimary,
+    fontFamily: theme.typography.fontFamilyBold,
+    fontSize: 18,
+    fontWeight: theme.typography.headlineWeight,
+  },
+  sectionSubtitle: {
+    color: theme.colors.textSecondary,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 3,
+  },
+  iconBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: theme.colors.primary,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 6,
+    backgroundColor: theme.colors.surface,
   },
 });
 </sagawalkArtifact>
 
-<sagawalkArtifact type="file" filePath="app/screens/HistoryScreen.tsx">
-import React, { useState } from "react";
-import {
-  View,
-  Text,
-  SafeAreaView,
-  Platform,
-  StyleSheet,
-  ScrollView,
-  Pressable,
-  ActivityIndicator,
-} from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+<sagawalkArtifact type="file" filePath="app/screens/TasksScreen.tsx">
+import React, { useMemo, useState } from "react";
+import { Platform, SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { theme } from "../theme/tokens";
 import { Card, EmptyState } from "../theme/components";
-import MealCard from "../components/MealCard";
-
-export default function HistoryScreen() {
-  const [selectedDate, setSelectedDate] = useState(new Date());
-  const timestamp = selectedDate.getTime();
-  const meals = useQuery(api.meals.mealsByDate, { date: timestamp });
-
-  const changeDay = (days: number) => {
-    const next = new Date(selectedDate);
-    next.setDate(next.getDate() + days);
-    setSelectedDate(next);
-  };
-
-  const dateLabel = selectedDate.toLocaleDateString(undefined, {
-    weekday: "long",
-    month: "short",
-    day: "numeric",
-  });
-
-  const totalCalories = meals?.reduce((sum, m) => sum + m.calories, 0) ?? 0;
-
-  if (meals === undefined) {
-    return (
-      <View style={{ flex: 1, backgroundColor: theme.colors.background, justifyContent: "center", alignItems: "center" }}>
-        <ActivityIndicator size="large" color={theme.colors.primary} />
-      </View>
-    );
-  }
-
-  if (meals === null) {
-    return (
-      <View style={{ flex: 1, backgroundColor: theme.colors.background, justifyContent: "center", alignItems: "center", padding: 24 }}>
-        <Text style={{ fontFamily: theme.typography.fontFamily, color: theme.colors.textSecondary }}>
-          Please sign in to view your history.
-        </Text>
-      </View>
-    );
-  }
-
-  return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <SafeAreaView style={styles.safeArea} className="flex-1">
-        <View
-          style={{
-            paddingHorizontal: theme.spacing.screenEdge,
-            paddingTop: 24,
-            paddingBottom: 16,
-          }}
-        >
-          <Text
-            style={{
-              fontFamily: theme.typography.fontFamilyBold,
-              fontSize: 28,
-              color: theme.colors.textPrimary,
-            }}
-          >
-            History
-          </Text>
-        </View>
-
-        <ScrollView
-          style={{ flex: 1 }}
-          contentContainerStyle={{ paddingHorizontal: theme.spacing.screenEdge, paddingBottom: 100 }}
-          showsVerticalScrollIndicator={false}
-        >
-          <Card style={{ marginBottom: theme.spacing.sectionGap }}>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
-              <Pressable
-                onPress={() => changeDay(-1)}
-                style={({ pressed }) => [
-                  styles.navButton,
-                  { opacity: pressed ? 0.7 : 1 },
-                ]}
-              >
-                <Ionicons name="chevron-back" size={24} color={theme.colors.primary} />
-              </Pressable>
-
-              <View style={{ alignItems: "center" }}>
-                <Text
-                  style={{
-                    fontFamily: theme.typography.fontFamily,
-                    fontWeight: theme.typography.subheadWeight,
-                    fontSize: 16,
-                    color: theme.colors.textPrimary,
-                  }}
-                >
-                  {dateLabel}
-                </Text>
-                <Text
-                  style={{
-                    fontFamily: theme.typography.fontFamilyMono,
-                    fontSize: 14,
-                    color: theme.colors.primary,
-                    marginTop: 2,
-                  }}
-                >
-                  {totalCalories} kcal
-                </Text>
-              </View>
-
-              <Pressable
-                onPress={() => changeDay(1)}
-                style={({ pressed }) => [
-                  styles.navButton,
-                  { opacity: pressed ? 0.7 : 1 },
-                ]}
-              >
-                <Ionicons name="chevron-forward" size={24} color={theme.colors.primary} />
-              </Pressable>
-            </View>
-          </Card>
-
-          {meals.length === 0 ? (
-            <EmptyState
-              icon="calendar-outline"
-              title="No meals"
-              subtitle={`You didn't log any meals for ${dateLabel}.`}
-              actionLabel="Log a Meal"
-              onAction={() => {}}
-            />
-          ) : (
-            meals.map((meal) => <MealCard key={meal._id} {...meal} />)
-          )}
-        </ScrollView>
-      </SafeAreaView>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    paddingTop: Platform.OS === "web" ? 59 : 0,
-    paddingBottom: Platform.OS === "web" ? 34 : 0,
-  },
-  navButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: theme.colors.inputBg,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});
-</sagawalkArtifact>
-
-<sagawalkArtifact type="file" filePath="app/screens/ProfileScreen.tsx">
-import React, { useEffect, useState } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  SafeAreaView,
-  Platform,
-  StyleSheet,
-  ActivityIndicator,
-  Alert,
-  ScrollView,
-} from "react-native";
+import LoadingCenter from "../components/LoadingCenter";
+import TaskCard from "../components/TaskCard";
+import ThemeButton from "../components/ThemeButton";
+import FilterChip from "../components/FilterChip";
+import { TextInputField } from "../components/FormField";
 import { Ionicons } from "@expo/vector-icons";
-import { useAuthActions } from "@convex-dev/auth/react";
-import { useQuery, useMutation } from "convex/react";
-import { api } from "../../convex/_generated/api";
-import { ConvexError } from "convex/values";
-import { theme } from "../theme/tokens";
-import { Card } from "../theme/components";
 
-export default function ProfileScreen() {
-  const { signOut } = useAuthActions();
-  const profile = useQuery(api.users.getMe);
-  const updateGoal = useMutation(api.users.updateGoal);
-  const [goalInput, setGoalInput] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
+export default function TasksScreen({ navigation }: any) {
+  const tasks = useQuery(api.tasks.listByDoctor);
+  const patients = useQuery(api.patients.listByDoctor);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [urgencyFilter, setUrgencyFilter] = useState("all");
 
-  useEffect(() => {
-    if (profile?.dailyCalorieGoal) {
-      setGoalInput(String(profile.dailyCalorieGoal));
-    }
-  }, [profile]);
+  const patientNameById = useMemo(() => {
+    if (!patients) return new Map();
+    return new Map(patients.map((patient) => [patient._id, `${patient.firstName} ${patient.lastName}`]));
+  }, [patients]);
 
-  if (profile === undefined) {
-    return (
-      <View style={{ flex: 1, backgroundColor: theme.colors.background, justifyContent: "center", alignItems: "center" }}>
-        <ActivityIndicator size="large" color={theme.colors.primary} />
-      </View>
-    );
-  }
+  const filteredTasks = useMemo(() => {
+    if (!tasks) return [];
+    const normalizedSearch = search.trim().toLowerCase();
 
-  if (profile === null) {
-    return (
-      <View style={{ flex: 1, backgroundColor: theme.colors.background, justifyContent: "center", alignItems: "center", padding: 24 }}>
-        <Text style={{ fontFamily: theme.typography.fontFamily, color: theme.colors.textSecondary }}>
-          Please sign in to view your profile.
-        </Text>
-      </View>
-    );
-  }
+    return tasks
+      .filter((task) => {
+        if (statusFilter !== "all" && task.status !== statusFilter) return false;
+        if (urgencyFilter !== "all" && task.priority !== urgencyFilter) return false;
+        if (!normalizedSearch) return true;
 
-  const initials = profile.displayName
-    .split(" ")
-    .map((n) => n[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
-
-  const handleSaveGoal = async () => {
-    const value = parseInt(goalInput, 10);
-    if (Number.isNaN(value) || value < 500 || value > 20000) {
-      Alert.alert("Invalid Goal", "Please enter a realistic calorie goal between 500 and 20000.");
-      return;
-    }
-
-    setLoading(true);
-    try {
-      await updateGoal({ dailyCalorieGoal: value });
-      Alert.alert("Saved", "Your daily calorie goal has been updated.");
-    } catch (err: unknown) {
-      const message = err instanceof ConvexError ? String(err.data) : "Failed to update goal.";
-      Alert.alert("Error", message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSignOut = async () => {
-    setSigningOut(true);
-    try {
-      await signOut();
-    } catch {
-      Alert.alert("Error", "Failed to sign out. Please try again.");
-    } finally {
-      setSigningOut(false);
-    }
-  };
-
-  return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <SafeAreaView style={styles.safeArea} className="flex-1">
-        <ScrollView
-          contentContainerStyle={{ paddingHorizontal: theme.spacing.screenEdge, paddingBottom: 100 }}
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={{ paddingTop: 24, marginBottom: 24 }}>
-            <Text
-              style={{
-                fontFamily: theme.typography.fontFamilyBold,
-                fontSize: 28,
-                color: theme.colors.textPrimary,
-              }}
-            >
-              Profile
-            </Text>
-          </View>
-
-          <View style={{ alignItems: "center", marginBottom: 32 }}>
-            <View
-              style={{
-                width: 96,
-                height: 96,
-                borderRadius: 48,
-                backgroundColor: theme.colors.primary,
-                alignItems: "center",
-                justifyContent: "center",
-                marginBottom: 12,
-              }}
-            >
-              <Text
-                style={{
-                  fontFamily: theme.typography.fontFamilyBold,
-                  fontSize: 36,
-                  color: theme.colors.surface,
-                }}
-              >
-                {initials}
-              </Text>
-            </View>
-            <Text
-              style={{
-                fontFamily: theme.typography.fontFamily,
-                fontWeight: theme.typography.subheadWeight,
-                fontSize: 18,
-                color: theme.colors.textPrimary,
-              }}
-            >
-              {profile.displayName}
-            </Text>
-            {profile.email ? (
-              <Text
-                style={{
-                  fontFamily: theme.typography.fontFamily,
-                  fontSize: 14,
-                  color: theme.colors.textSecondary,
-                  marginTop: 4,
-                }}
-              >
-                {profile.email}
-              </Text>
-            ) : null}
-          </View>
-
-          <Card style={{ marginBottom: theme.spacing.sectionGap }}>
-            <Text
-              style={{
-                fontFamily: theme.typography.fontFamily,
-                fontWeight: theme.typography.subheadWeight,
-                fontSize: 16,
-                color: theme.colors.textPrimary,
-                marginBottom: 8,
-              }}
-            >
-              Daily Calorie Goal
-            </Text>
-            <TextInput
-              value={goalInput}
-              onChangeText={setGoalInput}
-              placeholder="2000"
-              keyboardType="number-pad"
-              maxLength={5}
-              style={{
-                backgroundColor: theme.colors.inputBg,
-                color: theme.colors.textPrimary,
-                fontFamily: theme.typography.fontFamilyMono,
-                borderRadius: theme.radius.input,
-                paddingHorizontal: 16,
-                paddingVertical: 14,
-                marginBottom: 16,
-              }}
-              placeholderTextColor={theme.colors.textMuted}
-            />
-            <Pressable
-              onPress={handleSaveGoal}
-              disabled={loading}
-              style={({ pressed }) => [
-                {
-                  backgroundColor: theme.colors.primary,
-                  paddingVertical: 14,
-                  borderRadius: theme.radius.button,
-                  alignItems: "center",
-                  opacity: pressed ? 0.9 : 1,
-                  transform: [{ scale: pressed ? theme.motion.pressScale : 1 }],
-                },
-              ]}
-            >
-              {loading ? (
-                <ActivityIndicator color={theme.colors.surface} />
-              ) : (
-                <Text
-                  style={{
-                    fontFamily: theme.typography.fontFamily,
-                    fontWeight: theme.typography.labelWeight,
-                    fontSize: 16,
-                    color: theme.colors.surface,
-                  }}
-                >
-                  Save Goal
-                </Text>
-              )}
-            </Pressable>
-          </Card>
-
-          <Pressable
-            onPress={handleSignOut}
-            disabled={signingOut}
-            style={({ pressed }) => [
-              {
-                backgroundColor: theme.colors.error + "15",
-                borderWidth: 1,
-                borderColor: theme.colors.error,
-                paddingVertical: 16,
-                borderRadius: theme.radius.button,
-                alignItems: "center",
-                opacity: pressed ? 0.9 : 1,
-                transform: [{ scale: pressed ? theme.motion.pressScale : 1 }],
-              },
-            ]}
-          >
-            {signingOut ? (
-              <ActivityIndicator color={theme.colors.error} />
-            ) : (
-              <Text
-                style={{
-                  fontFamily: theme.typography.fontFamily,
-                  fontWeight: theme.typography.labelWeight,
-                  fontSize: 16,
-                  color: theme.colors.error,
-                }}
-              >
-                Sign Out
-              </Text>
-            )}
-          </Pressable>
-        </ScrollView>
-      </SafeAreaView>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    paddingTop: Platform.OS === "web" ? 59 : 0,
-    paddingBottom: Platform.OS === "web" ? 34 : 0,
-  },
-});
-</sagawalkArtifact>
-
-<sagawalkArtifact type="file" filePath="app/screens/AddMealScreen.tsx">
-import React, { useState } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  SafeAreaView,
-  Platform,
-  StyleSheet,
-  ScrollView,
-  ActivityIndicator,
-  Alert,
-} from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { useMutation } from "convex/react";
-import { api } from "../../convex/_generated/api";
-import { ConvexError } from "convex/values";
-import { RootStackParamList } from "../navigation/AppNavigator";
-import { theme } from "../theme/tokens";
-import { Card } from "../theme/components";
-
-type Props = NativeStackScreenProps<RootStackParamList, "AddMeal">;
-
-const mealTypes = [
-  { key: "breakfast", label: "Breakfast", icon: "sunny-outline" },
-  { key: "lunch", label: "Lunch", icon: "restaurant-outline" },
-  { key: "dinner", label: "Dinner", icon: "moon-outline" },
-  { key: "snack", label: "Snack", icon: "cafe-outline" },
-];
-
-export default function AddMealScreen({ navigation }: Props) {
-  const addMeal = useMutation(api.meals.addMeal);
-  const [name, setName] = useState("");
-  const [calories, setCalories] = useState("");
-  const [protein, setProtein] = useState("");
-  const [carbs, setCarbs] = useState("");
-  const [fat, setFat] = useState("");
-  const [mealType, setMealType] = useState("breakfast");
-  const [loading, setLoading] = useState(false);
-
-  const handleSave = async () => {
-    const calorieNum = parseInt(calories, 10);
-    if (!name.trim()) {
-      Alert.alert("Missing Name", "Please enter a meal name.");
-      return;
-    }
-    if (Number.isNaN(calorieNum) || calorieNum <= 0) {
-      Alert.alert("Invalid Calories", "Please enter a valid calorie amount.");
-      return;
-    }
-
-    setLoading(true);
-    try {
-      await addMeal({
-        name: name.trim(),
-        calories: calorieNum,
-        protein: protein ? parseInt(protein, 10) : undefined,
-        carbs: carbs ? parseInt(carbs, 10) : undefined,
-        fat: fat ? parseInt(fat, 10) : undefined,
-        mealType,
+        const patientName = task.patientId ? patientNameById.get(task.patientId) ?? "" : "";
+        return [task.title, task.description ?? "", patientName].some((value) =>
+          String(value).toLowerCase().includes(normalizedSearch),
+        );
+      })
+      .sort((a, b) => {
+        if (a.completed !== b.completed) return a.completed ? 1 : -1;
+        return a.dueDate - b.dueDate;
       });
-      navigation.goBack();
-    } catch (err: unknown) {
-      const message = err instanceof ConvexError ? String(err.data) : "Failed to save meal.";
-      Alert.alert("Error", message);
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [tasks, search, statusFilter, urgencyFilter, patientNameById]);
+
+  if (tasks === undefined) {
+    return <LoadingCenter />;
+  }
+
+  if (tasks === null) {
+    return (
+      <View style={styles.container}>
+        <SafeAreaView style={styles.safeArea}>
+          <EmptyState icon="lock-closed-outline" title="Sign in required" subtitle="Please sign in to view your tasks." />
+        </SafeAreaView>
+      </View>
+    );
+  }
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <SafeAreaView style={styles.safeArea} className="flex-1">
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            paddingHorizontal: theme.spacing.screenEdge,
-            paddingTop: 16,
-            paddingBottom: 16,
-          }}
-        >
-          <Pressable onPress={() => navigation.goBack()}>
-            <Ionicons name="close" size={28} color={theme.colors.textPrimary} />
-          </Pressable>
-          <Text
-            style={{
-              fontFamily: theme.typography.fontFamilyBold,
-              fontSize: 18,
-              color: theme.colors.textPrimary,
-            }}
+    <View style={styles.container}>
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.eyebrow}>Task board</Text>
+            <Text style={styles.title}>Tasks</Text>
+            <Text style={styles.subtitle}>Search, filter, and open any clinical task.</Text>
+          </View>
+          <TouchableOpacity
+            activeOpacity={0.82}
+            onPress={() => navigation.navigate("AddTaskModal")}
+            style={styles.addButton}
           >
-            Add Meal
-          </Text>
-          <View style={{ width: 28 }} />
+            <Ionicons name="add" size={24} color={theme.colors.textPrimary} />
+          </TouchableOpacity>
         </View>
 
-        <ScrollView
-          contentContainerStyle={{ paddingHorizontal: theme.spacing.screenEdge, paddingBottom: 100 }}
-          showsVerticalScrollIndicator={false}
-        >
-          <Card style={{ marginBottom: theme.spacing.sectionGap }}>
-            <InputGroup label="Meal Name" value={name} onChangeText={setName} placeholder="e.g. Avocado Toast" />
-            <InputGroup
-              label="Calories"
-              value={calories}
-              onChangeText={setCalories}
-              placeholder="e.g. 350"
-              keyboardType="number-pad"
-            />
-          </Card>
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <TextInputField
+            label="Search tasks"
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search by title, description, or patient"
+            autoCapitalize="none"
+          />
+          <View style={styles.filterRow}>
+            {["all", "pending", "in-progress", "completed"].map((status) => (
+              <FilterChip
+                key={status}
+                label={status === "all" ? "All" : status === "in-progress" ? "In progress" : status[0].toUpperCase() + status.slice(1)}
+                selected={statusFilter === status}
+                onPress={() => setStatusFilter(status)}
+              />
+            ))}
+          </View>
+          <View style={styles.filterRow}>
+            {["all", "high", "medium", "low"].map((urgency) => (
+              <FilterChip
+                key={urgency}
+                label={urgency === "all" ? "All urgency" : urgency[0].toUpperCase() + urgency.slice(1)}
+                selected={urgencyFilter === urgency}
+                onPress={() => setUrgencyFilter(urgency)}
+              />
+            ))}
+          </View>
 
-          <Card style={{ marginBottom: theme.spacing.sectionGap }}>
-            <Text
-              style={{
-                fontFamily: theme.typography.fontFamily,
-                fontWeight: theme.typography.subheadWeight,
-                fontSize: 16,
-                color: theme.colors.textPrimary,
-                marginBottom: 12,
-              }}
-            >
-              Macros (optional)
-            </Text>
-            <View style={{ flexDirection: "row", gap: 12 }}>
-              <View style={{ flex: 1 }}>
-                <InputGroup label="Protein (g)" value={protein} onChangeText={setProtein} placeholder="0" keyboardType="number-pad" compact />
-              </View>
-              <View style={{ flex: 1 }}>
-                <InputGroup label="Carbs (g)" value={carbs} onChangeText={setCarbs} placeholder="0" keyboardType="number-pad" compact />
-              </View>
-              <View style={{ flex: 1 }}>
-                <InputGroup label="Fat (g)" value={fat} onChangeText={setFat} placeholder="0" keyboardType="number-pad" compact />
-              </View>
-            </View>
-          </Card>
+          {filteredTasks.length > 0 ? (
+            filteredTasks.map((task) => (
+              <TaskCard
+                key={task._id}
+                task={task}
+                patientName={task.patientId ? patientNameById.get(task.patientId) : undefined}
+                onPress={() => navigation.navigate("TaskDetailScreen", { taskId: task._id })}
+              />
+            ))
+          ) : (
+            <Card style={styles.emptyCard}>
+              <EmptyState
+                icon="clipboard-outline"
+                title={tasks.length === 0 ? "No tasks yet" : "No matching tasks"}
+                subtitle={tasks.length === 0 ? "Create your first clinical or administrative task." : "Try a different search or filter."}
+                actionLabel="Add Task"
+                onAction={() => navigation.navigate("AddTaskModal")}
+              />
+            </Card>
+          )}
 
-          <Card style={{ marginBottom: theme.spacing.sectionGap }}>
-            <Text
-              style={{
-                fontFamily: theme.typography.fontFamily,
-                fontWeight: theme.typography.subheadWeight,
-                fontSize: 16,
-                color: theme.colors.textPrimary,
-                marginBottom: 12,
-              }}
-            >
-              Meal Type
-            </Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-              {mealTypes.map((type) => {
-                const selected = mealType === type.key;
-                return (
-                  <Pressable
-                    key={type.key}
-                    onPress={() => setMealType(type.key)}
-                    style={({ pressed }) => [
-                      {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        backgroundColor: selected ? theme.colors.primary : theme.colors.inputBg,
-                        borderRadius: theme.radius.button,
-                        paddingVertical: 10,
-                        paddingHorizontal: 14,
-                        gap: 6,
-                        opacity: pressed ? 0.9 : 1,
-                        transform: [{ scale: pressed ? theme.motion.pressScale : 1 }],
-                      },
-                    ]}
-                  >
-                    <Ionicons name={type.icon as any} size={16} color={selected ? theme.colors.surface : theme.colors.textSecondary} />
-                    <Text
-                      style={{
-                        fontFamily: theme.typography.fontFamily,
-                        fontWeight: theme.typography.labelWeight,
-                        fontSize: 14,
-                        color: selected ? theme.colors.surface : theme.colors.textPrimary,
-                      }}
-                    >
-                      {type.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </Card>
-
-          <Pressable
-            onPress={handleSave}
-            disabled={loading}
-            style={({ pressed }) => [
-              {
-                backgroundColor: theme.colors.primary,
-                paddingVertical: 16,
-                borderRadius: theme.radius.button,
-                alignItems: "center",
-                opacity: pressed ? 0.9 : 1,
-                transform: [{ scale: pressed ? theme.motion.pressScale : 1 }],
-              },
-            ]}
-          >
-            {loading ? (
-              <ActivityIndicator color={theme.colors.surface} />
-            ) : (
-              <Text
-                style={{
-                  fontFamily: theme.typography.fontFamily,
-                  fontWeight: theme.typography.labelWeight,
-                  fontSize: 16,
-                  color: theme.colors.surface,
-                }}
-              >
-                Save Meal
-              </Text>
-            )}
-          </Pressable>
+          <ThemeButton label="Add Task" onPress={() => navigation.navigate("AddTaskModal")} fullWidth icon="add-circle-outline" />
         </ScrollView>
       </SafeAreaView>
     </View>
   );
 }
 
-function InputGroup({
-  label,
-  value,
-  onChangeText,
-  placeholder,
-  keyboardType = "default",
-  compact = false,
-}: {
-  label: string;
-  value: string;
-  onChangeText: (text: string) => void;
-  placeholder: string;
-  keyboardType?: "default" | "number-pad";
-  compact?: boolean;
-}) {
-  return (
-    <View style={{ marginBottom: compact ? 0 : 16 }}>
-      <Text
-        style={{
-          fontFamily: theme.typography.fontFamily,
-          fontSize: 13,
-          color: theme.colors.textSecondary,
-          marginBottom: 6,
-        }}
-      >
-        {label}
-      </Text>
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        keyboardType={keyboardType}
-        style={{
-          backgroundColor: theme.colors.inputBg,
-          color: theme.colors.textPrimary,
-          fontFamily: keyboardType === "number-pad" ? theme.typography.fontFamilyMono : theme.typography.fontFamily,
-          borderRadius: theme.radius.input,
-          paddingHorizontal: 16,
-          paddingVertical: compact ? 12 : 14,
-        }}
-        placeholderTextColor={theme.colors.textMuted}
-      />
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+  },
   safeArea: {
     flex: 1,
     paddingTop: Platform.OS === "web" ? 59 : 0,
     paddingBottom: Platform.OS === "web" ? 34 : 0,
   },
-});
-</sagawalkArtifact>
-
-<sagawalkArtifact type="folder" filePath="app/navigation"/>
-
-<sagawalkArtifact type="file" filePath="app/navigation/AppNavigator.tsx">
-import React from "react";
-import { View, ActivityIndicator } from "react-native";
-import { NavigationContainer } from "@react-navigation/native";
-import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
-import { Authenticated, Unauthenticated, AuthLoading } from "convex/react";
-import { Ionicons } from "@expo/vector-icons";
-import { theme } from "../theme/tokens";
-import UserInitializer from "../components/UserInitializer";
-
-import OnboardingScreen from "../screens/OnboardingScreen";
-import LoginScreen from "../screens/LoginScreen";
-import SignUpScreen from "../screens/SignUpScreen";
-import DashboardScreen from "../screens/DashboardScreen";
-import HistoryScreen from "../screens/HistoryScreen";
-import ProfileScreen from "../screens/ProfileScreen";
-import AddMealScreen from "../screens/AddMealScreen";
-
-export type RootStackParamList = {
-  Onboarding: undefined;
-  Login: undefined;
-  SignUp: undefined;
-  Authenticated: undefined;
-  AddMeal: undefined;
-};
-
-export type TabParamList = {
-  Dashboard: undefined;
-  History: undefined;
-  Profile: undefined;
-};
-
-const Stack = createNativeStackNavigator<RootStackParamList>();
-const Tab = createBottomTabNavigator<TabParamList>();
-
-function AuthStack() {
-  return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="Onboarding" component={OnboardingScreen} />
-      <Stack.Screen name="Login" component={LoginScreen} />
-      <Stack.Screen name="SignUp" component={SignUpScreen} />
-    </Stack.Navigator>
-  );
-}
-
-function TabNavigator() {
-  return (
-    <Tab.Navigator
-      screenOptions={({ route }) => ({
-        headerShown: false,
-        tabBarStyle: theme.nav.tabBarStyle,
-        tabBarShowLabel: theme.nav.showLabels,
-        tabBarIcon: ({ focused, color, size }) => {
-          let iconName: keyof typeof Ionicons.glyphMap = "home-outline";
-          if (route.name === "Dashboard") iconName = "home-outline";
-          if (route.name === "History") iconName = "calendar-outline";
-          if (route.name === "Profile") iconName = "person-outline";
-          return <Ionicons name={iconName} size={size} color={color} />;
-        },
-        tabBarActiveTintColor: theme.colors.navActive,
-        tabBarInactiveTintColor: theme.colors.navInactive,
-      })}
-    >
-      <Tab.Screen name="Dashboard" component={DashboardScreen} options={{ tabBarLabel: "Today" }} />
-      <Tab.Screen name="History" component={HistoryScreen} />
-      <Tab.Screen name="Profile" component={ProfileScreen} />
-    </Tab.Navigator>
-  );
-}
-
-function MainApp() {
-  return (
-    <UserInitializer>
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="Authenticated" component={TabNavigator} />
-        <Stack.Screen
-          name="AddMeal"
-          component={AddMealScreen}
-          options={{ presentation: "modal", animation: "slide_from_bottom" }}
-        />
-      </Stack.Navigator>
-    </UserInitializer>
-  );
-}
-
-export default function AppNavigator() {
-  return (
-    <NavigationContainer>
-      <AuthLoading>
-        <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: theme.colors.background }}>
-          <ActivityIndicator size="large" color={theme.colors.primary} />
-        </View>
-      </AuthLoading>
-      <Unauthenticated>
-        <AuthStack />
-      </Unauthenticated>
-      <Authenticated>
-        <MainApp />
-      </Authenticated>
-    </NavigationContainer>
-  );
-}
-</sagawalkArtifact>
-
-<sagawalkArtifact type="file" filePath="App.tsx">
-import React, { useState, useEffect } from "react";
-import { StatusBar, View, ActivityIndicator } from "react-native";
-import { ConvexReactClient } from "convex/react";
-import { ConvexAuthProvider } from "@convex-dev/auth/react";
-import { Platform } from "react-native";
-import * as Font from "expo-font";
-import AppNavigator from "./app/navigation/AppNavigator";
-import { theme } from "./app/theme/tokens";
-import "./global.css";
-
-const convex = new ConvexReactClient(process.env.EXPO_PUBLIC_CONVEX_URL as string);
-
-const secureStorage =
-  Platform.OS === "web"
-    ? {
-        getItem: (key: string) => {
-          try {
-            return localStorage.getItem(key);
-          } catch {
-            return null;
-          }
-        },
-        setItem: (key: string, value: string) => {
-          try {
-            localStorage.setItem(key, value);
-          } catch {}
-        },
-        removeItem: (key: string) => {
-          try {
-            localStorage.removeItem(key);
-          } catch {}
-        },
-      }
-    : undefined;
-
-export default function App() {
-  const [fontsLoaded, setFontsLoaded] = useState(false);
-
-  useEffect(() => {
-    async function loadFonts() {
-      try {
-        const fontMap: { [key: string]: string } = {};
-        if (theme.typography.fontFamily && theme.typography.fontUrl) {
-          fontMap[theme.typography.fontFamily] = theme.typography.fontUrl;
-        }
-        if (theme.typography.fontFamilyBold && theme.typography.fontUrlBold) {
-          fontMap[theme.typography.fontFamilyBold] = theme.typography.fontUrlBold;
-        }
-        if (Object.keys(fontMap).length > 0) {
-          await Font.loadAsync(fontMap);
-        }
-      } catch (error) {
-        console.warn("Error loading dynamic fonts:", error);
-      } finally {
-        setFontsLoaded(true);
-      }
-    }
-    loadFonts();
-  }, []);
-
-  if (!fontsLoaded) {
-    return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: theme.colors.background }}>
-        <ActivityIndicator size="large" color={theme.colors.primary} />
-      </View>
-    );
-  }
-
-  return (
-    <ConvexAuthProvider client={convex} storage={secureStorage}>
-      <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-        <StatusBar translucent={true} backgroundColor="transparent" barStyle={theme.statusBarStyle} />
-        <AppNavigator />
-      </View>
-    </ConvexAuthProvider>
-  );
-}
-</sagawalkArtifact>
-
-Built CalorieTrack, a complete calorie tracking app with Convex auth, meal logging, daily dashboard with macro stats and weekly chart, date-based history, and a profile screen to update your daily goal.
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap

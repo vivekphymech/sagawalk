@@ -2,9 +2,11 @@ const express = require('express');
 const router = express.Router();
 const { paymentService } = require('../services/paymentService');
 
-// Rate limiter for payment endpoints (stricter than general API)
+// ================================
+// RATE LIMITER (payment endpoints)
+// ================================
 const paymentRateLimit = new Map();
-const PAYMENT_RATE_LIMIT = 10; // max 10 payment requests per minute
+const PAYMENT_RATE_LIMIT = 10; // max 10 payment requests per minute per user
 const PAYMENT_RATE_WINDOW = 60000; // 1 minute
 
 function checkPaymentRateLimit(userId) {
@@ -12,7 +14,6 @@ function checkPaymentRateLimit(userId) {
   const userLimits = paymentRateLimit.get(userId) || { count: 0, resetAt: now + PAYMENT_RATE_WINDOW };
 
   if (now > userLimits.resetAt) {
-    // Reset window
     userLimits.count = 1;
     userLimits.resetAt = now + PAYMENT_RATE_WINDOW;
   } else {
@@ -27,17 +28,29 @@ function checkPaymentRateLimit(userId) {
   return { allowed: true };
 }
 
-function isRazorpayId(value, prefix) {
-  return typeof value === 'string' && value.length <= 64 && value.startsWith(prefix) && /^[A-Za-z0-9_]+$/.test(value);
+// ================================
+// INPUT VALIDATORS
+// ================================
+function isValidPlanId(value) {
+  return typeof value === 'string' && /^[a-z_]{1,32}$/.test(value);
 }
 
-function isRazorpaySignature(value) {
-  return typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value);
+function isValidInterval(value) {
+  return value === 'monthly' || value === 'yearly';
 }
+
+function isValidScheduleAt(value) {
+  return value === 'now' || value === 'cycle_end';
+}
+
+// ================================
+// ROUTES
+// ================================
 
 /**
- * GET /api/payment/plans - Get available plans
- * Public endpoint (no auth required for viewing plans)
+ * GET /api/payment/plans
+ * Returns all plans with monthly + yearly pricing.
+ * Public endpoint — no auth required for viewing plans.
  */
 router.get('/plans', (req, res) => {
   try {
@@ -50,8 +63,8 @@ router.get('/plans', (req, res) => {
 });
 
 /**
- * GET /api/payment/key - Get Razorpay public key
- * This is needed by the frontend to initialize checkout
+ * GET /api/payment/key
+ * Returns Razorpay public key for frontend checkout initialization.
  */
 router.get('/key', (req, res) => {
   if (!paymentService.isConfigured()) {
@@ -61,45 +74,46 @@ router.get('/key', (req, res) => {
 });
 
 /**
- * POST /api/payment/create-order - Create a Razorpay order
- * Requires authentication. Amount is controlled server-side.
+ * POST /api/payment/create-subscription
+ * Creates a Razorpay Subscription and returns subscription_id for checkout.
+ * Body: { planId: 'production' | 'enterprise', interval: 'monthly' | 'yearly' }
  */
-router.post('/create-order', async (req, res) => {
+router.post('/create-subscription', async (req, res) => {
   const userId = req.user.uid;
-  const { planId } = req.body;
+  const { planId, interval = 'monthly' } = req.body;
 
-  // Rate limit
   const rateCheck = checkPaymentRateLimit(userId);
   if (!rateCheck.allowed) {
     return res.status(429).json({ error: 'Too many requests', resetIn: rateCheck.resetIn });
   }
 
-  // Validate planId
-  if (!planId || typeof planId !== 'string' || planId.length > 32 || !/^[a-z0-9_-]+$/.test(planId)) {
-    return res.status(400).json({ error: 'planId is required' });
+  if (!isValidPlanId(planId)) {
+    return res.status(400).json({ error: 'Invalid planId' });
   }
-
-  // Check if payment is configured
+  if (!isValidInterval(interval)) {
+    return res.status(400).json({ error: 'interval must be "monthly" or "yearly"' });
+  }
   if (!paymentService.isConfigured()) {
     return res.status(503).json({ error: 'Payment gateway not configured' });
   }
 
   try {
-    const order = await paymentService.createOrder(userId, planId);
-    res.json(order);
+    const result = await paymentService.createSubscription(userId, planId, interval);
+    res.json(result);
   } catch (error) {
-    console.error('[Payment] Create order error:', error.message);
+    console.error('[Payment] Create subscription error:', error.message);
     res.status(400).json({ error: error.message });
   }
 });
 
 /**
- * POST /api/payment/verify - Verify payment and activate subscription
- * This is the CRITICAL security endpoint.
+ * POST /api/payment/verify-subscription
+ * Verifies the first payment after Razorpay checkout completes.
+ * Body: { razorpay_payment_id, razorpay_subscription_id, razorpay_signature }
  */
-router.post('/verify', async (req, res) => {
+router.post('/verify-subscription', async (req, res) => {
   const userId = req.user.uid;
-  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+  const { razorpay_payment_id, razorpay_subscription_id, razorpay_signature } = req.body;
 
   const rateCheck = checkPaymentRateLimit(userId);
   if (!rateCheck.allowed) {
@@ -107,32 +121,29 @@ router.post('/verify', async (req, res) => {
   }
 
   // Validate required fields
-  if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+  if (!razorpay_payment_id || !razorpay_subscription_id || !razorpay_signature) {
     return res.status(400).json({ error: 'Missing payment verification data' });
   }
 
-  // Basic format validation
-  if (!isRazorpayId(razorpay_order_id, 'order_')) {
-    return res.status(400).json({ error: 'Invalid order ID format' });
-  }
-
-  if (!isRazorpayId(razorpay_payment_id, 'pay_')) {
+  // Format validation
+  if (typeof razorpay_payment_id !== 'string' || !razorpay_payment_id.startsWith('pay_') || razorpay_payment_id.length > 64) {
     return res.status(400).json({ error: 'Invalid payment ID format' });
   }
-
-  if (!isRazorpaySignature(razorpay_signature)) {
+  if (typeof razorpay_subscription_id !== 'string' || !razorpay_subscription_id.startsWith('sub_') || razorpay_subscription_id.length > 64) {
+    return res.status(400).json({ error: 'Invalid subscription ID format' });
+  }
+  if (typeof razorpay_signature !== 'string' || !/^[a-f0-9]{64}$/i.test(razorpay_signature)) {
     return res.status(400).json({ error: 'Invalid signature format' });
   }
 
   try {
-    const result = await paymentService.processVerifiedPayment(
+    const result = await paymentService.verifySubscriptionPayment(
       userId,
-      razorpay_order_id,
       razorpay_payment_id,
+      razorpay_subscription_id,
       razorpay_signature
     );
-
-    console.log(`[Payment] ✅ Payment verified for user ${userId}:`, result);
+    console.log(`[Payment] ✅ Subscription verified for user ${userId}`);
     res.json(result);
   } catch (error) {
     console.error('[Payment] Verification error:', error.message);
@@ -141,11 +152,73 @@ router.post('/verify', async (req, res) => {
 });
 
 /**
- * GET /api/payment/subscription - Get current subscription status
+ * POST /api/payment/cancel
+ * Cancel the user's active subscription.
+ * Body: { cancelAtCycleEnd: boolean } — true = keep access until period ends (recommended)
+ */
+router.post('/cancel', async (req, res) => {
+  const userId = req.user.uid;
+  const { cancelAtCycleEnd = true } = req.body;
+
+  const rateCheck = checkPaymentRateLimit(userId);
+  if (!rateCheck.allowed) {
+    return res.status(429).json({ error: 'Too many requests', resetIn: rateCheck.resetIn });
+  }
+
+  if (typeof cancelAtCycleEnd !== 'boolean') {
+    return res.status(400).json({ error: 'cancelAtCycleEnd must be a boolean' });
+  }
+
+  try {
+    const result = await paymentService.cancelSubscription(userId, cancelAtCycleEnd);
+    console.log(`[Payment] ✅ Subscription cancelled for user ${userId} (atCycleEnd: ${cancelAtCycleEnd})`);
+    res.json(result);
+  } catch (error) {
+    console.error('[Payment] Cancel error:', error.message);
+    res.status(400).json({ error: error.message });
+  }
+});
+
+/**
+ * POST /api/payment/change-plan
+ * Upgrade or downgrade the user's subscription plan.
+ * Body: { planId, interval, scheduleAt: 'now' | 'cycle_end' }
+ */
+router.post('/change-plan', async (req, res) => {
+  const userId = req.user.uid;
+  const { planId, interval = 'monthly', scheduleAt = 'cycle_end' } = req.body;
+
+  const rateCheck = checkPaymentRateLimit(userId);
+  if (!rateCheck.allowed) {
+    return res.status(429).json({ error: 'Too many requests', resetIn: rateCheck.resetIn });
+  }
+
+  if (!isValidPlanId(planId)) {
+    return res.status(400).json({ error: 'Invalid planId' });
+  }
+  if (!isValidInterval(interval)) {
+    return res.status(400).json({ error: 'interval must be "monthly" or "yearly"' });
+  }
+  if (!isValidScheduleAt(scheduleAt)) {
+    return res.status(400).json({ error: 'scheduleAt must be "now" or "cycle_end"' });
+  }
+
+  try {
+    const result = await paymentService.changeSubscriptionPlan(userId, planId, interval, scheduleAt);
+    console.log(`[Payment] ✅ Plan change for user ${userId}: → ${planId} (${scheduleAt})`);
+    res.json(result);
+  } catch (error) {
+    console.error('[Payment] Plan change error:', error.message);
+    res.status(400).json({ error: error.message });
+  }
+});
+
+/**
+ * GET /api/payment/subscription
+ * Returns current subscription status for the authenticated user.
  */
 router.get('/subscription', async (req, res) => {
   const userId = req.user.uid;
-
   try {
     const status = await paymentService.getSubscriptionStatus(userId);
     res.json(status);
@@ -156,11 +229,11 @@ router.get('/subscription', async (req, res) => {
 });
 
 /**
- * GET /api/payment/history - Get payment history
+ * GET /api/payment/history
+ * Returns payment/billing history for the authenticated user.
  */
 router.get('/history', async (req, res) => {
   const userId = req.user.uid;
-
   try {
     const history = await paymentService.getPaymentHistory(userId);
     res.json({ history });
@@ -171,11 +244,11 @@ router.get('/history', async (req, res) => {
 });
 
 /**
- * GET /api/payment/usage - Get current usage limits
+ * GET /api/payment/usage
+ * Returns current usage limits for the authenticated user.
  */
 router.get('/usage', async (req, res) => {
   const userId = req.user.uid;
-
   try {
     const usage = await paymentService.getUsage(userId);
     res.json(usage);
@@ -186,8 +259,8 @@ router.get('/usage', async (req, res) => {
 });
 
 /**
- * POST /api/payment/activate-free - Activate the free Prototype plan
- * Sets subscription status without payment.
+ * POST /api/payment/activate-free
+ * Activates the free Prototype plan for a new user (no payment).
  */
 router.post('/activate-free', async (req, res) => {
   const userId = req.user.uid;
@@ -198,6 +271,11 @@ router.post('/activate-free', async (req, res) => {
   }
 
   try {
+    const existing = await paymentService.getSubscriptionStatus(userId);
+    if (existing.hasSubscription && existing.plan !== 'prototype') {
+      return res.status(409).json({ error: 'A paid subscription is already active', plan: existing.plan });
+    }
+
     const result = await paymentService.activateFreePlan(userId);
     console.log(`[Payment] ✅ Free plan activated for user ${userId}`);
     res.json(result);

@@ -31,12 +31,16 @@ const {
   sanitizeComponentCode,
   validateConversationId,
   validatePrompt,
+  getClientIp,
   streamPromptRateLimiter,
-  convexRateLimiter
+  convexRateLimiter,
+  recreateAppRateLimiter,
+  oauthCallbackRateLimiter,
 } = require('../utils/securityUtils');
 
 // Store active sandbox instances
 const activeSandboxes = new Map();
+const activeSandboxOwners = new Map(); // Track which userId owns each sandbox (keyed by conversationId)
 const chatHistories = new Map();
 const conversationComponents = new Map(); // Track components per conversation
 const pendingOAuthFlows = new Map(); // Track OAuth state + code_verifier per user
@@ -44,8 +48,15 @@ const pendingOAuthFlows = new Map(); // Track OAuth state + code_verifier per us
 // Initialize history summarizer
 const historySummarizer = new HistorySummarizer();
 
-app.use(cors());
-app.use(express.json())
+app.use(cors({
+  origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
+  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+  credentials: true,
+}));
+
+// ⚠️ CRITICAL: Mount webhook BEFORE express.json().
+// Razorpay webhook signature verification requires the raw request body.
+// If express.json() runs first, it re-serializes the body and HMAC will fail.
 admin.initializeApp({
   credential: admin.credential.cert(key)
 })
@@ -58,7 +69,47 @@ const { userService, conversationService, messageService, appRecreationService, 
 const componentRoutes = require('../routes/componentRoutes');
 const projectRoutes = require('../routes/projectRoutes');
 const paymentRoutes = require('../routes/paymentRoutes');
-const { paymentService } = require('../services/paymentService');
+const { paymentService, ensurePlansExist } = require('../services/paymentService');
+
+// ================================
+// RAZORPAY WEBHOOK — Raw body required
+// Must be registered before express.json() middleware
+// ================================
+app.post('/api/payment/webhook',
+  express.raw({ type: 'application/json' }),
+  async (req, res) => {
+    const signature = req.headers['x-razorpay-signature'];
+    if (!signature) {
+      console.error('[Webhook] Missing x-razorpay-signature header');
+      return res.status(400).json({ error: 'Missing signature' });
+    }
+
+    // req.body is a Buffer when using express.raw()
+    const rawBody = req.body;
+    if (!rawBody || !rawBody.length) {
+      return res.status(400).json({ error: 'Empty webhook body' });
+    }
+
+    try {
+      const result = await paymentService.processWebhookEvent(rawBody, signature);
+      console.log(`[Webhook] Processed:`, result);
+      // Always return 200 quickly — Razorpay retries on non-200
+      res.status(200).json({ received: true });
+    } catch (err) {
+      console.error('[Webhook] Processing error:', err.message);
+      // Return 400 only for signature failures (tells Razorpay not to retry invalid payloads)
+      if (err.message.includes('Invalid webhook signature')) {
+        return res.status(400).json({ error: 'Invalid signature' });
+      }
+      // For processing errors, still return 200 so Razorpay doesn't retry
+      // (we'll detect via the webhook_events collection status='error')
+      res.status(200).json({ received: true, warning: 'Processing error logged' });
+    }
+  }
+);
+
+// Now apply JSON body parser for all other routes
+app.use(express.json());
 
 const authhandler = async (req, res, next) => {
   console.log('Attempting to authenticate user...');
@@ -133,6 +184,16 @@ function haveComponentsChanged(currentComponents, previousComponents) {
   };
 }
 
+// Helper function to strip XML tags/blueprints to keep chat history clean
+function stripXmlArtifacts(text) {
+  if (!text) return '';
+  return text
+    .replace(/<sagawalkBlueprint[\s\S]*?<\/sagawalkBlueprint>/gi, '')
+    .replace(/<sagawalkArtifact[\s\S]*?<\/sagawalkArtifact>/gi, '')
+    .replace(/<sagawalkArtifact[\s\S]*$/gi, '') // handle incomplete tags
+    .trim();
+}
+
 app.post('/api/auth', authhandler, (req, res) => {
   console.log(`Responding to auth request for user: ${req.user.name}`);
   res.status(200).json({ message: `Welcome to sagawalk ${req.user.name}` })
@@ -184,8 +245,19 @@ app.post('/api/convex/callback', authhandler, async (req, res) => {
   const userId = req.user.uid;
   const { code, state } = req.body;
 
-  if (!code || !state) {
+  // Rate limit OAuth callbacks by IP — prevents code-exchange flooding from bots
+  const oauthIp = getClientIp(req);
+  const oauthRateCheck = oauthCallbackRateLimiter.checkLimit(`ip:${oauthIp}`);
+  if (!oauthRateCheck.allowed) {
+    return res.status(429).json({ error: 'Too many requests', resetIn: oauthRateCheck.resetIn });
+  }
+
+  // Validate types and lengths before touching OAuth logic
+  if (!code || !state || typeof code !== 'string' || typeof state !== 'string') {
     return res.status(400).json({ error: 'Missing code or state parameter' });
+  }
+  if (code.length > 512 || state.length > 2048) {
+    return res.status(400).json({ error: 'Invalid code or state parameter' });
   }
 
   // Retrieve pending OAuth flow
@@ -271,8 +343,20 @@ app.post('/api/convex/setup-project', authhandler, async (req, res) => {
     return res.status(429).json({ error: 'Too many requests', resetIn: rateCheck.resetIn });
   }
 
-  if (!conversationId || !appName) {
+  if (!conversationId || typeof conversationId !== 'string' ||
+      !appName || typeof appName !== 'string') {
     return res.status(400).json({ error: 'conversationId and appName are required' });
+  }
+
+  // Validate conversationId format (reuses existing utility)
+  const convIdCheck = validateConversationId(conversationId);
+  if (!convIdCheck.isValid) {
+    return res.status(400).json({ error: convIdCheck.error });
+  }
+
+  // Validate appName: alphanumeric, spaces, dashes, underscores — max 50 chars
+  if (!/^[a-zA-Z0-9\s\-_]{1,50}$/.test(appName.trim())) {
+    return res.status(400).json({ error: 'Invalid appName — max 50 chars, alphanumeric/spaces/dashes/underscores only' });
   }
 
   try {
@@ -368,7 +452,13 @@ app.get('/api/files/:conversationId', authhandler, requireActiveSubscription, as
   console.log(`[API] Getting files for conversation: ${conversationId}`);
 
   try {
-    if (!conversationId.startsWith('temp_')) {
+    if (conversationId.startsWith('temp_')) {
+      // For temp IDs, verify the requesting user owns this in-memory sandbox
+      const sandboxOwner = activeSandboxOwners.get(conversationId);
+      if (sandboxOwner && sandboxOwner !== req.user.uid) {
+        return res.status(403).json({ error: 'Unauthorized' });
+      }
+    } else {
       const ownsConversation = await firestoreUtils.verifyConversationOwnership(conversationId, req.user.uid);
       if (!ownsConversation) {
         return res.status(403).json({ error: 'Unauthorized' });
@@ -406,15 +496,16 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
     'Cache-Control': 'no-cache, no-transform',
     'Connection': 'keep-alive',
     'X-Accel-Buffering': 'no',
-    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Origin': process.env.CORS_ORIGIN || 'http://localhost:3000',
     'Access-Control-Allow-Headers': 'Cache-Control'
   });
   res.flushHeaders(); // Send headers immediately to establish SSE connection
 
-  // Rate limiting check
-  const rateLimitResult = streamPromptRateLimiter.checkLimit(userId);
+  // Rate limiting check — dual-key (user + IP) to defeat account-rotation and VPN abuse
+  const clientIp = getClientIp(req);
+  const rateLimitResult = streamPromptRateLimiter.checkLimitDual(userId, clientIp);
   if (!rateLimitResult.allowed) {
-    console.log(`[STREAM-${requestId}] Rate limit exceeded for user: ${userId}`);
+    console.log(`[STREAM-${requestId}] Rate limit exceeded for user: ${userId} ip: ${clientIp}`);
     res.write(`data: ${JSON.stringify({
       type: 'error',
       message: `Rate limit exceeded. Please wait ${rateLimitResult.resetIn} seconds before trying again.`,
@@ -542,16 +633,16 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
       history = [];
     }
 
-    const basetenClient = new OpenAI({
-      apiKey: process.env.BASETEN_API_KEY,
-      baseURL: 'https://inference.baseten.co/v1',
+    const fireworksClient = new OpenAI({
+      apiKey: process.env.FIREWORKS_API_KEY || process.env.BASETEN_API_KEY,
+      baseURL: 'https://api.fireworks.ai/inference/v1',
     });
 
     let blueprintXml = null;
     if (isFirstMessage) {
       res.write(`data: ${JSON.stringify({ type: 'status', message: 'Planning app architecture...', requestId })}\n\n`);
       try {
-        const planAgent = new PlanAgent(basetenClient);
+        const planAgent = new PlanAgent(fireworksClient);
         blueprintXml = await planAgent.generateBlueprint(prompt, {
           convexEnabled,
           components: sanitizedComponents
@@ -693,7 +784,8 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
     const generatedArtifacts = {
       file: 0,
       folder: 0,
-      shell: 0
+      shell: 0,
+      convexFile: 0
     };
 
     // Listen for intro text from message processor
@@ -722,6 +814,9 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
     e2bparse.parser.on('processing', ({ type, message, filePath, command, content }) => {
       if (Object.prototype.hasOwnProperty.call(generatedArtifacts, type)) {
         generatedArtifacts[type] += 1;
+      }
+      if (type === 'file' && filePath && filePath.includes('convex/')) {
+        generatedArtifacts.convexFile += 1;
       }
       res.write(`data: ${JSON.stringify({ type: 'processing', message, processingType: type, filePath, command, requestId })}\n\n`);
 
@@ -832,8 +927,6 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
 The files \`app/theme/tokens.ts\` and \`app/theme/components.tsx\` have been pre-created in the project.
 They contain the app's complete design system: colors, spacing, typography, and styled components (Card, ListRow, EmptyState, HeroSection, StatDisplay).
 
-**DO NOT recreate or overwrite these files.** Import and use them in every screen you build.
-
 **STYLING RULES WHEN DESIGN SYSTEM IS ACTIVE (CRITICAL):**
 1. **NO NATIVEWIND/TAILWIND UTILITY CLASSES FOR COLORS & BORDERS:** Do NOT use Tailwind classes like \`bg-white\`, \`bg-gray-100\`, \`text-gray-800\`, \`border-gray-200\`, \`shadow-md\` or custom colors.
 2. **USE INLINE STYLE PROP:** All colors, background colors, borders, and margins must be styled using the standard React Native \`style\` prop, referencing the theme object. E.g., \`style={{ backgroundColor: theme.colors.background, padding: theme.spacing.screenEdge }}\`.
@@ -842,6 +935,7 @@ They contain the app's complete design system: colors, spacing, typography, and 
    - For headings/bold: \`style={{ fontFamily: theme.typography.fontFamilyBold, fontWeight: theme.typography.headlineWeight }}\`
    - For body text: \`style={{ fontFamily: theme.typography.fontFamily, color: theme.colors.textSecondary }}\`
    - For stats/codes: \`style={{ fontFamily: theme.typography.fontFamilyMono, color: theme.colors.primary }}\`
+5. **STYLE PROP WITH CUSTOM COMPONENTS:** The custom components (like \`<Card>\`) accept standard React Native style props typed as \`StyleProp<ViewStyle>\`. You can safely pass array styles directly (e.g. \`style={[styles.card, active && styles.activeCard]}\`) without typescript errors.
 
 ${artDirectorResult.usageRules}
 `;
@@ -872,9 +966,9 @@ ${artDirectorResult.usageRules}
     console.log(`[STREAM-${requestId}] 📈 Total context tokens (estimated): ${totalTokenEstimate}`);
     console.log(`[STREAM-${requestId}] 📋 Message breakdown: System(1+summary) + Recent(${optimizedHistory.recentMessages.length}) + Current(1)`);
 
-    // Generate content stream using Baseten (OpenAI-compatible API)
-    const stream = await basetenClient.chat.completions.create({
-      model: 'moonshotai/Kimi-K2.7-Code',
+    // Generate content stream using Fireworks AI (OpenAI-compatible API)
+    const stream = await fireworksClient.chat.completions.create({
+      model: 'accounts/fireworks/models/kimi-k2p7-code',
       messages: chatMessages,
       stream: true,
       max_tokens: 70000,
@@ -906,7 +1000,8 @@ ${artDirectorResult.usageRules}
 
 
     // Update chat history
-    let newHistory = [...history, { role: "user", content: finalPrompt }, { role: "assistant", content: modelResponse }];
+    const cleanAssistantContent = stripXmlArtifacts(modelResponse);
+    let newHistory = [...history, { role: "user", content: prompt }, { role: "assistant", content: cleanAssistantContent }];
     chatHistories.set(conversationId, newHistory);
 
     // ==========================================
@@ -1107,9 +1202,6 @@ if (typeof window !== 'undefined' && window.parent !== window) {
         const currentFilesText = buildProjectContext(files, errorDetails);
 
         // CRITICAL: Reset the parser buffer before self-healing.
-        // If the model's initial response was truncated mid-artifact (e.g., file
-        // cut off without </sagawalkArtifact> closing tag), the leftover buffer
-        // would be prepended to the healing response, corrupting the healed file.
         const discardedBuffer = e2bparse.resetParserBuffer();
         if (discardedBuffer) {
           console.log(`[STREAM-${requestId}] 🧹 Cleared ${discardedBuffer.length} chars of incomplete parser buffer before healing`);
@@ -1128,7 +1220,7 @@ You MUST follow all the design, package, and coding guidelines from the main pro
 Only modify the files that have errors or are necessary to resolve the issue. Keep other files unchanged.
 
 CRITICAL RULES:
-1. DO NOT output ANY conversational, introductory, or concluding text outside the <sagawalkArtifact> tags (e.g. do not say "Here is the fix:", "I have modified...", or "Let me know if this works"). Start your response directly with the first <sagawalkArtifact> tag.
+1. Start your response directly with the first <sagawalkArtifact> tag. Do not output any introductory text. However, AFTER all <sagawalkArtifact> tags have closed, you MUST write a brief, friendly summary (2-3 sentences) explaining what errors you fixed and how you resolved them.
 2. Every modification to a file MUST be wrapped in a full <sagawalkArtifact type="file" filePath="...">...</sagawalkArtifact> tag.
 3. Keep the artifact output clean and complete. Do not truncate the content inside the artifact tags.`;
 
@@ -1154,7 +1246,8 @@ ${currentFilesText}
 ## INSTRUCTIONS
 Analyze the errors above, determine which files need correction, and output the corrected file(s) using <sagawalkArtifact type="file" filePath="..."> tags.
 Only modify files that require correction. Keep other files unchanged.
-DO NOT write any intro or explanation text before or after the artifact. Output ONLY the artifact tag(s) containing the fully corrected files.`
+Start your response directly with the first <sagawalkArtifact> tag. Do not write any intro text.
+AFTER the last artifact is closed, write a brief, friendly summary explaining what was fixed and why.`
           }
         ];
 
@@ -1164,8 +1257,16 @@ DO NOT write any intro or explanation text before or after the artifact. Output 
           requestId
         })}\n\n`);
 
-        const healingStream = await basetenClient.chat.completions.create({
-          model: 'moonshotai/Kimi-K2.7-Code',
+        const healingMessageProcessor = new MessageProcessor();
+        healingMessageProcessor.on('introText', (text) => {
+          res.write(`data: ${JSON.stringify({ type: 'intro', content: text, requestId })}\n\n`);
+        });
+        healingMessageProcessor.on('conclusionText', (text) => {
+          res.write(`data: ${JSON.stringify({ type: 'conclusion', content: text.trim(), requestId })}\n\n`);
+        });
+
+        const healingStream = await fireworksClient.chat.completions.create({
+          model: 'accounts/fireworks/models/kimi-k2p7-code',
           messages: healingMessages,
           stream: true,
           max_tokens: 30000,
@@ -1177,9 +1278,11 @@ DO NOT write any intro or explanation text before or after the artifact. Output 
           const content = chunk.choices[0]?.delta?.content || '';
           if (content) {
             healingResponseText += content;
+            healingMessageProcessor.processChunk(content);
             await e2bparse.processChunk(content);
           }
         }
+        healingMessageProcessor.finalize();
 
         console.log(`[STREAM-${requestId}] Self-healing AI response received.`);
 
@@ -1190,7 +1293,8 @@ DO NOT write any intro or explanation text before or after the artifact. Output 
 
         // Persist repair artifacts so recreation and future follow-ups retain the fixed files.
         modelResponse += `\n\n${healingResponseText}`;
-        newHistory = [...history, { role: "user", content: finalPrompt }, { role: "assistant", content: modelResponse }];
+        const cleanAssistantContent = stripXmlArtifacts(modelResponse);
+        newHistory = [...history, { role: "user", content: prompt }, { role: "assistant", content: cleanAssistantContent }];
         chatHistories.set(conversationId, newHistory);
 
         // Recheck for errors
@@ -1299,6 +1403,7 @@ DO NOT write any intro or explanation text before or after the artifact. Output 
         files: generatedArtifacts.file,
         folders: generatedArtifacts.folder,
         commands: generatedArtifacts.shell,
+        convexFiles: generatedArtifacts.convexFile,
         prompt
       },
       convexUrl: convexDeployResult?.convexUrl || null
@@ -1316,6 +1421,7 @@ DO NOT write any intro or explanation text before or after the artifact. Output 
 
     // Store the sandbox instance for later file access
     activeSandboxes.set(conversationId, e2bparse);
+    activeSandboxOwners.set(conversationId, userId); // Track ownership for temp_ IDs
 
     const totalDuration = Date.now() - startTime;
     console.log(`[STREAM-${requestId}] Request completed successfully in ${totalDuration}ms`);
@@ -1364,7 +1470,7 @@ app.post('/api/recreate-app/:conversationId', authhandler, async (req, res) => {
     'Cache-Control': 'no-cache, no-transform',
     'Connection': 'keep-alive',
     'X-Accel-Buffering': 'no',
-    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Origin': process.env.CORS_ORIGIN || 'http://localhost:3000',
     'Access-Control-Allow-Headers': 'Cache-Control'
   });
   res.flushHeaders();
@@ -1372,6 +1478,15 @@ app.post('/api/recreate-app/:conversationId', authhandler, async (req, res) => {
   let e2bparse = null;
 
   try {
+    // Rate limiting — dual-key (user + IP): recreating an app spins up a full E2B sandbox
+    const recreateIp = getClientIp(req);
+    const recreateRateCheck = recreateAppRateLimiter.checkLimitDual(userId, recreateIp);
+    if (!recreateRateCheck.allowed) {
+      res.write(`data: ${JSON.stringify({ type: 'error', message: `Rate limit exceeded. You can recreate apps up to 3 times per 10 minutes. Please wait ${recreateRateCheck.resetIn} seconds.`, requestId })}\n\n`);
+      res.end();
+      return;
+    }
+
     // Check if user owns the conversation
     const ownsConversation = await firestoreUtils.verifyConversationOwnership(conversationId, userId);
     if (!ownsConversation) {
@@ -1520,6 +1635,7 @@ if (typeof window !== 'undefined' && window.parent !== window) {
 
     // Store the sandbox instance for later file access
     activeSandboxes.set(conversationId, e2bparse);
+    activeSandboxOwners.set(conversationId, userId); // Track ownership for temp_ IDs
 
     const totalDuration = Date.now() - startTime;
     console.log(`[RECREATE-${requestId}] App recreation completed successfully in ${totalDuration}ms`);
@@ -1656,7 +1772,19 @@ app.get('/api/conversations/:conversationId/messages', authhandler, async (req, 
 
     const messages = [];
     messagesQuery.forEach((doc) => {
-      messages.push({ id: doc.id, ...doc.data() });
+      const data = doc.data();
+      // Explicitly select fields — rawResponse is intentionally excluded to prevent leakage
+      messages.push({
+        id: doc.id,
+        role: data.role,
+        content: data.content,
+        introText: data.introText || '',
+        conclusionText: data.conclusionText || '',
+        processingSteps: data.processingSteps || [],
+        timestamp: data.timestamp,
+        appGenerated: data.appGenerated || null,
+        metadata: data.metadata || null,
+      });
     });
 
     res.json({ messages });
@@ -1666,12 +1794,13 @@ app.get('/api/conversations/:conversationId/messages', authhandler, async (req, 
   }
 });
 
-// Route for components
-app.use('/api/components', componentRoutes);
-app.use('/api/projects', projectRoutes);
+// Route for components — auth required on all component and project routes
+app.use('/api/components', authhandler, componentRoutes);
+app.use('/api/projects', authhandler, projectRoutes);
 
 // Payment routes (auth required for most endpoints)
 // GET /api/payment/plans and /api/payment/key are public
+// Webhook is registered separately above (raw body)
 // All other payment routes require authentication
 app.use('/api/payment', (req, res, next) => {
   // Allow public endpoints without auth
@@ -1679,8 +1808,26 @@ app.use('/api/payment', (req, res, next) => {
   if (publicPaths.includes(req.path)) {
     return next();
   }
+  // Webhook is handled before this middleware block with express.raw()
+  if (req.path === '/webhook') {
+    return res.status(404).json({ error: 'Not found' }); // Should never reach here
+  }
   // All other payment routes need auth
   authhandler(req, res, next);
 }, paymentRoutes);
 
-app.listen(5000, () => console.log("server is running at localhost:5000"))
+// ================================
+// SERVER STARTUP
+// ================================
+app.listen(5000, async () => {
+  console.log('🚀 Server is running at localhost:5000');
+
+  // Auto-create Razorpay plans if they don't exist
+  try {
+    await ensurePlansExist();
+    console.log('[Payment] ✅ Razorpay plans verified/created');
+  } catch (err) {
+    console.error('[Payment] ⚠️ Failed to ensure Razorpay plans exist:', err.message);
+    // Non-fatal — server continues, plans will be created on first subscription attempt
+  }
+});

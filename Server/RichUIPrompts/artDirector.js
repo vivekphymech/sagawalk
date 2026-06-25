@@ -372,11 +372,15 @@ export const theme = {
 
 2. **Second file**: app/theme/components.tsx
 A complete React Native Expo components library file exporting exactly these 5 TypeScript components, customized visually to reflect the "${designSystem.style.name}" style category (using borders, shadow, blur, or rounded corners):
-- \`Card\`: Container element. Props: \`{ children: React.ReactNode; style?: any; }\`
+- \`Card\`: Container element. Props: \`{ children: React.ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void; }\`
 - \`ListRow\`: Row layout. Props: \`{ title: string; subtitle?: string; rightValue?: string; icon?: string; isActive?: boolean; onPress?: () => void; }\`
 - \`EmptyState\`: Standard placeholder for empty lists. Props: \`{ icon?: string; title: string; subtitle?: string; actionLabel?: string; onAction?: () => void; }\`
 - \`HeroSection\`: High-impact top banner. Props: \`{ greeting: string; subtitle?: string; children?: React.ReactNode; }\`
 - \`StatDisplay\`: Metrics viz (can be a progress circle/bar or styled large numeric stat block). Props: \`{ value: string | number; label: string; color?: string; progress?: number; }\`
+
+**STRICT RULES**:
+- **Token Constraints**: Only use keys defined in tokens.ts (spacing: screenEdge/cardPadding/sectionGap/listItemHeight/heroHeight; radius: card/button/chip/input). Never use undefined variables like theme.borderRadius or theme.spacing.itemGap.
+- **Type-Safe Styles**: Import \`StyleProp\`, \`ViewStyle\`, \`TextStyle\` from \`react-native\`. Type style props as \`StyleProp<ViewStyle>\` and combine using array syntax: \`style={[styles.base, style]}\` to prevent TS2322.
 
 Make sure components import standard components from 'react-native', '@expo/vector-icons', 'expo-blur', 'expo-linear-gradient', 'react-native-svg', and import \`theme\` from \`./tokens\`.
 Output complete, high quality, production ready TSX code.
@@ -403,7 +407,7 @@ usage rules here
       const response = await this.client.chat.completions.create({
         model: 'moonshotai/Kimi-K2.7-Code',
         messages: [{ role: 'user', content: systemPrompt }],
-        temperature: 0.3,
+        temperature: 0.7,
         max_tokens: 5000,
       });
 

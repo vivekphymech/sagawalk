@@ -1,42 +1,25 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // Helper function to check authentication
+
     function isAuthenticated() {
       return request.auth != null;
     }
-    
-    // Helper function to check if user owns the resource
+
     function isOwner(userId) {
       return request.auth != null && request.auth.uid == userId;
     }
-    
-    // Helper function to check if user owns the conversation
+
     function ownsConversation() {
       return request.auth != null && resource.data.userId == request.auth.uid;
-    }
-    
-    // Helper function to validate that new conversation has correct userId
-    function isValidNewConversation() {
-      return request.auth != null && request.resource.data.userId == request.auth.uid;
     }
 
     function isValidUserCreate(userId) {
       return isOwner(userId)
         && !request.resource.data.keys().hasAny(['subscription', 'usage'])
         && request.resource.data.keys().hasOnly([
-          'id',
-          'email',
-          'name',
-          'displayName',
-          'profilePicture',
-          'photoURL',
-          'preferences',
-          'totalConversations',
-          'createdAt',
-          'lastLoginAt',
-          'updatedAt'
+          'id', 'email', 'name', 'displayName', 'profilePicture', 'photoURL',
+          'preferences', 'totalConversations', 'createdAt', 'lastLoginAt', 'updatedAt'
         ]);
     }
 
@@ -44,81 +27,95 @@ service cloud.firestore {
       return isOwner(userId)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscription', 'usage'])
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'email',
-          'name',
-          'displayName',
-          'profilePicture',
-          'photoURL',
-          'preferences',
-          'totalConversations',
-          'lastLoginAt',
-          'updatedAt'
+          'email', 'name', 'displayName', 'profilePicture', 'photoURL',
+          'preferences', 'totalConversations', 'lastLoginAt', 'updatedAt'
         ]);
     }
-    
-    // User profiles - users can only access their own profile
+
+    function isValidNewConversation() {
+      return request.auth != null
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() <= 200
+        && request.resource.data.messageCount == 0
+        && request.resource.data.hasGeneratedApp == false;
+    }
+
+    function isValidConversationUpdate() {
+      return ownsConversation()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['userId'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'hasGeneratedApp', 'messageCount', 'updatedAt'
+        ]);
+    }
+
+    function isMessageOwner(conversationId) {
+      return isAuthenticated()
+        && get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId
+           == request.auth.uid;
+    }
+
+    function isValidNewMessage() {
+      return request.resource.data.role in ['user', 'assistant']
+        && request.resource.data.content is string
+        && request.resource.data.content.size() <= 100000;
+    }
+
+    function isValidMessageUpdate() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'role', 'conversationId', 'timestamp'
+      ]);
+    }
+
     match /users/{userId} {
       allow read: if isOwner(userId);
       allow create: if isValidUserCreate(userId);
       allow update: if isValidUserUpdate(userId);
       allow delete: if false;
-    }
-    
-    // Conversations - CRITICAL: Users can only access their own conversations
-    match /conversations/{conversationId} {
-      // Only allow reading if user owns the conversation
-      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
-      
-      // Only allow creating if the userId in the document matches the authenticated user
-      allow create: if isValidNewConversation();
-      
-      // Only allow updating/deleting if user owns the conversation
-      allow update, delete: if ownsConversation();
-      
-      // Messages subcollection - only accessible if user owns the parent conversation
-      match /messages/{messageId} {
-        allow read, write, create: if isAuthenticated() && 
-          get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+
+      match /integrations/{integrationId} {
+        allow read, write: if false;
+      }
+
+      match /convexProjects/{projectId} {
+        allow read, write: if false;
       }
     }
-    
-    // App recreation cache - only accessible to conversation owner
-    match /appRecreationCache/{conversationId} {
-      allow read, write, create: if isAuthenticated() && 
-        get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+
+    match /conversations/{conversationId} {
+      allow read: if ownsConversation();
+      allow create: if isValidNewConversation();
+      allow update: if isValidConversationUpdate();
+      allow delete: if ownsConversation();
+
+      match /messages/{messageId} {
+        allow read: if isMessageOwner(conversationId);
+        allow create: if isMessageOwner(conversationId) && isValidNewMessage();
+        allow update: if isMessageOwner(conversationId) && isValidMessageUpdate();
+        allow delete: if isMessageOwner(conversationId);
+      }
     }
-    
-    // Components collection - read-only for all authenticated users
+
+    match /appRecreationCache/{conversationId} {
+      allow read: if isAuthenticated()
+        && get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId
+           == request.auth.uid;
+      allow write: if false;
+    }
+
     match /components/{componentId} {
       allow read: if isAuthenticated();
-      allow write: if false; // Only admins can write (via admin SDK)
+      allow write: if false;
     }
-    
-    // Payment orders - only the server (Admin SDK) writes these
-    // Users can only read their own payment orders
+
     match /payment_orders/{orderId} {
       allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
-      allow write: if false; // Only server (Admin SDK) can write
+      allow write: if false;
     }
-    
-    // Payment history - only the server writes these
-    // Users can only read their own payment history
+
     match /payment_history/{entryId} {
       allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
-      allow write: if false; // Only server (Admin SDK) can write
+      allow write: if false;
     }
   }
 }
-
-// Security Summary:
-// ✅ Users can only create/read/update/delete their OWN conversations
-// ✅ Users can only access messages in conversations THEY OWN
-// ✅ Users can only access their own user profile
-// ✅ App recreation cache is protected by conversation ownership
-// ✅ Components are read-only to prevent tampering
-// ✅ Payment orders are read-only from client (server writes via Admin SDK)
-// ✅ Payment history is read-only from client (server writes via Admin SDK)
-// ✅ Subscription and usage fields on users can only be written by server (Admin SDK)
-// ❌ Unauthenticated requests are denied
-// ❌ Users cannot access other users' data
-// ❌ Users cannot modify payment/subscription records from client

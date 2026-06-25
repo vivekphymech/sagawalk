@@ -83,6 +83,7 @@ export default defineSchema({
   // ✅ REQUIRED: Auth tables managed by Convex Auth — do NOT redefine 'users' table
   ...authTables,
 
+  // ⚠️ CRITICAL: The 'profiles' table MUST always be defined in this schema.ts file since getMe and storeUser in users.ts query it. Do NOT omit it under any circumstances!
   // ✅ REQUIRED: Custom user profile — linked to authTables.users via userId.
   // NEVER store passwords, tokens, or auth secrets here.
   // All fields that storeUser inserts MUST be declared here to prevent runtime schema errors.
@@ -237,7 +238,7 @@ export const storeUser = mutation({
     // Replace "todos" with your app's primary catalog table name.
     const existingItem = await ctx.db.query("todos").first();
     if (existingItem === null) {
-      await runSeedHelper(ctx);
+      await runSeedHelper(ctx, userId); // ✅ Pass userId to runSeedHelper to seed user-scoped data if needed
     }
 
     return userId;
@@ -308,11 +309,12 @@ export const updateProfile = mutation({
 });
 \`\`\`
 
-⚠️ **CRITICAL — Seed Data File Pattern**: You MUST create a separate \`convex/seedData.ts\` file that exports both the seed data arrays AND a plain \`runSeedHelper(ctx: MutationCtx)\` async function. Import it **statically** at the top of \`users.ts\` and \`seed.ts\`. Example:
+⚠️ **CRITICAL — Seed Data File Pattern**: You MUST create a separate \`convex/seedData.ts\` file that exports both the seed data arrays AND a plain \`runSeedHelper(ctx: MutationCtx, userId?: Id<"users">)\` async function. Import it **statically** at the top of \`users.ts\` and \`seed.ts\`. Example:
 
 \`\`\`typescript
 // convex/seedData.ts
 import { MutationCtx } from "./_generated/server";
+import { Id } from "./_generated/dataModel"; // ✅ REQUIRED for type-safe user ID matching
 
 // Replace with real, app-specific seed data — at least 6-10 items so the app looks populated
 export const seedItems = [
@@ -322,9 +324,13 @@ export const seedItems = [
 
 // ✅ Plain async function — NOT a mutation wrapper. Import and call this directly.
 // NEVER use await import() to load this — static imports only.
-export async function runSeedHelper(ctx: MutationCtx) {
+// If seeding user-scoped data, always type the userId parameter as Id<"users"> (NOT string)
+export async function runSeedHelper(ctx: MutationCtx, userId?: Id<"users">) {
   for (const item of seedItems) {
-    await ctx.db.insert("todos", item); // replace "todos" with your actual catalog table
+    await ctx.db.insert("todos", {
+      ...item,
+      userId, // ✅ Stamp userId on seeded records if user-scoped
+    });
   }
 }
 \`\`\`
