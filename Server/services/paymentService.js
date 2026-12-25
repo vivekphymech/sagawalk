@@ -91,12 +91,22 @@ function safeEqualHex(a, b) {
 // PLAN MANAGEMENT — Razorpay Plans
 // ================================
 
+// Temporary payment bypass flag (set DISABLE_PAYMENTS=true in Server/.env)
+function isPaymentsDisabled() {
+  return process.env.DISABLE_PAYMENTS === 'true';
+}
+
 /**
  * Ensures Razorpay Plans exist for all paid plans (monthly + yearly).
  * Stores plan IDs in Firestore so they persist across restarts.
  * Called once on server startup.
  */
 async function ensurePlansExist() {
+  if (isPaymentsDisabled()) {
+    console.log('[Payment] Payments temporarily disabled (DISABLE_PAYMENTS=true) — skipping plan setup');
+    return;
+  }
+
   if (!paymentService.isConfigured()) {
     console.log('[Payment] Razorpay not configured — skipping plan setup');
     return;
@@ -817,6 +827,21 @@ const paymentService = {
    * Used by requireActiveSubscription middleware and frontend.
    */
   async getSubscriptionStatus(userId) {
+    if (isPaymentsDisabled()) {
+      return {
+        hasSubscription: true,
+        plan: 'production',
+        planName: 'Production',
+        interval: 'monthly',
+        status: 'active',
+        currentPeriodEnd: null,
+        cancelAtCycleEnd: false,
+        pendingPlanChange: null,
+        razorpaySubscriptionId: null,
+        paymentsDisabled: true,
+      };
+    }
+
     const db = getDB();
     const userDoc = await db.collection('users').doc(userId).get();
 
@@ -865,6 +890,10 @@ const paymentService = {
    * Check if user has remaining usage within their plan limits.
    */
   async checkUsageLimits(userId) {
+    if (isPaymentsDisabled()) {
+      return { allowed: true, reason: null, usage: { plan: 'production', unlimited: true } };
+    }
+
     const db = getDB();
     const userDoc = await db.collection('users').doc(userId).get();
 
@@ -927,6 +956,10 @@ const paymentService = {
    * Increment usage counters after a successful prompt
    */
   async incrementUsage(userId, isNewApp = false) {
+    if (isPaymentsDisabled()) {
+      return;
+    }
+
     const db = getDB();
     const updateData = {
       'usage.totalMessages': admin.firestore.FieldValue.increment(1),
@@ -942,6 +975,17 @@ const paymentService = {
    * Get usage info for a user (for client display)
    */
   async getUsage(userId) {
+    if (isPaymentsDisabled()) {
+      return {
+        totalMessages: 0,
+        totalApps: 0,
+        maxMessages: -1,
+        maxApps: -1,
+        planId: 'production',
+        limitReached: false,
+      };
+    }
+
     const db = getDB();
     const userDoc = await db.collection('users').doc(userId).get();
 

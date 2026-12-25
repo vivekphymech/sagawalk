@@ -315,7 +315,7 @@ class E2BManager {
         try {
             console.log('[E2B] Injecting scrollbar-hiding styles into global.css...');
             await this.sandbox.commands.run(
-                `grep -q "Hide scrollbars globally" /home/user/global.css || echo -e '\\n/* Hide scrollbars globally */\\n::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }\\n* { -ms-overflow-style: none !important; scrollbar-width: none !important; }' >> /home/user/global.css`
+                `grep -q "Hide scrollbars globally" /home/user/global.css || printf '\\n/* Hide scrollbars globally */\\n::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }\\n* { -ms-overflow-style: none !important; scrollbar-width: none !important; }\\n' >> /home/user/global.css`
             );
         } catch (cssErr) {
             console.warn('[E2B] Failed to inject scrollbar CSS:', cssErr.message);
@@ -441,7 +441,7 @@ class E2BManager {
         if (!this.sandbox) return null;
 
         try {
-            // Give Expo a moment to generate bundle errors after HTTP 200
+            // Give Expo a moment to settle after HTTP 200 or file writes
             if (waitMs > 0) {
                 await new Promise(res => setTimeout(res, waitMs));
             }
@@ -453,21 +453,56 @@ class E2BManager {
                 return errorText;
             }
 
-            // Also try to fetch errors from the Expo web bundle response
-            // Expo returns HTTP 200 but the body may contain error information
-            const bundleCheck = await this.sandbox.commands.run(
-                `curl -s --max-time 10 http://localhost:8081 2>/dev/null | head -c 5000`,
+            // Fetch index.html first and trigger the actual Metro JS bundle request so
+            // Metro compiles index.ts BEFORE we report the app as ready.
+            const htmlRes = await this.sandbox.commands.run(
+                `curl -s --max-time 10 http://localhost:8081 2>/dev/null | head -c 10000`,
                 { timeoutMs: 15000 }
             );
 
-            const body = bundleCheck.stdout || '';
-            if (body.includes('Unable to resolve') || body.includes('Bundling failed') ||
-                body.includes('SyntaxError') || body.includes('Module not found')) {
-                // Extract the relevant error portion
-                const errorMatch = body.match(/(Unable to resolve[\s\S]{0,500}|Bundling failed[\s\S]{0,500}|SyntaxError[\s\S]{0,500}|Module not found[\s\S]{0,500})/);
-                const errorText = errorMatch ? errorMatch[0].trim() : body.substring(0, 500);
-                console.log(`[E2B] 🔍 Found build error in bundle response:`, errorText.substring(0, 200));
+            const html = htmlRes.stdout || '';
+            const htmlError = this._extractBundleError(html);
+            if (htmlError) {
+                console.log(`[E2B] 🔍 Found build error in HTML response:`, htmlError.substring(0, 200));
+                return htmlError;
+            }
+
+            const scriptMatch = html.match(/src=["']([^"']*\.bundle[^"']*)["']/i);
+            const bundlePath = scriptMatch
+                ? scriptMatch[1]
+                : '/index.ts.bundle?platform=web&dev=true&hot=false&lazy=true&transform.routerRoot=app';
+
+            const bundleUrl = bundlePath.startsWith('http')
+                ? bundlePath
+                : `http://localhost:8081${bundlePath.startsWith('/') ? '' : '/'}${bundlePath}`;
+
+            const bundleRes = await this.sandbox.commands.run(
+                `status=$(curl -s -o /tmp/.bundle_check.out -w "%{http_code}" --max-time 45 "${bundleUrl}" 2>/dev/null || echo "000"); head=$(head -c 5000 /tmp/.bundle_check.out 2>/dev/null || true); rm -f /tmp/.bundle_check.out; printf "STATUS:%s\\n%s" "$status" "$head"`,
+                { timeoutMs: 55000 }
+            );
+
+            const output = bundleRes.stdout || '';
+            const firstNewline = output.indexOf('\n');
+            const statusLine = firstNewline === -1 ? output : output.slice(0, firstNewline);
+            const bundleHead = firstNewline === -1 ? '' : output.slice(firstNewline + 1);
+            const httpStatus = statusLine.replace('STATUS:', '').trim();
+
+            if (this.buildErrors.length > 0) {
+                const errorText = this.buildErrors.join('\n');
+                console.log(`[E2B] 🔍 Found ${this.buildErrors.length} build errors during bundling`);
                 return errorText;
+            }
+
+            const bundleError = this._extractBundleError(bundleHead);
+            if (bundleError) {
+                console.log(`[E2B] 🔍 Found build error in bundle response:`, bundleError.substring(0, 200));
+                return bundleError;
+            }
+
+            if (httpStatus && httpStatus !== '200' && httpStatus !== '000') {
+                const fallbackError = bundleHead.trim().substring(0, 800) || `Metro bundler returned HTTP ${httpStatus}`;
+                console.log(`[E2B] 🔍 Metro bundler returned HTTP ${httpStatus}:`, fallbackError.substring(0, 200));
+                return fallbackError;
             }
 
             return null;
@@ -475,6 +510,23 @@ class E2BManager {
             console.warn('[E2B] Error checking for bundle errors:', err.message);
             return null;
         }
+    }
+
+    _extractBundleError(body) {
+        if (!body) return null;
+        const patterns = [
+            'Unable to resolve',
+            'Bundling failed',
+            'SyntaxError',
+            'Module not found',
+            'TransformError',
+            'UnableToResolveError',
+        ];
+        if (!patterns.some(p => body.includes(p))) {
+            return null;
+        }
+        const errorMatch = body.match(/(Unable to resolve[\s\S]{0,800}|Bundling failed[\s\S]{0,800}|SyntaxError[\s\S]{0,800}|Module not found[\s\S]{0,800}|TransformError[\s\S]{0,800}|"message"\s*:\s*"[\s\S]{0,800})/);
+        return errorMatch ? errorMatch[0].trim() : body.substring(0, 800);
     }
 
 
@@ -706,6 +758,18 @@ class E2BManager {
      */
     resetParserBuffer() {
         return this.parser.resetBuffer();
+    }
+
+    hasPendingArtifact() {
+        return typeof this.parser.hasPendingArtifact === 'function'
+            ? this.parser.hasPendingArtifact()
+            : false;
+    }
+
+    getPendingArtifactInfo() {
+        return typeof this.parser.getPendingArtifactInfo === 'function'
+            ? this.parser.getPendingArtifactInfo()
+            : null;
     }
 
     // Utility methods for retry and timeout logic

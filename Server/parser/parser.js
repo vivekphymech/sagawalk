@@ -89,10 +89,28 @@ class StreamingArtifactProcessor extends EventEmitter {
         return discarded || null;
     }
 
+    hasPendingArtifact() {
+        return Boolean(this.buffer && this.buffer.includes('<sagawalkArtifact'));
+    }
+
+    getPendingArtifactInfo() {
+        if (!this.hasPendingArtifact()) return null;
+        const start = this.buffer.indexOf('<sagawalkArtifact');
+        const tagEnd = this.buffer.indexOf('>', start);
+        const openingTag = tagEnd !== -1
+            ? this.buffer.substring(start, tagEnd + 1)
+            : this.buffer.substring(start);
+        return {
+            type: this.extractAttribute(openingTag, 'type'),
+            filePath: this.extractAttribute(openingTag, 'filePath'),
+            bufferLength: this.buffer.length,
+        };
+    }
+
     // Helper method to extract attribute values without XML parsing
     extractAttribute(tag, attributeName) {
-        const regex = new RegExp(`${attributeName}\s*=\s*["']([^"']*)["']`, 'i'); // for pattern matching within strings.
-        const match = tag.match(regex);  //match() method is a built-in function of String objects used to search a string for a match against a regular expression
+        const regex = new RegExp(`${attributeName}\\s*=\\s*["']([^"']*)["']`, 'i');
+        const match = tag.match(regex);
         return match ? match[1] : null;
     }
 

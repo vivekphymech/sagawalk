@@ -6,12 +6,23 @@ const OpenAI = require('openai');
  */
 class HistorySummarizer {
     constructor() {
-        this.client = new OpenAI({
-            apiKey: process.env.FIREWORKS_API_KEY || process.env.BASETEN_API_KEY,
-            baseURL: 'https://api.fireworks.ai/inference/v1',
-        });
+        this._client = null;
         this.recentMessagesCount = 4; // Keep last 2 user-AI pairs in full
         this.summaryCache = new Map(); // Cache summaries to avoid re-processing
+    }
+
+    _getClient() {
+        if (!this._client) {
+            const apiKey = process.env.OPENROUTER_API_KEY;
+            if (!apiKey) {
+                throw new Error('OPENROUTER_API_KEY is not configured in Server/.env');
+            }
+            this._client = new OpenAI({
+                apiKey,
+                baseURL: 'https://openrouter.ai/api/v1',
+            });
+        }
+        return this._client;
     }
 
     /**
@@ -90,8 +101,8 @@ ${conversationText}
 
 SUMMARY:`;
 
-            const response = await this.client.chat.completions.create({
-                model: 'accounts/fireworks/models/kimi-k2p7-code',
+            const response = await this._getClient().chat.completions.create({
+                model: process.env.OPENROUTER_MODEL || 'moonshotai/kimi-k2.5',
                 messages: [{ role: 'user', content: prompt }],
                 temperature: 0.3,
                 max_tokens: 600,

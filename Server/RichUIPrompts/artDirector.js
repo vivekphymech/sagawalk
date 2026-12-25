@@ -191,10 +191,20 @@ const FALLBACK_RULES = `DESIGN THEME USAGE RULES:
 
 class ArtDirector {
   constructor() {
-    this.client = new OpenAI({
-      apiKey: process.env.BASETEN_API_KEY,
-      baseURL: 'https://inference.baseten.co/v1',
-    });
+    this._client = null;
+  }
+
+  _getClient() {
+    if (!this._client) {
+      if (!process.env.OPENROUTER_API_KEY) {
+        throw new Error('OPENROUTER_API_KEY is not configured in Server/.env');
+      }
+      this._client = new OpenAI({
+        apiKey: process.env.OPENROUTER_API_KEY,
+        baseURL: 'https://openrouter.ai/api/v1',
+      });
+    }
+    return this._client;
   }
 
   /**
@@ -206,21 +216,33 @@ class ArtDirector {
       const pythonCode = `import sys; sys.path.append(sys.argv[1]); from design_system import DesignSystemGenerator; import json; print(json.dumps(DesignSystemGenerator().generate(sys.argv[2]), ensure_ascii=True))`;
 
       console.log(`[ArtDirector] Running UI/UX Pro Max search query for: "${prompt}"`);
-      const result = spawnSync('python', ['-c', pythonCode, scriptsDir, prompt], {
-        encoding: 'utf-8',
-        maxBuffer: 10 * 1024 * 1024,
-        env: {
-          ...process.env,
-          PYTHONIOENCODING: 'utf-8'
-        }
-      });
+      const candidates = process.platform === 'win32' ? ['python', 'py', 'python3'] : ['python3', 'python'];
+      let parsed = null;
+      let lastFailure = '';
 
-      if (result.status !== 0) {
-        console.error('[ArtDirector] Python subprocess failed with exit code:', result.status, result.stderr);
+      for (const cmd of candidates) {
+        const result = spawnSync(cmd, ['-c', pythonCode, scriptsDir, prompt], {
+          encoding: 'utf-8',
+          maxBuffer: 10 * 1024 * 1024,
+          env: {
+            ...process.env,
+            PYTHONIOENCODING: 'utf-8'
+          }
+        });
+
+        if (result.status === 0 && result.stdout && result.stdout.trim()) {
+          parsed = JSON.parse(result.stdout);
+          break;
+        }
+        lastFailure = `${cmd} (exit ${result.status}): ${(result.stderr || '').trim().split('\n')[0] || 'no output'}`;
+      }
+
+      if (!parsed) {
+        console.warn('[ArtDirector] Python UI/UX script unavailable, using fallback:', lastFailure);
         return null;
       }
 
-      return JSON.parse(result.stdout);
+      return parsed;
     } catch (error) {
       console.error('[ArtDirector] Failed to fetch UI/UX Pro Max design system from Python:', error.message);
       return null;
@@ -404,8 +426,8 @@ Format your entire output exactly like this:
 usage rules here
 `;
 
-      const response = await this.client.chat.completions.create({
-        model: 'moonshotai/Kimi-K2.7-Code',
+      const response = await this._getClient().chat.completions.create({
+        model: process.env.OPENROUTER_MODEL || 'moonshotai/kimi-k2.5',
         messages: [{ role: 'user', content: systemPrompt }],
         temperature: 0.7,
         max_tokens: 5000,

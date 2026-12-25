@@ -36,7 +36,7 @@ class PlanAgent {
       const systemPrompt = this._getPlanSystemPrompt(convexEnabled, components);
 
       const response = await this.client.chat.completions.create({
-        model: 'accounts/fireworks/models/kimi-k2p7-code',
+        model: process.env.OPENROUTER_MODEL || 'moonshotai/kimi-k2.5',
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
@@ -267,7 +267,7 @@ ${componentList}
 
 9. **App naming**: If the user gives a name, use it. If not, create a creative, catchy name that fits the app's purpose (e.g., "FitPulse" for fitness, "BiteMap" for food delivery, "NoteFlow" for productivity).
 
-10. **Scale appropriately**: A simple app (todo, calculator) might have 3-4 screens. A complex app (social network, e-commerce) might have 6-10 screens. Don't over-engineer simple requests or under-deliver complex ones.`;
+10. **Scale appropriately**: A simple app (todo, calculator) might have 3-4 screens. A complex app (social network, e-commerce) should use 4-6 focused, well-crafted screens rather than bloating into 8-10+ screens so every screen and \`App.tsx\` can be generated completely without truncation.`;
   }
 }
 

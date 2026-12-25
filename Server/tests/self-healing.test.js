@@ -1,7 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  TEMPLATE_PLACEHOLDER_TEXT,
   buildProjectContext,
+  checkEntryPointHealth,
   collectBuildDiagnostics,
   extractHealingDetails,
   runTypecheck
@@ -64,4 +66,41 @@ test('buildProjectContext prioritizes referenced files and respects the total bu
 test('extractHealingDetails ignores artifact contents', () => {
   const details = extractHealingDetails('Fixed the missing import.\n<sagawalkArtifact type="file" filePath="App.tsx">code</sagawalkArtifact>');
   assert.equal(details, 'Fixed the missing import.');
+});
+
+test('checkEntryPointHealth flags untouched Expo template App.tsx', async () => {
+  const manager = {
+    clearBuildErrors() {},
+    async checkForBundleErrors() { return null; },
+    sandbox: {
+      files: {
+        read: async (filePath) => {
+          assert.equal(filePath, '/home/user/App.tsx');
+          return `export default function App() { return <Text>${TEMPLATE_PLACEHOLDER_TEXT}</Text>; }`;
+        }
+      },
+      commands: {
+        run: async () => ({ stdout: '', stderr: '' })
+      }
+    }
+  };
+
+  const issue = await checkEntryPointHealth(manager);
+  assert.match(issue, /default Expo template placeholder/);
+
+  const diagnostics = await collectBuildDiagnostics(manager);
+  assert.match(diagnostics, /\[Entry Point Error\]/);
+});
+
+test('checkEntryPointHealth returns null for a real generated App.tsx', async () => {
+  const manager = {
+    sandbox: {
+      files: {
+        read: async () => 'export default function App() { return <AppNavigator />; }'
+      }
+    }
+  };
+
+  const issue = await checkEntryPointHealth(manager);
+  assert.equal(issue, null);
 });

@@ -33,12 +33,39 @@ async function runTypecheck(e2bManager) {
   }
 }
 
+const TEMPLATE_PLACEHOLDER_TEXT = 'Open up App.tsx to start working on your app!';
+
+async function checkEntryPointHealth(e2bManager) {
+  const filesApi = e2bManager?.sandbox?.files;
+  if (!filesApi || typeof filesApi.read !== 'function') {
+    return null;
+  }
+
+  try {
+    const appContent = await filesApi.read('/home/user/App.tsx');
+    if (!appContent || !appContent.trim()) {
+      return 'App.tsx is empty. Generate a complete root App.tsx that renders the app navigator/screens.';
+    }
+    if (appContent.includes(TEMPLATE_PLACEHOLDER_TEXT)) {
+      return `App.tsx still contains the default Expo template placeholder ("${TEMPLATE_PLACEHOLDER_TEXT}"). Generation appears incomplete — create any missing navigator/screen files and update App.tsx to render the generated app.`;
+    }
+    return null;
+  } catch (err) {
+    return `App.tsx is missing or unreadable (${err.message}). Generate a complete root App.tsx that renders the app.`;
+  }
+}
+
 async function collectBuildDiagnostics(e2bManager, { clearBundleErrors = false } = {}) {
   if (clearBundleErrors && typeof e2bManager.clearBuildErrors === 'function') {
     e2bManager.clearBuildErrors();
   }
 
   const sections = [];
+  const entryPointIssue = await checkEntryPointHealth(e2bManager);
+  if (entryPointIssue) {
+    sections.push(`[Entry Point Error]\n${entryPointIssue}`);
+  }
+
   const bundleError = await e2bManager.checkForBundleErrors({
     waitMs: clearBundleErrors ? 2500 : 5000
   });
@@ -100,7 +127,9 @@ function extractHealingDetails(responseText) {
 }
 
 module.exports = {
+  TEMPLATE_PLACEHOLDER_TEXT,
   buildProjectContext,
+  checkEntryPointHealth,
   collectBuildDiagnostics,
   extractHealingDetails,
   getCommandOutput,

@@ -15,6 +15,7 @@ const { getChoiceContent, getResponseContent } = require('./aiStreamUtils')
 const HistorySummarizer = require('./historySummarizer')
 const {
   buildProjectContext,
+  checkEntryPointHealth,
   collectBuildDiagnostics,
   extractHealingDetails
 } = require('./selfHealing')
@@ -192,6 +193,168 @@ function stripXmlArtifacts(text) {
     .replace(/<sagawalkArtifact[\s\S]*?<\/sagawalkArtifact>/gi, '')
     .replace(/<sagawalkArtifact[\s\S]*$/gi, '') // handle incomplete tags
     .trim();
+}
+
+const ERROR_REPORTER_SOURCE = `import React from 'react';
+import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
+
+function postRuntimeError(message: string, stack = '', source = '') {
+  try {
+    if (typeof window !== 'undefined' && window.parent !== window) {
+      window.parent.postMessage({
+        type: 'APP_RUNTIME_ERROR',
+        error: {
+          message: String(message || 'Unknown runtime error').substring(0, 500),
+          stack: String(stack || '').substring(0, 300),
+          source: String(source || ''),
+        },
+      }, '*');
+    }
+  } catch (e) {}
+}
+
+if (typeof window !== 'undefined' && window.parent !== window) {
+  const IGNORE_PATTERNS = [
+    'Cannot manually set color scheme',
+    'StyleSheet.setFlag',
+    'pointerEvents is deprecated',
+    'deprecated',
+    'DEPRECATED',
+    'findDOMNode',
+    'componentWillMount',
+    'componentWillReceiveProps',
+    'Each child in a list should have',
+    'Failed to parse source map',
+    'ResizeObserver loop',
+    'MutationObserver',
+    'Non-Error promise rejection',
+  ];
+  const shouldIgnore = (msg: string) => IGNORE_PATTERNS.some((p) => msg.includes(p));
+
+  window.onerror = (msg, src, _line, _col, err) => {
+    const text = String(msg);
+    if (shouldIgnore(text)) return;
+    postRuntimeError(text, err?.stack || '', src ? String(src).split('/').pop() || '' : '');
+  };
+
+  window.addEventListener('unhandledrejection', (e: PromiseRejectionEvent) => {
+    const reason = e.reason as { message?: string; stack?: string } | undefined;
+    const msg = reason?.message || String(e.reason || 'Unhandled Promise Rejection');
+    if (shouldIgnore(msg)) return;
+    postRuntimeError(msg, reason?.stack || '');
+  });
+
+  const _origErr = console.error;
+  console.error = (...args: unknown[]) => {
+    _origErr(...args);
+    try {
+      const text = args
+        .map((a) => (typeof a === 'string' ? a : ((a as { message?: string })?.message || JSON.stringify(a))))
+        .join(' ');
+      if (shouldIgnore(text)) return;
+      if (
+        text.includes('FATAL') ||
+        text.includes('Fatal') ||
+        text.includes('Invariant Violation') ||
+        text.includes('CONVEX') ||
+        text.includes('Convex') ||
+        text.includes('Server Error') ||
+        text.includes('Uncaught Error') ||
+        text.includes('The above error occurred in') ||
+        text.includes('Maximum update depth exceeded') ||
+        text.includes('Rendered more hooks') ||
+        text.includes('Text strings must be rendered')
+      ) {
+        postRuntimeError(text);
+      }
+    } catch (e) {}
+  };
+}
+
+interface ErrorBoundaryProps {
+  children?: React.ReactNode;
+}
+
+interface ErrorBoundaryState {
+  error: Error | null;
+}
+
+class RootErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  constructor(props: ErrorBoundaryProps) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    postRuntimeError(error?.message || String(error), info?.componentStack || error?.stack || '');
+  }
+
+  render() {
+    if (this.state.error) {
+      return React.createElement(
+        View,
+        { style: { flex: 1, backgroundColor: '#120b0d', padding: 24, justifyContent: 'center' } },
+        React.createElement(Text, { style: { color: '#f87171', fontSize: 18, fontWeight: '700', marginBottom: 8 } }, 'App Runtime Error'),
+        React.createElement(
+          ScrollView,
+          { style: { maxHeight: 260, backgroundColor: '#1f1215', borderRadius: 10, padding: 12, marginBottom: 16 } },
+          React.createElement(Text, { style: { color: '#fecaca', fontSize: 12 } }, this.state.error.message || String(this.state.error))
+        ),
+        React.createElement(
+          TouchableOpacity,
+          {
+            onPress: () => this.setState({ error: null }),
+            style: { backgroundColor: '#ffffff', borderRadius: 8, paddingVertical: 10, alignItems: 'center' },
+          },
+          React.createElement(Text, { style: { color: '#111827', fontWeight: '700', fontSize: 13 } }, 'Retry Render')
+        )
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export function withErrorBoundary<P extends object>(Component: React.ComponentType<P>): React.FC<P> {
+  return function WrappedRoot(props: P) {
+    return React.createElement(RootErrorBoundary, null, React.createElement(Component, props));
+  };
+}
+`;
+
+async function injectErrorReporter(e2bManager, logTag) {
+  try {
+    await e2bManager.writeFile('/home/user/errorReporter.ts', ERROR_REPORTER_SOURCE);
+    const currentIndex = await e2bManager.sandbox.files.read('/home/user/index.ts');
+    if (!currentIndex) return;
+
+    let updatedIndex = currentIndex;
+    if (!updatedIndex.includes('errorReporter')) {
+      updatedIndex = `import { withErrorBoundary } from './errorReporter';\n${updatedIndex}`;
+    } else if (!updatedIndex.includes('withErrorBoundary')) {
+      updatedIndex = updatedIndex.replace(
+        /import\s+['"]\.\/errorReporter['"];?/,
+        `import { withErrorBoundary } from './errorReporter';`
+      );
+    }
+
+    if (updatedIndex.includes('registerRootComponent(App)')) {
+      updatedIndex = updatedIndex.replace(
+        'registerRootComponent(App)',
+        'registerRootComponent(withErrorBoundary(App))'
+      );
+    }
+
+    if (updatedIndex !== currentIndex) {
+      await e2bManager.writeFile('/home/user/index.ts', updatedIndex);
+      console.log(`${logTag} ✅ Error reporter & boundary injected into app`);
+    }
+  } catch (errReporterErr) {
+    console.warn(`${logTag} ⚠️ Could not inject error reporter:`, errReporterErr.message);
+  }
 }
 
 app.post('/api/auth', authhandler, (req, res) => {
@@ -633,16 +796,18 @@ app.post('/api/stream-prompt', authhandler, requireActiveSubscription, async (re
       history = [];
     }
 
-    const fireworksClient = new OpenAI({
-      apiKey: process.env.FIREWORKS_API_KEY || process.env.BASETEN_API_KEY,
-      baseURL: 'https://api.fireworks.ai/inference/v1',
+    const aiModel = process.env.OPENROUTER_MODEL || 'moonshotai/kimi-k2.5';
+    const openrouterClient = new OpenAI({
+      apiKey: process.env.OPENROUTER_API_KEY,
+      baseURL: 'https://openrouter.ai/api/v1',
+      timeout: 15 * 60 * 1000,
     });
 
     let blueprintXml = null;
     if (isFirstMessage) {
       res.write(`data: ${JSON.stringify({ type: 'status', message: 'Planning app architecture...', requestId })}\n\n`);
       try {
-        const planAgent = new PlanAgent(fireworksClient);
+        const planAgent = new PlanAgent(openrouterClient);
         blueprintXml = await planAgent.generateBlueprint(prompt, {
           convexEnabled,
           components: sanitizedComponents
@@ -966,9 +1131,9 @@ ${artDirectorResult.usageRules}
     console.log(`[STREAM-${requestId}] 📈 Total context tokens (estimated): ${totalTokenEstimate}`);
     console.log(`[STREAM-${requestId}] 📋 Message breakdown: System(1+summary) + Recent(${optimizedHistory.recentMessages.length}) + Current(1)`);
 
-    // Generate content stream using Fireworks AI (OpenAI-compatible API)
-    const stream = await fireworksClient.chat.completions.create({
-      model: 'accounts/fireworks/models/kimi-k2p7-code',
+    // Generate content stream using OpenRouter (OpenAI-compatible API)
+    const stream = await openrouterClient.chat.completions.create({
+      model: aiModel,
       messages: chatMessages,
       stream: true,
       max_tokens: 70000,
@@ -977,9 +1142,14 @@ ${artDirectorResult.usageRules}
     // Process stream
     let chunkCount = 0;
     let modelResponse = '';
+    let finishReason = null;
 
     for await (const chunk of stream) {
-      const content = chunk.choices[0]?.delta?.content || '';
+      const choice = chunk.choices[0];
+      if (choice?.finish_reason) {
+        finishReason = choice.finish_reason;
+      }
+      const content = choice?.delta?.content || '';
 
       if (content) {
         modelResponse += content;
@@ -992,11 +1162,85 @@ ${artDirectorResult.usageRules}
         await e2bparse.processChunk(content);
       }
     }
+
+    console.log(`[STREAM-${requestId}] Primary stream finished (finish_reason: ${finishReason || 'unknown'}, chars: ${modelResponse.length}, files: ${generatedArtifacts.file})`);
+
+    // Automatic continuation if output truncated or App.tsx was never updated from the template placeholder
+    const MAX_CONTINUATION_TURNS = 2;
+    for (let turn = 1; turn <= MAX_CONTINUATION_TURNS; turn++) {
+      const pendingInfo = e2bparse.getPendingArtifactInfo();
+      const entryPointIssue = generatedArtifacts.file > 0 ? await checkEntryPointHealth(e2bparse) : null;
+      const needsContinuation = finishReason === 'length' || Boolean(pendingInfo) || Boolean(entryPointIssue);
+
+      if (!needsContinuation) {
+        break;
+      }
+
+      console.warn(`[STREAM-${requestId}] ⚠️ Incomplete generation detected before finalizing (turn ${turn}/${MAX_CONTINUATION_TURNS}, finish_reason=${finishReason}, pending=${pendingInfo?.filePath || 'none'}, entryIssue=${Boolean(entryPointIssue)})`);
+      res.write(`data: ${JSON.stringify({ type: 'status', message: 'Completing remaining app files...', requestId })}\n\n`);
+
+      e2bparse.resetParserBuffer();
+
+      const existingFiles = await getSandboxFiles(e2bparse);
+      const existingPaths = existingFiles
+        .map(f => f.path.replace(/^\/home\/user\//, ''))
+        .filter(Boolean);
+
+      const continuationPrompt = [
+        'Your previous response was cut off before finishing the application.',
+        pendingInfo?.filePath
+          ? `The file "${pendingInfo.filePath}" was truncated mid-output and was NOT saved. Output the COMPLETE "${pendingInfo.filePath}" file first.`
+          : '',
+        entryPointIssue
+          ? `Root entry status: ${entryPointIssue}`
+          : '',
+        `Files currently present in the project:\n${existingPaths.map(p => `- ${p}`).join('\n')}`,
+        'Continue directly with <sagawalkArtifact type="file" filePath="..."> tags to:',
+        '1. Output any truncated/unfinished file in full,',
+        '2. Create any remaining missing screens or navigation files (such as app/navigation/AppNavigator.tsx),',
+        '3. Output the complete root App.tsx file that renders the app.',
+        'Do NOT repeat files that are already complete and valid. Start immediately with the first <sagawalkArtifact> tag, and end with a 1-2 sentence summary after the final </sagawalkArtifact>.'
+      ].filter(Boolean).join('\n\n');
+
+      const continuationMessages = [
+        { role: 'system', content: systemContent },
+        ...chatMessages.slice(1),
+        { role: 'assistant', content: modelResponse.slice(-12000) },
+        { role: 'user', content: continuationPrompt }
+      ];
+
+      const contStream = await openrouterClient.chat.completions.create({
+        model: aiModel,
+        messages: continuationMessages,
+        stream: true,
+        max_tokens: 40000,
+      });
+
+      finishReason = null;
+      let contResponse = '';
+      for await (const chunk of contStream) {
+        const choice = chunk.choices[0];
+        if (choice?.finish_reason) {
+          finishReason = choice.finish_reason;
+        }
+        const content = choice?.delta?.content || '';
+        if (content) {
+          contResponse += content;
+          modelResponse += content;
+          messageProcessor.processChunk(content);
+          await e2bparse.processChunk(content);
+        }
+      }
+
+      console.log(`[STREAM-${requestId}] Continuation turn ${turn} finished (finish_reason: ${finishReason || 'unknown'}, added chars: ${contResponse.length}, total files: ${generatedArtifacts.file})`);
+
+      if (!contResponse.includes('<sagawalkArtifact')) {
+        break;
+      }
+    }
+
     // Finalize the message processor so accumulated conclusion text gets emitted
     messageProcessor.finalize();
-
-    fs.writeFileSync(`./ex.md`, modelResponse);
-    console.log(`[STREAM-${requestId}] ✅ ex.md written successfully`);
 
 
     // Update chat history
@@ -1087,83 +1331,8 @@ ${artDirectorResult.usageRules}
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Starting your app...', requestId })}\n\n`);
 
-    // Inject runtime error reporter into the app — catches errors inside the iframe
-    // and sends them to the parent window via postMessage so PhonePreview can display them
-    try {
-      await e2bparse.writeFile('/home/user/errorReporter.ts', `
-if (typeof window !== 'undefined' && window.parent !== window) {
-  // Known harmless warnings to ignore (React Native web quirks, deprecations)
-  const IGNORE_PATTERNS = [
-    'Cannot manually set color scheme',
-    'StyleSheet.setFlag',
-    'pointerEvents is deprecated',
-    'deprecated',
-    'DEPRECATED',
-    'findDOMNode',
-    'componentWillMount',
-    'componentWillReceiveProps',
-    'Each child in a list should have',
-    'Failed to parse source map',
-    'ResizeObserver loop',
-    'MutationObserver',
-    'Non-Error promise rejection'
-  ];
-  const shouldIgnore = (msg: string) => IGNORE_PATTERNS.some(p => msg.includes(p));
-  // Catch uncaught errors (only real ones)
-  window.onerror = (msg, src, line, col, err) => {
-    try {
-      const text = String(msg);
-      if (shouldIgnore(text)) return;
-      window.parent.postMessage({
-        type: 'APP_RUNTIME_ERROR',
-        error: {
-          message: text.substring(0, 500),
-          stack: err?.stack?.substring(0, 300) || '',
-          source: src ? src.split('/').pop() : ''
-        }
-      }, '*');
-    } catch(e) {}
-  };
-  // Catch unhandled promise rejections (only real ones)
-  window.addEventListener('unhandledrejection', (e) => {
-    try {
-      const msg = e.reason?.message || String(e.reason || 'Unhandled Promise Rejection');
-      if (shouldIgnore(msg)) return;
-      window.parent.postMessage({
-        type: 'APP_RUNTIME_ERROR',
-        error: {
-          message: msg.substring(0, 500),
-          stack: e.reason?.stack?.substring(0, 300) || ''
-        }
-      }, '*');
-    } catch(e2) {}
-  });
-  // Intercept console.error for FATAL errors only (e.g. Convex)
-  const _origErr = console.error;
-  console.error = (...args) => {
-    _origErr(...args);
-    try {
-      const text = args.map(a => typeof a === 'string' ? a : (a?.message || JSON.stringify(a))).join(' ');
-      if (shouldIgnore(text)) return;
-      if (text.includes('FATAL') || text.includes('Fatal') || text.includes('Invariant Violation') || text.includes('CONVEX') || text.includes('Convex') || text.includes('Server Error') || text.includes('Uncaught Error')) {
-        window.parent.postMessage({
-          type: 'APP_RUNTIME_ERROR',
-          error: { message: text.substring(0, 500) }
-        }, '*');
-      }
-    } catch(e) {}
-  };
-}
-`);
-      // Prepend import into the app entry point
-      const currentIndex = await e2bparse.sandbox.files.read('/home/user/index.ts');
-      if (currentIndex && !currentIndex.includes('errorReporter')) {
-        await e2bparse.writeFile('/home/user/index.ts', `import './errorReporter';\n${currentIndex}`);
-        console.log(`[STREAM-${requestId}] ✅ Error reporter injected into app`);
-      }
-    } catch (errReporterErr) {
-      console.warn(`[STREAM-${requestId}] ⚠️ Could not inject error reporter:`, errReporterErr.message);
-    }
+    // Inject runtime error reporter & React ErrorBoundary into the app
+    await injectErrorReporter(e2bparse, `[STREAM-${requestId}]`);
 
     // Start Expo
     const thexpourl = await e2bparse.startExpoAndGetUrl();
@@ -1265,8 +1434,8 @@ AFTER the last artifact is closed, write a brief, friendly summary explaining wh
           res.write(`data: ${JSON.stringify({ type: 'conclusion', content: text.trim(), requestId })}\n\n`);
         });
 
-        const healingStream = await fireworksClient.chat.completions.create({
-          model: 'accounts/fireworks/models/kimi-k2p7-code',
+        const healingStream = await openrouterClient.chat.completions.create({
+          model: aiModel,
           messages: healingMessages,
           stream: true,
           max_tokens: 30000,
@@ -1576,30 +1745,8 @@ app.post('/api/recreate-app/:conversationId', authhandler, async (req, res) => {
 
     res.write(`data: ${JSON.stringify({ type: 'status', message: 'Starting your app...', requestId })}\n\n`);
 
-    // Inject runtime error reporter (same as stream-prompt handler)
-    try {
-      await e2bparse.writeFile('/home/user/errorReporter.ts', `
-if (typeof window !== 'undefined' && window.parent !== window) {
-  const IGNORE_PATTERNS = ['Cannot manually set color scheme','StyleSheet.setFlag','pointerEvents is deprecated','deprecated','DEPRECATED','findDOMNode','componentWillMount','componentWillReceiveProps','Each child in a list should have','Failed to parse source map','ResizeObserver loop','MutationObserver','Non-Error promise rejection'];
-  const shouldIgnore = (msg: string) => IGNORE_PATTERNS.some(p => msg.includes(p));
-  window.onerror = (msg, src, line, col, err) => {
-    try { const text = String(msg); if (shouldIgnore(text)) return; window.parent.postMessage({ type: 'APP_RUNTIME_ERROR', error: { message: text.substring(0, 500), stack: err?.stack?.substring(0, 300) || '' }}, '*'); } catch(e) {}
-  };
-  window.addEventListener('unhandledrejection', (e) => {
-    try { const msg = e.reason?.message || String(e.reason || 'Unhandled Promise Rejection'); if (shouldIgnore(msg)) return; window.parent.postMessage({ type: 'APP_RUNTIME_ERROR', error: { message: msg.substring(0, 500), stack: e.reason?.stack?.substring(0, 300) || '' }}, '*'); } catch(e2) {}
-  });
-  const _origErr = console.error;
-  console.error = (...args) => { _origErr(...args); try { const text = args.map(a => typeof a === 'string' ? a : (a?.message || JSON.stringify(a))).join(' '); if (shouldIgnore(text)) return; if (text.includes('FATAL') || text.includes('Fatal') || text.includes('Invariant Violation') || text.includes('CONVEX') || text.includes('Convex') || text.includes('Server Error') || text.includes('Uncaught Error')) { window.parent.postMessage({ type: 'APP_RUNTIME_ERROR', error: { message: text.substring(0, 500) }}, '*'); } } catch(e) {} };
-}
-`);
-      const currentIndex = await e2bparse.sandbox.files.read('/home/user/index.ts');
-      if (currentIndex && !currentIndex.includes('errorReporter')) {
-        await e2bparse.writeFile('/home/user/index.ts', `import './errorReporter';\n${currentIndex}`);
-        console.log(`[RECREATE-${requestId}] ✅ Error reporter injected into app`);
-      }
-    } catch (errReporterErr) {
-      console.warn(`[RECREATE-${requestId}] ⚠️ Could not inject error reporter:`, errReporterErr.message);
-    }
+    // Inject runtime error reporter & React ErrorBoundary (same as stream-prompt handler)
+    await injectErrorReporter(e2bparse, `[RECREATE-${requestId}]`);
 
     // Start Expo
     const thexpourl = await e2bparse.startExpoAndGetUrl();

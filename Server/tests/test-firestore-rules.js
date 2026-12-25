@@ -13,9 +13,9 @@ const adminDb = admin.firestore();
 
 // Initialize Client SDK
 const firebaseConfig = {
-  apiKey: "AIzaSyCdy5VjXNTKv1JOTmeRVgCGOa51TgZ_NXU",
-  authDomain: "sagawalk-40918.firebaseapp.com",
-  projectId: "sagawalk-40918"
+  apiKey: process.env.FIREBASE_API_KEY || '',
+  authDomain: process.env.FIREBASE_AUTH_DOMAIN || 'sagawalk-40918.firebaseapp.com',
+  projectId: process.env.FIREBASE_PROJECT_ID || 'sagawalk-40918'
 };
 const clientApp = initializeApp(firebaseConfig);
 const clientDb = getFirestore(clientApp);

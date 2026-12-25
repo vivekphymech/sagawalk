@@ -72,8 +72,14 @@ function Login() {
             console.log('Backend response:', res.status);
 
             if (res.status === 200) {
-                console.log('Authentication successful, navigating to pricing');
-                router.push('/pricing');
+                const subStatus = await clientPaymentService.getSubscriptionStatus();
+                if (subStatus.hasSubscription) {
+                    console.log('Authentication successful, navigating to appbuilder');
+                    router.push('/appbuilder');
+                } else {
+                    console.log('Authentication successful, navigating to pricing');
+                    router.push('/pricing');
+                }
             }
         } catch (err) {
             console.error('Backend authentication error:', err);

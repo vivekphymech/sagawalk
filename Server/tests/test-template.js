@@ -3,8 +3,8 @@ const { Sandbox } = require('@e2b/code-interpreter');
 (async () => {
   try {
     const sandbox = await Sandbox.create({
-      template: 'This_one_sagawalk_bitch_test4', // or 'This_one_sagawalk_bitch'
-      apiKey: 'e2b_b618dd7a006f9359fd14ac1515d466eb7d9b6ef6',
+      template: 'This_one_sagawalk',
+      apiKey: process.env.E2B_API_KEY,
     });
 
     console.log('✅ Sandbox started');

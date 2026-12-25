@@ -9,7 +9,7 @@ async function testDockerfileCommands() {
     //    If you created a custom template from your Dockerfile, use its ID here.
     sandbox = await Sandbox.create({
       template: '0vske8kchnd5594wwmnk',
-      apiKey: 'e2b_b618dd7a006f9359fd14ac1515d466eb7d9b6ef6', // Get API key from environment variable
+      apiKey: process.env.E2B_API_KEY, // Get API key from environment variable
     });
     console.log('✅ Sandbox started');
 
